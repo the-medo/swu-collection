@@ -181,10 +181,14 @@ export async function runTournamentImport(
   // Fetch and parse every deck we will replace before creating/deleting any rows.
   // The event can reopen or hide its lists between the live check and this import.
   const preparedDecklists = new Map<string, ReturnType<typeof parseTextToSwubase>>();
+  // In a full import, individual players can leave a list empty or unpublished;
+  // those decks are imported without cards (existing cards are kept) rather than
+  // blocking the event.
+  const unavailableDecklists = new Set<string>();
   for (const d of parsedStandings) {
     const guid = d.tournamentDeck.meleeDecklistGuid;
     if (!guid || (isPartialRoundImport && d.exists && !d.filledPlaceholder)) continue;
-    if (preparedDecklists.has(guid)) continue;
+    if (preparedDecklists.has(guid) || unavailableDecklists.has(guid)) continue;
 
     const text = await fetchDecklistView(guid);
     const cards = parseTextToSwubase(text, cardList, '');
@@ -193,14 +197,36 @@ export async function runTournamentImport(
       !cards.base ||
       !cards.deckCards.some(card => card.board === 1 && card.quantity > 0)
     ) {
-      throw new TournamentImportNotReadyError(
-        `Melee decklist ${guid} is not available or is empty.`,
-      );
+      // Partial imports never revisit decks they create, so they must not
+      // persist a GUID without its cards.
+      if (isPartialRoundImport) {
+        throw new TournamentImportNotReadyError(
+          `Melee decklist ${guid} is not available or is empty.`,
+        );
+      }
+      console.warn(`Melee decklist ${guid} is not available or is empty.`);
+      unavailableDecklists.add(guid);
+      continue;
     }
     preparedDecklists.set(guid, cards);
   }
   if (!isPartialRoundImport && preparedDecklists.size === 0) {
     throw new TournamentImportNotReadyError('No usable decklists are available for the standings.');
+  }
+  // Melee hides lists as a whole while an event is not finalized; only a few
+  // unusable lists among mostly usable ones are treated as player-specific.
+  if (
+    unavailableDecklists.size > 0 &&
+    unavailableDecklists.size * 2 >= preparedDecklists.size + unavailableDecklists.size
+  ) {
+    throw new TournamentImportNotReadyError(
+      `${unavailableDecklists.size} of ${preparedDecklists.size + unavailableDecklists.size} Melee decklists are not available or are empty (e.g. ${[...unavailableDecklists][0]}).`,
+    );
+  }
+  if (unavailableDecklists.size > 0) {
+    console.warn(
+      `Importing without cards for unavailable Melee decklists: ${[...unavailableDecklists].join(', ')}`,
+    );
   }
 
   const playerInfo: Record<
@@ -238,7 +264,10 @@ export async function runTournamentImport(
         console.warn('Deck ID is empty but it is supposed to exist');
         continue;
       }
-      if (deleteExistingDecks || d.filledPlaceholder) {
+      const keepExistingCards =
+        !!d.tournamentDeck.meleeDecklistGuid &&
+        unavailableDecklists.has(d.tournamentDeck.meleeDecklistGuid);
+      if ((deleteExistingDecks || d.filledPlaceholder) && !keepExistingCards) {
         await db.delete(deckCardTable).where(eq(deckCardTable.deckId, d.tournamentDeck.deckId));
         await db.delete(entityResource).where(eq(entityResource.entityId, d.tournamentDeck.deckId));
         console.log(
@@ -336,9 +365,13 @@ export async function runTournamentImport(
     } else if (!d.tournamentDeck.meleeDecklistGuid || d.tournamentDeck.meleeDecklistGuid === '') {
       console.warn('Melee decklist GUID is empty');
     } else {
-      if (!isPartialRoundImport || !d.exists || d.filledPlaceholder) {
-        const cards = preparedDecklists.get(d.tournamentDeck.meleeDecklistGuid)!;
-
+      const shouldWriteCards = !isPartialRoundImport || !d.exists || d.filledPlaceholder;
+      const cards = shouldWriteCards
+        ? preparedDecklists.get(d.tournamentDeck.meleeDecklistGuid)
+        : undefined;
+      if (shouldWriteCards && !cards) {
+        console.warn(`No usable cards for decklist ${d.tournamentDeck.meleeDecklistGuid}`);
+      } else if (cards) {
         console.log(`Updating leader and base to: ${cards.leader1} ${cards.leader2} ${cards.base}`);
         await db
           .update(deckTable)

@@ -220,7 +220,7 @@ databaseTest(
 );
 
 databaseTest(
-  'a hidden decklist on a full rerun preserves every existing deck and match',
+  'a full rerun with half of the decklists hidden preserves every existing deck and match',
   async () => {
     const id = await createReadinessFixture();
     mockConstructedMelee(1);
@@ -254,6 +254,119 @@ databaseTest(
     mockUnavailableDecklists('hidden', true);
     await expect(runTournamentImport(id)).rejects.toThrow(/decklist/i);
     expect(await snapshot()).toEqual(before);
+  },
+  15000,
+);
+
+function mockExtraPlayers(extra: { name: string; empty: boolean }[]) {
+  mockConstructedMelee(1);
+  const validFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    if (url.endsWith('/Standing/GetRoundStandings')) {
+      const body = await (await validFetch(input, init)).json();
+      const rows = extra.map(({ name }, index) => ({
+        ...body.data[1],
+        Rank: index + 3,
+        Team: { Players: [{ ID: index + 3, DisplayName: name }] },
+        Decklists: [{ DecklistId: name, DecklistName: 'Decklist', Format: 'Premier' }],
+      }));
+      return Response.json({
+        ...body,
+        recordsTotal: body.data.length + rows.length,
+        data: [...body.data, ...rows],
+      });
+    }
+    const player = extra.find(p => url.endsWith(`/${p.name}`));
+    if (player && url.includes('/Decklist/View/')) {
+      return new Response(
+        `<pre id="decklist-swu-text">${
+          player.empty ? 'Leader\nBase\nMain Deck\nSideboard' : deckText
+        }</pre>`,
+      );
+    }
+    if (player && url.includes('/Decklist/GetTournamentViewData/')) {
+      return Response.json({ Json: JSON.stringify({ Matches: [] }) });
+    }
+    return validFetch(input, init);
+  }) as typeof fetch;
+}
+
+databaseTest(
+  'a single empty decklist among usable lists imports the event without its cards',
+  async () => {
+    const id = await createReadinessFixture();
+    mockExtraPlayers([{ name: 'Carol', empty: true }]);
+
+    await runTournamentImport(id);
+    const links = await db
+      .select()
+      .from(tournamentDeck)
+      .where(eq(tournamentDeck.tournamentId, id))
+      .orderBy(tournamentDeck.placement);
+    expect(links.map(row => row.meleeDecklistGuid)).toEqual(['Alice', 'Bob', 'Carol']);
+    const cardsFor = (deckId: string) =>
+      db.select().from(deckCard).where(eq(deckCard.deckId, deckId));
+    expect(await cardsFor(links[0].deckId)).toHaveLength(2);
+    expect(await cardsFor(links[1].deckId)).toHaveLength(2);
+    expect(await cardsFor(links[2].deckId)).toEqual([]);
+    const [carolDeck] = await db.select().from(deck).where(eq(deck.id, links[2].deckId));
+    expect(carolDeck).toMatchObject({ leaderCardId1: null, baseCardId: null });
+    expect(
+      await db.select().from(tournamentMatch).where(eq(tournamentMatch.tournamentId, id)),
+    ).toHaveLength(2);
+
+    // A full rerun while the list is still unavailable keeps previously imported cards.
+    await db
+      .insert(deckCard)
+      .values({ deckId: links[2].deckId, cardId: 'battlefield-marine', board: 1, quantity: 3 });
+    await runTournamentImport(id);
+    expect(await cardsFor(links[2].deckId)).toHaveLength(1);
+  },
+  15000,
+);
+
+databaseTest(
+  'half of the decklists unavailable keeps the import pending without writes',
+  async () => {
+    const id = await createReadinessFixture();
+    mockExtraPlayers([
+      { name: 'Carol', empty: true },
+      { name: 'Dave', empty: true },
+    ]);
+    await expect(runTournamentImport(id)).rejects.toThrow(/2 of 4 Melee decklists/);
+    expect(
+      await db.select().from(tournamentDeck).where(eq(tournamentDeck.tournamentId, id)),
+    ).toEqual([]);
+  },
+  15000,
+);
+
+databaseTest(
+  'a partial-round import still refuses an unavailable decklist for a new deck',
+  async () => {
+    const id = await createReadinessFixture();
+    mockConstructedMelee(1);
+    await runTournamentImport(id);
+    const before = await db
+      .select()
+      .from(tournamentDeck)
+      .where(eq(tournamentDeck.tournamentId, id))
+      .orderBy(tournamentDeck.placement);
+
+    mockExtraPlayers([
+      { name: 'Carol', empty: true },
+      { name: 'Dave', empty: false },
+      { name: 'Erin', empty: false },
+    ]);
+    await expect(runTournamentImport(id, '', [2])).rejects.toThrow(/Carol is not available/);
+    expect(
+      await db
+        .select()
+        .from(tournamentDeck)
+        .where(eq(tournamentDeck.tournamentId, id))
+        .orderBy(tournamentDeck.placement),
+    ).toEqual(before);
   },
   15000,
 );
