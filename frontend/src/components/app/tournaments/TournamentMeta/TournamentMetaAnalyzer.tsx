@@ -1,3 +1,4 @@
+import { isMetaPartEntry } from './isMetaPartEntry';
 import { competitionStyles } from '@/components/app/tournaments/competitionStyles';
 import { cn } from '@/lib/utils';
 import * as React from 'react';
@@ -103,34 +104,20 @@ const TournamentMetaAnalyzer: React.FC<TournamentMetaAnalyzerProps> = ({
   const metaPartsDecks = useMemo(() => {
     if (isApr || !decks.length) return { all: [], top8: [], day2: [], top64: [], champions: [] };
 
-    const top8Decks = decks.filter(
-      deck => deck.tournamentDeck.placement !== null && deck.tournamentDeck.placement <= 8,
-    );
-
-    const championsDecks = decks.filter(
-      deck => deck.tournamentDeck.placement !== null && deck.tournamentDeck.placement === 1,
-    );
-
-    const day2Decks = decks.filter(deck => {
-      const tournamentId = deck.tournamentDeck.tournamentId;
-      const tournament = tournaments[tournamentId];
-      return (
-        tournament?.tournament.dayTwoPlayerCount != null &&
-        deck.tournamentDeck.placement !== null &&
-        deck.tournamentDeck.placement <= tournament.tournament.dayTwoPlayerCount
+    const subset = (part: MetaPart) =>
+      decks.filter(({ tournamentDeck: entry }) =>
+        isMetaPartEntry(
+          entry.placement,
+          part,
+          tournaments[entry.tournamentId]?.tournament.dayTwoPlayerCount,
+        ),
       );
-    });
-
-    const top64Decks = decks.filter(
-      deck => deck.tournamentDeck.placement !== null && deck.tournamentDeck.placement <= 64,
-    );
-
     return {
       all: decks,
-      top8: top8Decks,
-      day2: day2Decks,
-      top64: top64Decks,
-      champions: championsDecks,
+      top8: subset('top8'),
+      day2: subset('day2'),
+      top64: subset('top64'),
+      champions: subset('champions'),
     };
   }, [decks, tournaments, isApr]);
 

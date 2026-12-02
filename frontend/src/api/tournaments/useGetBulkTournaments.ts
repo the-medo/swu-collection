@@ -23,7 +23,7 @@ export const useGetBulkTournaments = (tournaments: TournamentData[] | undefined)
   }>({
     queryKey: [
       'tournaments-bulk',
-      tournaments ? tournaments.map(t => t.tournament.id).join(',') : null,
+      tournaments ? tournaments.map(({ tournament: t }) => [t.id, t.imported, t.updatedAt]) : null,
     ],
     queryFn: async () => {
       if (!tournaments || tournaments.length === 0) {
@@ -95,13 +95,8 @@ export const useGetBulkTournaments = (tournaments: TournamentData[] | undefined)
 
       // Store the fetched data in IndexedDB
       for (const tournamentId of idsToFetch) {
-        if (data.decks && data.decks[tournamentId]) {
-          await storeTournamentDecks(tournamentId, data.decks[tournamentId]);
-        }
-
-        if (data.matches && data.matches[tournamentId]) {
-          await storeTournamentMatches(tournamentId, data.matches[tournamentId]);
-        }
+        await storeTournamentDecks(tournamentId, data.decks[tournamentId] ?? []);
+        await storeTournamentMatches(tournamentId, data.matches[tournamentId] ?? []);
       }
 
       // Merge with any cached data for tournaments that weren't fetched

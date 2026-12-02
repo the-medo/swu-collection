@@ -7,7 +7,7 @@ import { useSetDeckInfo } from './DeckContents/useDeckInfoStore.ts';
 const DeckContents = lazy(() => import('./DeckContents/DeckContents.tsx'));
 
 // This subtree only mounts when the dialog opens; browsing rows loads metadata only.
-function Preview({ deckId, compact }: { deckId: string; compact: boolean }) {
+export function DeckPreview({ deckId, compact = true }: { deckId: string; compact?: boolean }) {
   const { data, error, loading } = useSetDeckInfo(deckId);
   const query = useGetDeck(deckId);
   if (error)
@@ -48,7 +48,7 @@ export default function DeckPreviewDialog({
 }) {
   return (
     <Dialog trigger={trigger} header="Decklist" size="large" contentClassName="w-full">
-      <Preview deckId={deckId} compact={compact} />
+      <DeckPreview deckId={deckId} compact={compact} />
     </Dialog>
   );
 }

@@ -26,7 +26,9 @@ interface TournamentDeckTableProps {
   tableHead?: React.ReactNode;
   highlightedCardId?: string;
   useKeyAndKeyMetaInfo?: boolean;
-  deckIdSearchParam: 'maDeckId' | 'csDeckId';
+  deckIdSearchParam: 'maDeckId' | 'csDeckId' | 'maProfileDeckId';
+  /** Keep the caller’s filtered list and its order. */
+  listIsPrepared?: boolean;
   compact?: boolean;
   autoSelectFirstDeck?: boolean;
   topLeaderDeckIds?: ReadonlySet<string>;
@@ -38,6 +40,7 @@ const TournamentDeckTable: React.FC<TournamentDeckTableProps> = ({
   highlightedCardId,
   useKeyAndKeyMetaInfo = true,
   deckIdSearchParam,
+  listIsPrepared = false,
   compact,
   autoSelectFirstDeck = false,
   topLeaderDeckIds,
@@ -46,12 +49,21 @@ const TournamentDeckTable: React.FC<TournamentDeckTableProps> = ({
   const isMobile = useIsMobile();
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
 
-  const search = useSearch({ strict: false });
-  const { deckLeaders: leaders, deckBase: base, deckAspects: aspects } = search;
+  const {
+    deckLeaders: leaders,
+    deckBase: base,
+    deckAspects: aspects,
+    maDeckKey: key,
+    maDeckKeyType: keyMetaInfo,
+  } = useSearch({ from: '__root__' });
+  const selectedDeckId = useSearch({
+    strict: false,
+    select: search => {
+      const value = search[deckIdSearchParam];
+      return typeof value === 'string' ? value : undefined;
+    },
+  });
   const navigate = useNavigate();
-  const selectedDeckId = search[deckIdSearchParam];
-  const key = search.maDeckKey;
-  const keyMetaInfo = search.maDeckKeyType;
   const defaultDeckInitialized = useRef(!!selectedDeckId);
   const tableContainer = useRef<HTMLDivElement>(null);
 
@@ -62,6 +74,7 @@ const TournamentDeckTable: React.FC<TournamentDeckTableProps> = ({
 
   // Filter decks based on selected filters
   const filteredDecks = useMemo(() => {
+    if (listIsPrepared) return decks;
     if (!decks.length || !cardListData) return [];
 
     if (useKeyAndKeyMetaInfo && key && keyMetaInfo) {
@@ -107,6 +120,7 @@ const TournamentDeckTable: React.FC<TournamentDeckTableProps> = ({
       return true;
     });
   }, [
+    listIsPrepared,
     decks,
     cardListData,
     leaders,
@@ -120,12 +134,13 @@ const TournamentDeckTable: React.FC<TournamentDeckTableProps> = ({
 
   // Sort decks by placement
   const sortedDecks = useMemo(() => {
+    if (listIsPrepared) return filteredDecks;
     return [...filteredDecks].sort((a, b) => {
       const placementA = a.tournamentDeck.placement || Number.MAX_SAFE_INTEGER;
       const placementB = b.tournamentDeck.placement || Number.MAX_SAFE_INTEGER;
       return placementA - placementB;
     });
-  }, [filteredDecks]);
+  }, [filteredDecks, listIsPrepared]);
 
   // Count selected decks
   const selectedDecksCount = Object.keys(rowSelection).length;
@@ -139,6 +154,7 @@ const TournamentDeckTable: React.FC<TournamentDeckTableProps> = ({
         to: '.',
         search: prev => ({ ...prev, [deckIdSearchParam]: row.original.deck?.id }),
         hash: isMobile ? 'tournament-deck-detail' : undefined,
+        resetScroll: deckIdSearchParam === 'maProfileDeckId' ? false : undefined,
       });
     },
     [navigate, deckIdSearchParam, isMobile],
@@ -191,6 +207,7 @@ const TournamentDeckTable: React.FC<TournamentDeckTableProps> = ({
         to: '.',
         search: prev => ({ ...prev, [deckIdSearchParam]: newDeckId }),
         hash: isMobile ? 'tournament-deck-detail' : undefined,
+        resetScroll: deckIdSearchParam === 'maProfileDeckId' ? false : undefined,
       });
     },
     [selectedDeckId, sortedDecks, navigate, deckIdSearchParam, isMobile],
@@ -324,6 +341,7 @@ const TournamentDeckTable: React.FC<TournamentDeckTableProps> = ({
             {floatingComponent}
           </div>
           <TournamentDeckDetail
+            deckId={listIsPrepared ? selectedDeck?.deck?.id : selectedDeckId}
             highlightedCardId={highlightedCardId}
             deckIdSearchParam={deckIdSearchParam}
             compact={compact}

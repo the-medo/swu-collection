@@ -13,6 +13,7 @@ import {
 } from '@/components/app/global/WorkspacePage/workspaceStyles';
 import { PortalThemeProvider } from '@/components/ui/portal-theme';
 import CardStatsDeckCountsProvider from '../CardStatsDeckCountsProvider.tsx';
+import LeaderBaseStatSelector from '../LeaderBaseStatSelector';
 
 export const cardStatsTabsArray: [string, ...string[]] = [
   'all',
@@ -23,6 +24,7 @@ export const cardStatsTabsArray: [string, ...string[]] = [
 ] as const;
 
 interface CardStatsTabsProps {
+  leaderAction?: React.ReactNode;
   className?: string;
   metaId?: number;
   tournamentId?: string;
@@ -32,6 +34,7 @@ interface CardStatsTabsProps {
 
 const CardStatsTabs: React.FC<CardStatsTabsProps> = ({
   className,
+  leaderAction,
   metaId,
   tournamentId,
   tournamentGroupId,
@@ -93,6 +96,15 @@ const CardStatsTabs: React.FC<CardStatsTabsProps> = ({
             </Link>
           ))}
         </nav>
+
+        {(csPage === 'leader' || csPage === 'leader-base') && (
+          <LeaderBaseStatSelector
+            className="mb-4"
+            size="responsive"
+            showBase={csPage === 'leader-base'}
+            leaderAction={leaderAction}
+          />
+        )}
 
         {/* Render the appropriate component based on the selected tab */}
         {csPage !== 'matchup' && (

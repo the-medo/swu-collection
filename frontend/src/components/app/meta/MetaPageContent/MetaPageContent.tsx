@@ -30,16 +30,17 @@ const MetaPageContent: React.FC<MetaPageContentProps> = ({
   tournamentGroupId,
   route,
 }) => {
-  const { data, isFetching, isError, refetch } = useGetTournaments(
-    {
-      format: formatId,
-      meta: metaId,
-      minType: tournamentTypesInfo[minTournamentType as TournamentTypeKey].sortValue,
-      maxDate: todayDate,
-      limit: 250,
-    },
-    !tournaments,
-  );
+  const { data, isFetching, isError, refetch, hasNextPage, fetchNextPage, isFetchNextPageError } =
+    useGetTournaments(
+      {
+        format: formatId,
+        meta: metaId,
+        minType: tournamentTypesInfo[minTournamentType as TournamentTypeKey].sortValue,
+        maxDate: todayDate,
+        limit: 250,
+      },
+      !tournaments,
+    );
 
   const tournamentsData = useMemo(() => {
     if (tournaments) return tournaments;
@@ -58,12 +59,33 @@ const MetaPageContent: React.FC<MetaPageContentProps> = ({
       </div>
     );
   return (
-    <MetaTabs
-      tournaments={tournamentsData}
-      metaId={metaId}
-      tournamentGroupId={tournamentGroupId}
-      route={route}
-    />
+    <>
+      {!tournaments && hasNextPage && (
+        <div
+          className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border p-2 text-sm"
+          role="status"
+        >
+          <span>
+            Analysis covers the {tournamentsData.length} loaded tournaments.{' '}
+            {isFetchNextPageError && 'The next page could not be loaded.'}
+          </span>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={isFetching}
+            onClick={() => void fetchNextPage()}
+          >
+            {isFetching ? 'Loading…' : isFetchNextPageError ? 'Retry' : 'Load more tournaments'}
+          </Button>
+        </div>
+      )}
+      <MetaTabs
+        tournaments={tournamentsData}
+        metaId={metaId}
+        tournamentGroupId={tournamentGroupId}
+        route={route}
+      />
+    </>
   );
 };
 

@@ -1,6 +1,8 @@
 import * as React from 'react';
 import { CardStatsTabs } from '@/components/app/card-stats';
 import { TournamentDeckKeyFloaterRoutes } from '@/components/app/tournaments/TournamentDecks/TournamentDeckKeyFloater.tsx';
+import { Route as MetaRoute } from '@/routes/meta';
+import LeaderBreakdownLink from '@/components/app/meta/LeaderProfile/LeaderBreakdownLink';
 import { Helmet } from 'react-helmet-async';
 
 interface CardStatsTabProps {
@@ -16,6 +18,7 @@ const CardStatsTab: React.FC<CardStatsTabProps> = ({
   metaId,
   tournamentGroupId,
   tournamentIds,
+  route,
 }) => {
   const tid = !metaId && !tournamentGroupId ? tournamentId : undefined;
 
@@ -23,6 +26,7 @@ const CardStatsTab: React.FC<CardStatsTabProps> = ({
     <>
       <Helmet title="Card Stats" />
       <CardStatsTabs
+        leaderAction={route === MetaRoute ? <LeaderBreakdownLink /> : undefined}
         tournamentId={tid}
         metaId={metaId}
         tournamentGroupId={tournamentGroupId}

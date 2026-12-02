@@ -16,6 +16,8 @@ export type MatchupTableData = {
   rowKeys: string[];
   colKeys: string[];
   matchups: MatchupDataMap;
+  /** Distinct row records when the opponent columns overlap. */
+  rowTotals?: Record<string, MatchupData>;
   keyInfo: Record<string, MatchupKeyInfo>;
 };
 

@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { useSession } from '@/lib/auth-client.ts';
 import type { ErrorWithStatus } from '../../../../types/ErrorWithStatus.ts';
@@ -23,7 +23,7 @@ export function useAttachedDiscussion(
   // The immutable ID carries no private content and survives metadata access resets.
   const { data: knownId } = useQuery<string>({
     queryKey: keys.binding(resourceId, viewer),
-    enabled: false,
+    queryFn: skipToken,
     initialData: () => client.getQueryData<DiscussionInfo>(keys.discussion(resourceId, viewer))?.id,
     staleTime: Infinity,
   });

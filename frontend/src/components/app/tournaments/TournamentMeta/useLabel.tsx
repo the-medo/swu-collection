@@ -40,11 +40,12 @@ export function useLabel() {
         case 'leaders':
           leaderCardId = value;
           break;
-        case 'leadersAndBase':
+        case 'leadersAndBase': {
           const split = value.split('|');
           leaderCardId = split[0];
           processedBase = processBase(split[1], cardList);
           break;
+        }
         case 'bases':
           processedBase = processBase(value, cardList);
           break;
@@ -102,8 +103,8 @@ export function useLabel() {
                 <span>{baseCard.name}</span>
               )}
 
-              {aspects.map(a => (
-                <AspectIcon aspect={a} size={aspectIconSize} />
+              {aspects.map((a, index) => (
+                <AspectIcon key={a + index} aspect={a} size={aspectIconSize} />
               ))}
               {metaInfo === 'leadersAndBase' ? (
                 <span className="w-[20px]">
@@ -150,7 +151,8 @@ export function useLabel() {
                 cardVariantId={baseCard ? selectDefaultVariant(baseCard) : undefined}
               />
             )}
-            {!processedBase?.baseCardId && aspects.map(a => <AspectIcon key={a} aspect={a} />)}
+            {!processedBase?.baseCardId &&
+              aspects.map((a, index) => <AspectIcon key={a + index} aspect={a} />)}
             {processedBase?.isBasicForceBase && <AspectIcon aspect="force" />}
           </div>
         );

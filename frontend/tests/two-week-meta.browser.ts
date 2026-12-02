@@ -7,6 +7,7 @@ import { cardList } from '../../server/db/lists.ts';
 import { getCardPoolMap } from '../../server/lib/card-pools/card-pool-map-by-set.ts';
 import { SwuSet } from '../../types/enums.ts';
 import { countBaseDistribution } from '../../server/lib/daily-snapshots/section/base-distribution-counts.ts';
+import { getBaseKey } from '../../shared/lib/basicBases.ts';
 
 if (process.env.TWO_WEEK_META_BROWSER_TEST !== '1')
   throw new Error('Enable TWO_WEEK_META_BROWSER_TEST=1.');
@@ -553,9 +554,16 @@ try {
   await page.keyboard.press('Enter');
   await expect(distribution.getByRole('table')).toBeVisible();
   const firstLeader = meta.getByRole('button', { name: /^Select / }).first();
+  const breakdown = meta.getByRole('link', { name: 'Leader breakdown' });
+  await expect(breakdown).toHaveCount(0);
   const firstName = await firstLeader.getAttribute('aria-label');
   await meta.getByRole('radio', { name: 'Top 8', exact: true }).click();
   await expect.poll(totalInActiveColumn).toBe(60);
+  await firstLeader.click();
+  const leaderSearch = new URL((await breakdown.getAttribute('href'))!, page.url()).searchParams;
+  expect(leaderSearch.get('maProfileLeader')).toBe(leaders[1]);
+  expect(leaderSearch.has('maProfileBase')).toBe(false);
+  expect(leaderSearch.get('maMetaPart')).toBe('top8');
   await expect(firstLeader).not.toHaveAttribute('aria-label', firstName!);
   await meta.getByRole('radio', { name: 'Champions', exact: true }).click();
   await expect.poll(totalInActiveColumn).toBe(6);
@@ -572,10 +580,26 @@ try {
   await page.keyboard.press('Enter');
   await expect(firstLeader).toHaveAttribute('aria-pressed', 'true');
   await expect(meta.getByRole('status')).toHaveText(
-    'Leader selected. The Show decks button is now available.',
+    'Leader selected. Leader breakdown and Show decks are available.',
   );
-  await expect(meta.getByRole('button', { name: 'Show decks' })).toBeVisible();
-  await meta.getByRole('button', { name: 'Show decks' }).click();
+  const pairUrl = new URL((await breakdown.getAttribute('href'))!, page.url());
+  expect(pairUrl.pathname).toBe('/meta');
+  expect(pairUrl.searchParams.get('maTournamentGroupId')).toBe(groupId);
+  expect(pairUrl.searchParams.get('maProfileLeader')).toBe(leaders[0]);
+  expect(pairUrl.searchParams.get('maProfileBase')).toBe(getBaseKey(bases[0]!.cardId));
+  const showDecks = meta.getByRole('button', { name: 'Show decks' });
+  const desktopViewport = page.viewportSize()!;
+  for (const width of [320, 412, 460, desktopViewport.width]) {
+    await page.setViewportSize({ width, height: desktopViewport.height });
+    const decksBox = (await showDecks.boundingBox())!;
+    const profileBox = (await breakdown.boundingBox())!;
+    const panel = (await meta.locator('.meta-share-layout').boundingBox())!;
+    expect(Math.abs(decksBox.y - profileBox.y)).toBeLessThan(1);
+    expect(decksBox.x).toBeGreaterThanOrEqual(panel.x);
+    expect(decksBox.x + decksBox.width).toBeLessThanOrEqual(profileBox.x);
+    expect(profileBox.x + profileBox.width).toBeLessThanOrEqual(panel.x + panel.width);
+  }
+  await showDecks.click();
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);

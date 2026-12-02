@@ -21,9 +21,11 @@ export interface MatchupTableProps {
   matchupData: MatchupTableData;
   displayMode: MatchupDisplayMode;
   metaInfo: MetaInfo;
+  rowMetaInfo?: MetaInfo;
   labelRenderer: ReturnType<typeof useLabel>;
   totalMatchesAnalyzed: number;
   formatId?: number;
+  onSelectRow?: (key: string) => void;
   onMatchupCellClick?: (rowKey: string, colKey: string) => void;
 }
 
@@ -34,9 +36,11 @@ export const MatchupTable: React.FC<MatchupTableProps> = ({
   matchupData,
   displayMode,
   metaInfo,
+  rowMetaInfo = metaInfo,
   labelRenderer,
   totalMatchesAnalyzed,
   formatId,
+  onSelectRow,
   onMatchupCellClick,
 }) => {
   const displayFilters = filterableMetaInfoMap[metaInfo] ?? false;
@@ -111,20 +115,21 @@ export const MatchupTable: React.FC<MatchupTableProps> = ({
 
   const onRowClick = useCallback(
     (key: string) => {
+      if (onSelectRow) return onSelectRow(key);
       setTournamentDeckKey({
         key,
         metaInfo,
       });
     },
-    [metaInfo, setTournamentDeckKey],
+    [metaInfo, setTournamentDeckKey, onSelectRow],
   );
 
   const labelWidth = useMemo(
     () => ({
-      width: `${labelWidthBasedOnMetaInfo[metaInfo]}px`,
-      minWidth: `${labelWidthBasedOnMetaInfo[metaInfo]}px`,
+      width: `${labelWidthBasedOnMetaInfo[rowMetaInfo]}px`,
+      minWidth: `${labelWidthBasedOnMetaInfo[rowMetaInfo]}px`,
     }),
-    [metaInfo],
+    [rowMetaInfo],
   );
 
   const labelHeight = useMemo(
@@ -138,7 +143,7 @@ export const MatchupTable: React.FC<MatchupTableProps> = ({
     (value: MatchupTableFilterState) => {
       setTableFilters(normalizeMatchupTableFilterConfig(value));
     },
-    [displayFilters],
+    [],
   );
 
   const resolveKeySearchText = useCallback(

@@ -213,6 +213,7 @@ export const discoverySchema = z.object({
   creatorId: z.uuid().optional(),
   entityType: z.enum(entityTypes).optional(),
   entityId: z.string().max(255).optional(),
+  pairedBaseId: z.string().trim().min(1).max(255).optional(),
   freshness: z.enum(['current', 'historical']).optional(),
   series: z.string().trim().max(100).optional(),
   after: z.iso.date().optional(),
