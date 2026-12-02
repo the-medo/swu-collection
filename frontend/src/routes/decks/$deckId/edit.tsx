@@ -1,4 +1,6 @@
 import { createFileRoute, useNavigate, useSearch } from '@tanstack/react-router';
+import { Button } from '@/components/ui/button.tsx';
+import DeckNotFound from '@/components/app/decks/DeckDetail/DeckNotFound.tsx';
 import DeckDetail from '@/components/app/decks/DeckDetail/DeckDetail.tsx';
 import { z } from 'zod';
 import { cardSearchParams } from '@/components/app/cards/AdvancedCardSearch/advancedSearchLib.ts';
@@ -27,7 +29,7 @@ function RouteComponent() {
   const { deckbuilder, deckTab, deckArticleEdit } = useSearch(fromRoute);
   const navigate = useNavigate(fromRoute);
 
-  const { data: deckInfo, isPending } = useGetDeck(deckId);
+  const { data: deckInfo, isPending, error, refetch } = useGetDeck(deckId);
 
   useEffect(() => {
     if (deckInfo?.deck.cardPoolId) {
@@ -42,7 +44,21 @@ function RouteComponent() {
 
   if (isPending) return <div>Loading...</div>;
 
-  if (deckbuilder && !deckInfo?.deck.cardPoolId) {
+  // Both editor views subscribe to the deck again on mount. Handle failures here
+  // so a missing deck cannot cycle between loading and a newly mounted editor.
+  if (error?.status === 404) return <DeckNotFound deckId={deckId} />;
+  if (!deckInfo) {
+    return (
+      <div role="alert" className="space-y-2">
+        <p>Could not load this deck.</p>
+        <Button variant="outline" onClick={() => void refetch()}>
+          Try again
+        </Button>
+      </div>
+    );
+  }
+
+  if (deckbuilder && !deckInfo.deck.cardPoolId) {
     return <Deckbuilder deckId={deckId} />;
   }
 

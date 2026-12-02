@@ -5,14 +5,13 @@ import { UserDisplay } from '@/components/app/global/UserDisplay.tsx';
 import { useUser } from '@/hooks/useUser';
 import LoadingTitle from '../../global/LoadingTitle';
 import { Button } from '@/components/ui/button.tsx';
-import Error404 from '@/components/app/pages/error/Error404.tsx';
+import DeckNotFound from './DeckNotFound.tsx';
 import EditDeckDialog from '../../dialogs/EditDeckDialog';
 import DeleteDeckDialog from '../../dialogs/DeleteDeckDialog';
 import DeckContents from '../DeckContents/DeckContents';
 import { useSetDeckInfo } from '@/components/app/decks/DeckContents/useDeckInfoStore.ts';
 import { Helmet } from 'react-helmet-async';
 import { deckPrivacyRenderer } from '@/lib/table/deckPrivacyRenderer.tsx';
-import OwnDiscussionComments from '../../discussions/OwnDiscussionComments.tsx';
 import type { DeckDetailTab } from './deckDetailSearch.ts';
 import {
   deckBuilderSourceLabels,
@@ -81,25 +80,7 @@ const DeckDetail: React.FC<DeckDetailProps> = ({
     return <p role="status">Loading decklist…</p>;
   }
 
-  if (error?.status === 404) {
-    return (
-      <>
-        <Helmet title="Deck not found | SWUBase" />
-        <Error404
-          title={`Deck not found`}
-          description={`The deck you are looking for does not exist. It is possible that it was deleted or it is not public.`}
-        />
-        {!embedded && (
-          <OwnDiscussionComments
-            key={deckId}
-            target={{ attachmentType: 'deck', attachmentId: deckId }}
-            title="Your comments on this deck"
-            description="You can remove your comments even though this deck is unavailable."
-          />
-        )}
-      </>
-    );
-  }
+  if (error?.status === 404) return <DeckNotFound deckId={deckId} />;
 
   if (deckbuilder && owned) {
     return (
