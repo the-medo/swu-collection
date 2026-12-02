@@ -30,6 +30,7 @@ export function useTournamentDeckTableColumns(
       size: 8,
       cell: ({ row, table }) => {
         const placement = row.original.tournamentDeck.placement;
+        const placementLabel = placement != null && placement > 0 ? `#${placement}` : 'N/A';
 
         if (showSelectionCheckbox) {
           // Show checkbox on hover when no rows are selected
@@ -41,7 +42,7 @@ export function useTournamentDeckTableColumns(
                   hidden: !isMobile && table.getIsSomeRowsSelected(),
                 })}
               >
-                {placement !== null ? `#${placement}` : 'N/A'}
+                {placementLabel}
               </div>
               <div
                 className={cn('justify-center items-center h-[16px]', {
@@ -62,11 +63,7 @@ export function useTournamentDeckTableColumns(
           );
         }
 
-        return (
-          <div className="text-center font-bold">
-            {placement !== null ? `#${placement}` : 'N/A'}
-          </div>
-        );
+        return <div className="text-center font-bold">{placementLabel}</div>;
       },
     });
 

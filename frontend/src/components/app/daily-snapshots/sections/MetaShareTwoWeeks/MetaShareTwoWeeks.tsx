@@ -1,4 +1,5 @@
-import { ChartPie } from 'lucide-react';
+import { Link } from '@tanstack/react-router';
+import { ArrowRight, ChartPie } from 'lucide-react';
 import * as React from 'react';
 import { useState, useMemo, useEffect } from 'react';
 import MetaFilters from '../components/MetaFilters.tsx';
@@ -28,6 +29,8 @@ export interface MetaShareTwoWeeksProps {
   dailySnapshot?: DailySnapshotRow | null;
   sectionUpdatedAt?: string;
 }
+
+const profileCut = { total: 'all', top8: 'top8', winners: 'champions' } as const;
 
 const MetaShareTwoWeeks: React.FC<MetaShareTwoWeeksProps> = ({
   payload,
@@ -77,8 +80,17 @@ const MetaShareTwoWeeks: React.FC<MetaShareTwoWeeksProps> = ({
 
   const trigger = useMemo(
     () => (
-      <Button variant="outline" size="xl" className="px-4 py-2 rounded-md flex items-center gap-2">
-        {leaderAndBaseContent}
+      <Button
+        variant="outline"
+        size="xl"
+        className="gap-2 rounded-xl border-[var(--meta-line)] px-3 shadow-xs @max-[390px]/meta-panel:gap-1 @max-[390px]/meta-panel:px-1 @max-[390px]/meta-panel:text-xs"
+      >
+        <div
+          aria-hidden
+          className="flex items-center -space-x-2 @max-[390px]/meta-panel:-space-x-5 @max-[390px]/meta-panel:[zoom:0.75]"
+        >
+          {leaderAndBaseContent}
+        </div>
         Show decks
       </Button>
     ),
@@ -137,24 +149,13 @@ const MetaShareTwoWeeks: React.FC<MetaShareTwoWeeksProps> = ({
               onClick={setSelectedDeckKey}
             />
             <p className="meta-chart-hint m-0! text-center text-[11px]! text-muted-foreground">
-              Select a leader to explore its decks
+              Select a leader for its breakdown and decks
             </p>
             <span role="status" className="sr-only">
               {selectedLeaderCardId && tournamentGroupId
-                ? 'Leader selected. The Show decks button is now available.'
+                ? 'Leader selected. Leader breakdown and Show decks are available.'
                 : ''}
             </span>
-            {selectedLeaderCardId && tournamentGroupId && (
-              <div className="mt-4">
-                <DecksForModalDialog
-                  trigger={trigger}
-                  header={header}
-                  tournamentGroupId={tournamentGroupId}
-                  leaderCardId={selectedLeaderCardId}
-                  baseCardId={selectedBaseCardId}
-                />
-              </div>
-            )}
           </div>
 
           {/* Right side - Table */}
@@ -169,6 +170,45 @@ const MetaShareTwoWeeks: React.FC<MetaShareTwoWeeksProps> = ({
               />
             </div>
           </div>
+          {selectedLeaderCardId && tournamentGroupId && (
+            <div
+              role="group"
+              aria-label="Selected leader actions"
+              className="flex basis-full items-center justify-center gap-2 border-t border-[var(--meta-line)] pt-3 @max-[390px]/meta-panel:gap-1"
+            >
+              <DecksForModalDialog
+                trigger={trigger}
+                header={header}
+                tournamentGroupId={tournamentGroupId}
+                leaderCardId={selectedLeaderCardId}
+                baseCardId={selectedBaseCardId}
+              />
+              <Button
+                asChild
+                variant="outline"
+                size="xl"
+                className="group gap-2 rounded-xl border-[var(--meta-line)] bg-[var(--meta-tint)] px-3 text-[var(--meta-accent)] shadow-xs hover:bg-[var(--meta-accent)] hover:text-card @max-[390px]/meta-panel:px-1 @max-[390px]/meta-panel:text-xs"
+              >
+                <Link
+                  to="/meta"
+                  search={{
+                    page: 'meta',
+                    formatId: 1,
+                    maTournamentGroupId: tournamentGroupId,
+                    maMetaPart: profileCut[metaPart],
+                    maProfileLeader: selectedLeaderCardId,
+                    maProfileBase: selectedBaseCardId,
+                  }}
+                >
+                  Leader breakdown
+                  <ArrowRight
+                    className="motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5 @max-[390px]/meta-panel:hidden"
+                    aria-hidden
+                  />
+                </Link>
+              </Button>
+            </div>
+          )}
         </div>
       )}
     </div>

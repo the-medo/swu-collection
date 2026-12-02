@@ -12,11 +12,13 @@ import { isKnownSnapshotDeckKey } from '../snapshotDeckKey.ts';
 
 interface MetaSharePieChartProps {
   processedData: ProcessedDataItem[];
-  metaView: DailySnapshotMetaView;
+  metaView: DailySnapshotMetaView | 'bases';
+  baseLabel?: (id: string) => string;
   onClick?: (key: string) => void;
 }
 
 const MetaSharePieChart: React.FC<MetaSharePieChartProps> = ({
+  baseLabel,
   processedData,
   metaView,
   onClick,
@@ -39,7 +41,7 @@ const MetaSharePieChart: React.FC<MetaSharePieChartProps> = ({
     return processedData.reduce((sum, item) => sum + item.sortValue, 0);
   }, [processedData]);
 
-  const metaInfo = metaView === 'leaders' ? 'leaders' : 'leadersAndBase';
+  const metaInfo = metaView;
   const chartDefs = useMemo(
     () => chartData.map(i => pieChartColorDefinitions(i.id, metaInfo)),
     [chartData, metaInfo, pieChartColorDefinitions],
@@ -70,7 +72,7 @@ const MetaSharePieChart: React.FC<MetaSharePieChartProps> = ({
         colors={['#3B3B3B']}
         arcLinkLabelsThickness={0}
         arcLinkLabel={() => ''}
-        arcLabelsSkipAngle={10}
+        arcLabelsSkipAngle={metaView === 'bases' ? 23 : 10}
         arcLabelsTextColor="#fff"
         defs={chartDefs}
         fill={fill}
@@ -83,7 +85,9 @@ const MetaSharePieChart: React.FC<MetaSharePieChartProps> = ({
         tooltip={({ datum }) => (
           <div className="bg-card p-2 rounded-md shadow-md border">
             <div className="flex items-center gap-2">
-              {labelRenderer(datum.id as string, metaInfo, 'compact')}
+              {baseLabel
+                ? baseLabel(String(datum.id))
+                : labelRenderer(datum.id as string, metaInfo, 'compact')}
               <span className="font-bold">{datum.value}</span>
               <span className="text-xs">
                 ({(totalCount > 0 ? (datum.value / totalCount) * 100 : 0).toFixed(1)}%)

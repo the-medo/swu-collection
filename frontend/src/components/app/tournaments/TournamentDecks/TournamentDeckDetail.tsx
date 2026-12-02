@@ -1,23 +1,23 @@
 import * as React from 'react';
-import { useNavigate, useSearch } from '@tanstack/react-router';
+import { useNavigate } from '@tanstack/react-router';
 import { Button } from '@/components/ui/button.tsx';
 import { X } from 'lucide-react';
+import { DeckPreview } from '@/components/app/decks/DeckPreviewDialog';
 import DeckContents from '@/components/app/decks/DeckContents/DeckContents.tsx';
 
 interface TournamentDeckDetailProps {
+  deckId?: string;
   highlightedCardId?: string;
-  deckIdSearchParam: 'maDeckId' | 'csDeckId';
+  deckIdSearchParam: 'maDeckId' | 'csDeckId' | 'maProfileDeckId';
   compact?: boolean;
 }
 
 const TournamentDeckDetail: React.FC<TournamentDeckDetailProps> = ({
+  deckId: selectedDeckId,
   highlightedCardId,
   deckIdSearchParam,
   compact,
 }) => {
-  const search = useSearch({ strict: false });
-  const selectedDeckId = search[deckIdSearchParam];
-
   const navigate = useNavigate();
   const setSelectedDeckId = (value: string | undefined) => {
     navigate({
@@ -32,23 +32,27 @@ const TournamentDeckDetail: React.FC<TournamentDeckDetailProps> = ({
       id="tournament-deck-detail"
     >
       {selectedDeckId ? (
-        <>
-          <Button
-            variant="outline"
-            size="iconSmall"
-            className="absolute top-2 right-2 z-30"
-            aria-label="Close deck details"
-            onClick={() => setSelectedDeckId(undefined)}
-          >
-            <X />
-          </Button>
-          <DeckContents
-            deckId={selectedDeckId}
-            setDeckId={setSelectedDeckId}
-            highlightedCardId={highlightedCardId}
-            compact={compact}
-          />
-        </>
+        deckIdSearchParam === 'maProfileDeckId' ? (
+          <DeckPreview deckId={selectedDeckId} compact={compact} />
+        ) : (
+          <>
+            <Button
+              variant="outline"
+              size="iconSmall"
+              className="absolute top-2 right-2 z-30"
+              aria-label="Close deck details"
+              onClick={() => setSelectedDeckId(undefined)}
+            >
+              <X />
+            </Button>
+            <DeckContents
+              deckId={selectedDeckId}
+              setDeckId={setSelectedDeckId}
+              highlightedCardId={highlightedCardId}
+              compact={compact}
+            />
+          </>
+        )
       ) : (
         <div className="flex w-full h-full items-center justify-center">
           Select a deck to view details

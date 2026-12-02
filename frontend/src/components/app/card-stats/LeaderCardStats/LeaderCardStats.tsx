@@ -2,17 +2,15 @@ import * as React from 'react';
 import { useCardStats } from '@/api/card-stats/useCardStats.ts';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
-import { useSearch, Link, useNavigate } from '@tanstack/react-router';
+import { useSearch, Link } from '@tanstack/react-router';
 import { useCardList } from '@/api/lists/useCardList.ts';
 import { useMemo } from 'react';
 import CardStatsWithOptions from '@/components/app/card-stats/CardStatsWithOptions/CardStatsWithOptions.tsx';
-import LeaderSelector from '@/components/app/global/LeaderSelector/LeaderSelector.tsx';
 import { useTopPlayedCards } from '@/api/card-stats/useTopPlayedCards.ts';
 import CardStatistic from '@/components/app/card-stats/CardStatistic/CardStatistic.tsx';
 import CardImage from '@/components/app/global/CardImage.tsx';
 import { useCardStatsDeckCounts } from '../CardStatsDeckCountsContext.ts';
 import { selectDefaultVariant } from '../../../../../../server/lib/cards/selectDefaultVariant.ts';
-import { cardFilterByFormatId } from '../../../../../../types/Format.ts';
 
 interface LeaderCardStatsProps {
   metaId?: number;
@@ -28,8 +26,7 @@ const LeaderCardStats: React.FC<LeaderCardStatsProps> = ({
   className,
 }) => {
   const { counts, isLoading: isLoadingCounts, error: countsError } = useCardStatsDeckCounts();
-  const { csLeaderId, formatId } = useSearch({ strict: false });
-  const navigate = useNavigate();
+  const { csLeaderId } = useSearch({ strict: false });
 
   const cardStatParams = useMemo(
     () => ({
@@ -155,34 +152,6 @@ const LeaderCardStats: React.FC<LeaderCardStatsProps> = ({
 
   return (
     <div className={cn('space-y-4', className)}>
-      <div className="flex flex-col gap-2 w-full items-center">
-        <LeaderSelector
-          trigger={null}
-          leaderCardId={csLeaderId}
-          onLeaderSelected={leaderId => {
-            navigate({
-              to: '.',
-              search: prev => ({
-                ...prev,
-                csLeaderId: leaderId,
-              }),
-            });
-          }}
-          size="w300"
-          filterByFormat={formatId ? cardFilterByFormatId[formatId] : undefined}
-        />
-        <Link
-          to="."
-          search={prev => ({ ...prev, csLeaderId: undefined })}
-          className={cn(
-            'text-sm text-muted-foreground hover:text-foreground',
-            !csLeaderId && 'hidden',
-          )}
-        >
-          Clear leader
-        </Link>
-      </div>
-
       {/* Card stats with options */}
       {csLeaderId ? (
         cardStatData.length > 0 ? (

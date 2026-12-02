@@ -23,6 +23,7 @@ import TournamentsDataLoader from '@/components/app/tournaments/TournamentMeta/T
 import { CircleAlert } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip.tsx';
 
+import LeaderProfile from '../LeaderProfile/LeaderProfile';
 const tableColumnProps: TournamentTableColumnsProps = {};
 
 export type MetaTabsRoutes = typeof MetaRoute | typeof PlanetaryQualifiersRoute;
@@ -42,7 +43,7 @@ const MetaTabs: React.FC<MetaTabsProps> = ({
   tournamentGroupId,
   route = MetaRoute,
 }) => {
-  const { page = 'meta' } = useSearch({ strict: false });
+  const { page = 'meta', maProfileLeader, formatId } = useSearch({ strict: false });
   const columns = useTournamentTableColumns(tableColumnProps);
   const tournamentIds = useMemo(() => tournaments.map(t => t.tournament.id), [tournaments]);
 
@@ -52,7 +53,13 @@ const MetaTabs: React.FC<MetaTabsProps> = ({
     () => (
       <Link
         to={route.fullPath}
-        search={prev => ({ ...prev, page: 'card-stats' })}
+        search={prev => ({
+          ...prev,
+          maProfileLeader: undefined,
+          maProfileBase: undefined,
+          maProfileDeckId: undefined,
+          page: 'card-stats',
+        })}
         aria-current={page === 'card-stats' ? 'page' : undefined}
         className={cn(
           'flex gap-2 items-center justify-center rounded-md px-3 py-1.5 text-sm font-medium transition-all',
@@ -80,7 +87,13 @@ const MetaTabs: React.FC<MetaTabsProps> = ({
       >
         <Link
           to={route.fullPath}
-          search={prev => ({ ...prev, page: 'tournaments' })}
+          search={prev => ({
+            ...prev,
+            maProfileLeader: undefined,
+            maProfileBase: undefined,
+            maProfileDeckId: undefined,
+            page: 'tournaments',
+          })}
           aria-current={page === 'tournaments' ? 'page' : undefined}
           className={cn(
             'flex items-center justify-center rounded-md px-3 py-1.5 text-sm font-medium transition-all',
@@ -96,7 +109,13 @@ const MetaTabs: React.FC<MetaTabsProps> = ({
         </Link>
         <Link
           to={route.fullPath}
-          search={prev => ({ ...prev, page: 'meta' })}
+          search={prev => ({
+            ...prev,
+            maProfileLeader: undefined,
+            maProfileBase: undefined,
+            maProfileDeckId: undefined,
+            page: 'meta',
+          })}
           aria-current={page === 'meta' ? 'page' : undefined}
           className={cn(
             'flex items-center justify-center rounded-md px-3 py-1.5 text-sm font-medium transition-all',
@@ -109,7 +128,13 @@ const MetaTabs: React.FC<MetaTabsProps> = ({
         </Link>
         <Link
           to={route.fullPath}
-          search={prev => ({ ...prev, page: 'matchups' })}
+          search={prev => ({
+            ...prev,
+            maProfileLeader: undefined,
+            maProfileBase: undefined,
+            maProfileDeckId: undefined,
+            page: 'matchups',
+          })}
           aria-current={page === 'matchups' ? 'page' : undefined}
           className={cn(
             'flex items-center justify-center rounded-md px-3 py-1.5 text-sm font-medium transition-all',
@@ -122,7 +147,13 @@ const MetaTabs: React.FC<MetaTabsProps> = ({
         </Link>
         <Link
           to={route.fullPath}
-          search={prev => ({ ...prev, page: 'decks' })}
+          search={prev => ({
+            ...prev,
+            maProfileLeader: undefined,
+            maProfileBase: undefined,
+            maProfileDeckId: undefined,
+            page: 'decks',
+          })}
           aria-current={page === 'decks' ? 'page' : undefined}
           className={cn(
             'flex items-center justify-center rounded-md px-3 py-1.5 text-sm font-medium transition-all',
@@ -153,7 +184,14 @@ const MetaTabs: React.FC<MetaTabsProps> = ({
         </>
       )}
       <TournamentsDataLoader tournaments={tournaments} />
-      {page === 'meta' && <MetaAnalysisTab route={route} />}
+      {page === 'meta' &&
+        (route === MetaRoute &&
+        typeof maProfileLeader === 'string' &&
+        (formatId === 1 || formatId === 6) ? (
+          <LeaderProfile leaderId={maProfileLeader} events={tournaments} />
+        ) : (
+          <MetaAnalysisTab route={route} />
+        ))}
       {page === 'matchups' && <MatchupsTab route={route} />}
       {page === 'decks' && <AllDecksTab />}
       {page === 'card-stats' && (

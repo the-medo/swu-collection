@@ -115,7 +115,7 @@ const MatchupTableContent: React.FC<MatchupTableContentProps> = ({
         </tr>
       </thead>
       <tbody>
-        {rowKeys.length === 0 || colKeys.length === 0 ? (
+        {rowKeys.length === 0 || (colKeys.length === 0 && hasActiveFilters) ? (
           <tr className="h-[48px] text-sm">
             <td colSpan={tableColSpan} className="p-4 border text-center text-muted-foreground">
               No matchup rows or columns match the current table filters.
@@ -126,6 +126,7 @@ const MatchupTableContent: React.FC<MatchupTableContentProps> = ({
             <tr key={rowKey} className="h-[20px] text-sm hover:bg-accent hover:brightness-90">
               <RowTotalCell
                 rowKey={rowKey}
+                rowTotal={matchupData.rowTotals?.[rowKey]}
                 colKeys={colKeys}
                 matchups={matchupData.matchups}
                 displayMode={displayMode}

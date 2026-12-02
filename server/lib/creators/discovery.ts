@@ -1,3 +1,4 @@
+import { baseSpecialNameValues, getBasesBySpecialName } from '../../../shared/lib/basicBases.ts';
 import { CONNECTION_TOURNAMENT_PAGE_SIZE } from '../../../shared/creators/contracts.ts';
 import { user } from '../../db/schema/auth-schema.ts';
 import { db } from '../../db/index.ts';
@@ -119,6 +120,8 @@ export function createDiscoveryService(database: Database = db) {
       const tagFilter = (ids: string[]) =>
         sql`EXISTS (SELECT 1 FROM ${creationTag} WHERE ${creationTag.creationId} = ${creation.id} AND ${inArray(creationTag.tagId, ids)})`;
       const tagFilters = tagGroups.map(tagFilter);
+      if (query.pairedBaseId && (query.entityType !== 'leader' || !query.entityId))
+        throw new CreatorError('A paired base requires a leader.', 400);
       let subject: ResolvedReference | null = null;
       if (query.entityType && query.entityId) {
         subject = await resolveReference(
@@ -126,12 +129,25 @@ export function createDiscoveryService(database: Database = db) {
           database,
         );
         if (!subject) return { items: [], hasMore: false, languages: [], tagCounts: [] };
-        const entityTypes = ['card', 'leader', 'base'].includes(query.entityType)
-          ? ['card', 'leader', 'base']
-          : [query.entityType];
-        filters.push(
-          sql`EXISTS (SELECT 1 FROM ${creationReference} WHERE ${creationReference.creationId} = ${creation.id} AND ${inArray(creationReference.entityType, entityTypes)} AND ${creationReference.entityId} = ${query.entityId})`,
-        );
+        if (query.pairedBaseId) {
+          const baseIds = baseSpecialNameValues.has(query.pairedBaseId)
+            ? getBasesBySpecialName(query.pairedBaseId)
+            : [query.pairedBaseId];
+          // A single public deck establishes both identities, including videos tagged only with a deck.
+          filters.push(sql`EXISTS (
+            SELECT 1 FROM ${creationReference} JOIN ${deck} ON ${deck.id}::text = ${creationReference.entityId}
+            WHERE ${creationReference.creationId} = ${creation.id} AND ${creationReference.entityType} = 'deck'
+            AND ${deck.public} = 1 AND ${deck.leaderCardId1} = ${query.entityId}
+            AND coalesce(${deck.leaderCardId2}, '') = '' AND ${inArray(deck.baseCardId, baseIds)}
+          )`);
+        } else {
+          const entityTypes = ['card', 'leader', 'base'].includes(query.entityType)
+            ? ['card', 'leader', 'base']
+            : [query.entityType];
+          filters.push(
+            sql`EXISTS (SELECT 1 FROM ${creationReference} WHERE ${creationReference.creationId} = ${creation.id} AND ${inArray(creationReference.entityType, entityTypes)} AND ${creationReference.entityId} = ${query.entityId})`,
+          );
+        }
       }
       const languageRows = await database
         .selectDistinct({ language: sql<string>`${creation.published}->>'language'` })

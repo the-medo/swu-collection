@@ -1,4 +1,5 @@
 import {
+  MatchupData,
   MatchupDataMap,
   MatchupDisplayMode,
 } from '@/components/app/tournaments/TournamentMatchups/types.ts';
@@ -11,11 +12,13 @@ const baseClassName = 'p-2 border text-center w-[70px] text-xs font-semibold';
 const RowTotalCell = React.memo(
   ({
     rowKey,
+    rowTotal,
     colKeys,
     matchups,
     displayMode,
   }: {
     rowKey: string;
+    rowTotal?: MatchupData;
     colKeys: string[];
     matchups: MatchupDataMap;
     displayMode: MatchupDisplayMode;
@@ -27,26 +30,28 @@ const RowTotalCell = React.memo(
         return { className: cn(baseClassName), content: '-' };
       }
 
-      const stats = colKeys.reduce(
-        (totals, colKey) => {
-          if (colKey === rowKey) return totals;
+      const stats =
+        rowTotal ??
+        colKeys.reduce(
+          (totals, colKey) => {
+            if (colKey === rowKey) return totals;
 
-          const matchup = rowMatchups[colKey];
-          if (!matchup) return totals;
+            const matchup = rowMatchups[colKey];
+            if (!matchup) return totals;
 
-          totals.totalWins += matchup.wins;
-          totals.totalLosses += matchup.losses;
-          totals.totalGameWins += matchup.gameWins;
-          totals.totalGameLosses += matchup.gameLosses;
+            totals.wins += matchup.wins;
+            totals.losses += matchup.losses;
+            totals.gameWins += matchup.gameWins;
+            totals.gameLosses += matchup.gameLosses;
 
-          return totals;
-        },
-        { totalWins: 0, totalLosses: 0, totalGameWins: 0, totalGameLosses: 0 },
-      );
+            return totals;
+          },
+          { wins: 0, losses: 0, gameWins: 0, gameLosses: 0 },
+        );
 
       const isMatchMode = displayMode === 'winLoss' || displayMode === 'winrate';
-      const displayWins = isMatchMode ? stats.totalWins : stats.totalGameWins;
-      const displayLosses = isMatchMode ? stats.totalLosses : stats.totalGameLosses;
+      const displayWins = isMatchMode ? stats.wins : stats.gameWins;
+      const displayLosses = isMatchMode ? stats.losses : stats.gameLosses;
       const total = displayWins + displayLosses;
 
       if (total === 0) {
@@ -63,7 +68,7 @@ const RowTotalCell = React.memo(
             ? `${Math.round(displayWins)}/${Math.round(displayLosses)}`
             : `${winrate.toFixed(1)}%`,
       };
-    }, [colKeys, displayMode, matchups, rowKey]);
+    }, [colKeys, displayMode, matchups, rowKey, rowTotal]);
 
     return <td className={rowData.className}>{rowData.content}</td>;
   },

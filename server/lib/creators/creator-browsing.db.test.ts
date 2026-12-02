@@ -158,6 +158,39 @@ test.skipIf(process.env.CREATOR_HUB_DB_TEST !== '1')(
           await sql`INSERT INTO creation_reference (creation_id, entity_type, entity_id) VALUES (${second}, 'deck', ${deckId})`;
         }
       }
+      const leaderId = 'sabine-wren--galvanized-revolutionary',
+        baseId = 'energy-conversion-lab';
+      const pairQuery = {
+        creatorId: id,
+        page: 1,
+        entityType: 'leader' as const,
+        entityId: leaderId,
+        pairedBaseId: baseId,
+        tags: 'medium:video',
+      };
+      await sql`UPDATE deck SET leader_card_id_1=${leaderId},base_card_id=${baseId} WHERE id=${visible[0]} OR (user_id=${ownerId} AND public<>1)`;
+      expect(new Set((await service.discover(pairQuery)).items.map(item => item.id))).toEqual(
+        new Set([first, second]),
+      );
+      await sql`UPDATE deck SET leader_card_id_2='second-leader' WHERE id=${visible[0]}`;
+      expect((await service.discover(pairQuery)).items).toHaveLength(0);
+      await sql`UPDATE deck SET leader_card_id_2=NULL,base_card_id='data-vault' WHERE id=${visible[0]}`;
+      expect((await service.discover(pairQuery)).items).toHaveLength(0);
+      const groupQuery = { ...pairQuery, pairedBaseId: 'Vigilance' };
+      for (const basicBase of ['kachirho', 'great-grass-plains']) {
+        await sql`UPDATE deck SET base_card_id=${basicBase} WHERE id=${visible[0]}`;
+        expect(new Set((await service.discover(groupQuery)).items.map(item => item.id))).toEqual(
+          new Set([first, second]),
+        );
+      }
+      expect(
+        (await service.discover({ ...pairQuery, pairedBaseId: 'kachirho' })).items,
+      ).toHaveLength(0);
+      await sql`UPDATE deck SET base_card_id='nightsister-lair' WHERE id=${visible[0]}`;
+      expect((await service.discover(groupQuery)).items).toHaveLength(0);
+      expect(
+        (await service.discover({ ...pairQuery, pairedBaseId: 'Vigilance-Force' })).items,
+      ).toHaveLength(2);
       await sql`INSERT INTO entity_price (entity_id, source_type, type, price) VALUES (${visible[0]}, 'cardmarket', 'deck', 12.34)`;
       const page1 = await service.decks(id, { page: 1, limit: 12 });
       const page2 = await service.decks(id, { page: 2, limit: 12 });

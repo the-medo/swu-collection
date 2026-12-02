@@ -16,6 +16,8 @@ import type { DeckData } from '../../../../types/Deck.ts';
 import type { ErrorWithStatus } from '../../../../types/ErrorWithStatus.ts';
 
 export interface DeckCardResponse {
+  /** Most recent server-side deck or tournament revision covered by these card rows. */
+  sourceRevision?: number;
   data: DeckCard[];
 }
 
@@ -31,6 +33,12 @@ export function getDeckCardsQueryOptions(
     queryKey: deckKeys.cards(deckId, viewerId),
     queryFn: deckId
       ? async () => {
+          const detail = client.getQueryData<DeckData>(deckKeys.detail(deckId, viewerId));
+          const previous = client.getQueryData<DeckCardResponse>(deckKeys.cards(deckId, viewerId));
+          const sourceRevision = Math.max(
+            previous?.sourceRevision ?? 0,
+            detail ? new Date(detail.deck.updatedAt).getTime() : 0,
+          );
           const response = await api.deck[':id'].card.$get({
             param: {
               id: deckId,
@@ -40,7 +48,7 @@ export function getDeckCardsQueryOptions(
             throw await createApiError(response, 'Could not load deck cards');
           }
           const data = await response.json();
-          return data;
+          return sourceRevision ? { ...data, sourceRevision } : data;
         }
       : skipToken,
     retry: (count, error) => !refreshOnMount && error.status !== 404 && count < 3,

@@ -15,7 +15,7 @@ import {
   Scale,
   X,
 } from 'lucide-react';
-import { Link, useNavigate, useParams } from '@tanstack/react-router';
+import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { Route as TournamentDeckCardStatsRoute } from '@/routes/tournaments/$tournamentId/card-stats.tsx';
 import { Route as TournamentDeckMetaRoute } from '@/routes/tournaments/$tournamentId/meta.tsx';
 import { Route as TournamentDeckMatchupsRoute } from '@/routes/tournaments/$tournamentId/matchups.tsx';
@@ -32,6 +32,7 @@ import { competitionStyles } from '../competitionStyles.ts';
 import { cn } from '@/lib/utils.ts';
 import { useChartColorsAndGradients } from '../TournamentMeta/useChartColorsAndGradients.tsx';
 import type { MetaInfo } from '../TournamentMeta/MetaInfoSelector.tsx';
+import { baseSpecialNameValues } from '../../../../../../shared/lib/basicBases';
 import TournamentDeckGroupIdentity from './TournamentDeckGroupIdentity.tsx';
 
 export type TournamentDeckKeyFloaterRoutes =
@@ -69,6 +70,7 @@ function DeckGroupActions({
   const { clearComparerEntries, addComparerEntry } = useComparerStoreActions();
   const navigate = useNavigate({ from: route.fullPath });
   const { tournamentId } = useParams({ strict: false });
+  const { formatId, page } = useSearch({ strict: false });
   const gradient = useChartColorsAndGradients();
   const [preset, setPreset] = useState('best5');
   const [comparisonExpanded, setComparisonExpanded] = useState(false);
@@ -219,6 +221,31 @@ function DeckGroupActions({
         </div>
         <TournamentDeckGroupIdentity groupKey={groupKey} metaInfo={metaInfo} />
         <div className="mt-4 space-y-1.5">
+          {route === MetaRoute &&
+            (!page || page === 'meta') &&
+            (formatId === 1 || formatId === 6) &&
+            (metaInfo === 'leaders' || metaInfo === 'leadersAndBase') &&
+            cardListData?.cards[csLeaderId]?.type === 'Leader' && (
+              <Button asChild variant="outline" className="w-full justify-between">
+                <Link
+                  to="/meta"
+                  search={prev => ({
+                    ...prev,
+                    page: 'meta',
+                    maProfileLeader: csLeaderId,
+                    maProfileDeckId: undefined,
+                    maProfileBase:
+                      baseSpecialNameValues.has(csBaseId) ||
+                      cardListData.cards[csBaseId]?.type === 'Base'
+                        ? csBaseId
+                        : undefined,
+                  })}
+                  onClick={close}
+                >
+                  Leader breakdown <ArrowRight aria-hidden />
+                </Link>
+              </Button>
+            )}
           <Button
             asChild
             className="h-11 w-full rounded-lg bg-[var(--competition-accent)] text-white hover:bg-[var(--competition-accent)] hover:opacity-90 dark:text-[#17352e]"

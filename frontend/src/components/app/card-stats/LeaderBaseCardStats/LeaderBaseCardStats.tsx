@@ -17,7 +17,6 @@ import {
   basicForceBaseForAspect,
 } from '../../../../../../shared/lib/basicBases.ts';
 import { SwuAspect } from '../../../../../../types/enums.ts';
-import LeaderBaseStatSelector from '../LeaderBaseStatSelector';
 
 interface LeaderBaseCardStatsProps {
   metaId?: number;
@@ -175,10 +174,6 @@ const LeaderBaseCardStats: React.FC<LeaderBaseCardStatsProps> = ({
 
   return (
     <div className={cn('space-y-4', className)}>
-      <div className="flex max-sm:flex-col gap-8 w-full items-center justify-center">
-        <LeaderBaseStatSelector type="main" />
-      </div>
-
       {/* Card stats with options */}
       {hasSelectedPair ? (
         cardStatData.length > 0 ? (

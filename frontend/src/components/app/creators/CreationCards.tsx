@@ -27,7 +27,13 @@ function videoDuration(seconds: number | null | undefined) {
     : `${minutes}:${remainder}`;
 }
 
-export function CompactCreationCard({ item }: { item: CreationSummary }) {
+export function CompactCreationCard({
+  item,
+  layout = 'row',
+}: {
+  item: CreationSummary;
+  layout?: 'row' | 'tile';
+}) {
   const returnTo = useCreatorReturnTo();
   const doc = item.document;
   const publisher = item.creator?.name ?? item.author?.name ?? 'Deleted user';
@@ -41,15 +47,28 @@ export function CompactCreationCard({ item }: { item: CreationSummary }) {
           : ArrowUpRight;
   const duration = doc.medium === 'video' ? videoDuration(doc.durationSeconds) : null;
   return (
-    <article className="group h-24 w-72 shrink-0 snap-start overflow-hidden rounded-xl border border-border bg-card transition-colors hover:border-[var(--creator-border)] sm:w-80">
+    <article
+      className={cn(
+        'group min-w-0 overflow-hidden rounded-xl border border-border bg-card transition-colors hover:border-[var(--creator-border)]',
+        layout === 'row' && 'h-24 w-72 shrink-0 snap-start sm:w-80',
+      )}
+    >
       <Link
         to="/content/$creationId"
         params={{ creationId: item.id }}
         search={{ returnTo }}
         aria-label={`${doc.title} by ${publisher}`}
-        className="flex h-full min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        className={cn(
+          'flex h-full min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+          layout === 'tile' && 'flex-col',
+        )}
       >
-        <div className="relative flex w-24 shrink-0 items-center justify-center overflow-hidden bg-[var(--creator-soft)] sm:w-28">
+        <div
+          className={cn(
+            'relative flex shrink-0 items-center justify-center overflow-hidden bg-[var(--creator-soft)]',
+            layout === 'tile' ? 'aspect-video w-full' : 'w-24 sm:w-28',
+          )}
+        >
           {doc.coverUrl ? (
             <img
               src={doc.coverUrl}
