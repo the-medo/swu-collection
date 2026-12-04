@@ -181988,7 +181988,13 @@
   "the-mandalorian--let-s-see-the-puck": {
     "cardId": "the-mandalorian--let-s-see-the-puck",
     "cardUid": [
-      "7505293719"
+      "7505293719",
+      "5537715540",
+      "9971914337",
+      "7354277978",
+      "1407953277",
+      "0558251251",
+      "6510524485"
     ],
     "updatedAt": "2026-01-30T17:29:33.880Z",
     "name": "The Mandalorian, Let's See the Puck",
@@ -182106,6 +182112,25 @@
         },
         "image": {
           "front": "the-mandalorian--let-s-see-the-puck-894-a-lawless-time---serialized-prestige-front.webp",
+          "back": null
+        }
+      },
+      "the-mandalorian--let-s-see-the-puck-2-2026-convention-exclusive": {
+        "variantId": "the-mandalorian--let-s-see-the-puck-2-2026-convention-exclusive",
+        "swuId": 56624,
+        "set": "c26",
+        "fullSetName": "2026 Convention Exclusive",
+        "cardNo": 2,
+        "baseSet": true,
+        "hasNonfoil": false,
+        "hasFoil": false,
+        "variantName": "Convention Exclusive",
+        "artist": "Vincent Dutrait",
+        "front": {
+          "horizontal": false
+        },
+        "image": {
+          "front": "the-mandalorian--let-s-see-the-puck-2-2026-convention-exclusive-front.webp",
           "back": null
         }
       }
@@ -206336,7 +206361,14 @@
   "han-solo--it-ll-work": {
     "cardId": "han-solo--it-ll-work",
     "cardUid": [
-      "8474739433"
+      "8474739433",
+      "3109734053",
+      "0277839228",
+      "5943401572",
+      "3528176476",
+      "4113523603",
+      "1484260185",
+      "7176555854"
     ],
     "updatedAt": "2026-05-27T21:24:48.206Z",
     "name": "Han Solo, It'll Work",
@@ -206473,6 +206505,25 @@
         },
         "image": {
           "front": "han-solo--it-ll-work-236-2026-promo-front.webp",
+          "back": null
+        }
+      },
+      "han-solo--it-ll-work-3-costco-exclusive": {
+        "variantId": "han-solo--it-ll-work-3-costco-exclusive",
+        "swuId": 63733,
+        "set": "cst",
+        "fullSetName": "Costco Exclusive",
+        "cardNo": 3,
+        "baseSet": true,
+        "hasNonfoil": false,
+        "hasFoil": false,
+        "variantName": "Costco Exclusive",
+        "artist": "Johnny Morrow",
+        "front": {
+          "horizontal": false
+        },
+        "image": {
+          "front": "han-solo--it-ll-work-3-costco-exclusive-front.webp",
           "back": null
         }
       }
@@ -207071,7 +207122,14 @@
   "leia-organa--vigilant-for-danger": {
     "cardId": "leia-organa--vigilant-for-danger",
     "cardUid": [
-      "8288798287"
+      "8288798287",
+      "1917002763",
+      "2191918360",
+      "6552725279",
+      "3608056441",
+      "5105414090",
+      "4621514526",
+      "8379900881"
     ],
     "updatedAt": "2026-05-27T21:24:15.972Z",
     "name": "Leia Organa, Vigilant for Danger",
@@ -207208,6 +207266,25 @@
         },
         "image": {
           "front": "leia-organa--vigilant-for-danger-238-2026-promo-front.webp",
+          "back": null
+        }
+      },
+      "leia-organa--vigilant-for-danger-2-costco-exclusive": {
+        "variantId": "leia-organa--vigilant-for-danger-2-costco-exclusive",
+        "swuId": 63728,
+        "set": "cst",
+        "fullSetName": "Costco Exclusive",
+        "cardNo": 2,
+        "baseSet": true,
+        "hasNonfoil": false,
+        "hasFoil": false,
+        "variantName": "Costco Exclusive",
+        "artist": "Johnny Morrow",
+        "front": {
+          "horizontal": false
+        },
+        "image": {
+          "front": "leia-organa--vigilant-for-danger-2-costco-exclusive-front.webp",
           "back": null
         }
       }
