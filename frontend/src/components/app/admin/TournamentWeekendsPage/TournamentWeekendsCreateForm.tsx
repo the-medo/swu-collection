@@ -6,15 +6,21 @@ import { DatePicker } from '@/components/ui/date-picker.tsx';
 import { Input } from '@/components/ui/input.tsx';
 import { Label } from '@/components/ui/label.tsx';
 import { toast } from '@/hooks/use-toast.ts';
+import { weekendName, weekendSaturday } from './weekendDefaults.ts';
 
-export function TournamentWeekendsCreateForm() {
-  const [name, setName] = useState('');
-  const [date, setDate] = useState<string | undefined>();
+export function TournamentWeekendsCreateForm({ onCreated }: { onCreated: (id: string) => void }) {
+  const [date, setDate] = useState<string | undefined>(() => weekendSaturday());
+  const [customName, setCustomName] = useState<string>();
+  const name = customName ?? weekendName(date);
   const createWeekend = useCreateTournamentWeekend();
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
 
+    if (date && !weekendName(date)) {
+      toast({ title: 'Choose a Saturday', variant: 'destructive' });
+      return;
+    }
     if (!name.trim() || !date) {
       toast({
         title: 'Missing weekend data',
@@ -25,11 +31,13 @@ export function TournamentWeekendsCreateForm() {
     }
 
     try {
-      await createWeekend.mutateAsync({ name: name.trim(), date });
-      setName('');
+      const result = await createWeekend.mutateAsync({ name: name.trim(), date });
+      onCreated(result.data.weekend.id);
+      setCustomName(undefined);
       setDate(undefined);
       toast({
         title: 'Weekend created',
+        duration: 1800,
         description: 'Tournament weekend was created and synced.',
       });
     } catch (error) {
@@ -49,13 +57,20 @@ export function TournamentWeekendsCreateForm() {
           <Input
             id="weekend-name"
             value={name}
-            onChange={event => setName(event.target.value)}
+            onChange={event => setCustomName(event.target.value)}
             placeholder="PQ Week 1"
           />
         </div>
         <div className="space-y-2">
           <Label>Saturday date</Label>
-          <DatePicker date={date} onDateChange={setDate} placeholder="Pick Saturday" />
+          <DatePicker
+            date={date}
+            onDateChange={next => {
+              if (!customName?.trim() || customName === weekendName(date)) setCustomName(undefined);
+              setDate(next);
+            }}
+            placeholder="Pick Saturday"
+          />
         </div>
         <Button type="submit" disabled={createWeekend.isPending}>
           {createWeekend.isPending ? (

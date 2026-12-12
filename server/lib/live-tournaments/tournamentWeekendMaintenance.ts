@@ -1,5 +1,5 @@
 import { and, count, eq, inArray, sql } from 'drizzle-orm';
-import { addDays, format, isSaturday } from 'date-fns';
+import { addDays, format, isSaturday, isValid, parseISO } from 'date-fns';
 import { db } from '../../db';
 import { tournament as tournamentTable } from '../../db/schema/tournament.ts';
 import {
@@ -12,15 +12,13 @@ export const zSaturdayDateMessage = 'Date must be a Saturday in YYYY-MM-DD forma
 const dateStringFormat = 'yyyy-MM-dd';
 
 export function isSaturdayDateString(value: string) {
-  const date = new Date(value);
-
-  return date !== null && isSaturday(date);
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) && isSaturday(parseISO(value));
 }
 
 function addDaysToDateString(value: string, days: number) {
-  const date = new Date(value);
+  const date = parseISO(value);
 
-  if (!date) {
+  if (!isValid(date)) {
     throw new Error(`Invalid date string: ${value}`);
   }
 
