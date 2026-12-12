@@ -701,6 +701,13 @@
       "when": 1797065816522,
       "tag": "0099_deck_history",
       "breakpoints": true
+    },
+    {
+      "idx": 100,
+      "version": "7",
+      "when": 1797088306356,
+      "tag": "0100_dapper_stark_industries",
+      "breakpoints": true
     }
   ]
 }

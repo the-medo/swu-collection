@@ -12,7 +12,10 @@ import CardArtCrop from '@/components/app/global/CardArtCrop.tsx';
 import { setInfo } from '../../../../../../lib/swu-resources/set-info.ts';
 import type { SwuSet } from '../../../../../../types/enums.ts';
 import type { CardPrinting } from '../../../../../../shared/lib/cardGroupPrintings.ts';
-import type { SetGalleryCategory, SetGalleryVariant } from './cardHomeLib.ts';
+import type {
+  SetGalleryCategory,
+  SetGalleryVariant,
+} from '../../../../../../shared/lib/setCardBatches.ts';
 import SetLogo from './SetLogo.tsx';
 import SetChecklistDialog from './SetChecklistDialog.tsx';
 

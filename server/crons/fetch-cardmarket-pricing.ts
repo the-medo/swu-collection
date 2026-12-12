@@ -1,53 +1,35 @@
-/**
- * CardMarket Pricing Guide Fetch Cron Script
- *
- * This script fetches the latest pricing data from CardMarket:
- * 1. Downloads the pricing guide JSON file from CardMarket
- * 2. Uploads the raw data to our bucket
- * 3. Parses the data into our format and uploads it
- *
- * Run with: bun fetch-cardmarket-pricing.ts
- */
-
-import { fetchAndUploadCardMarketPricingGuide } from '../lib/card-prices/fetch-and-upload-cardmarket-pricing-guide';
+/** Fetch, pair and publish daily cardmarket batch prices. Scheduled by Coolify. */
+import * as Sentry from '@sentry/bun';
+import { fetchAndUploadCardMarketPricingGuide } from '../lib/card-prices/fetch-and-upload-cardmarket-pricing-guide.ts';
 import { pairCardmarketPricesToDatabase } from '../lib/card-prices/pair-cardmarket-prices-to-database.ts';
+import { recomputeBatchPrices } from '../lib/card-prices/recomputeBatchPrices.ts';
+import { withPriceImportLock } from '../lib/card-prices/withPriceImportLock.ts';
+import { CardPriceSourceType } from '../../types/CardPrices.ts';
 import { CRON_SENTRY_MONITOR_SLUGS } from './cron-sentry/sentry-init.ts';
 import { SentryCron } from './cron-sentry/sentry-cron.ts';
 
-async function main() {
-  console.log('Starting CardMarket pricing guide fetch...');
-
-  const cron = new SentryCron(CRON_SENTRY_MONITOR_SLUGS['fetch-cardmarket-pricing']);
-  cron.started();
-
-  try {
-    // Call the function to fetch and upload CardMarket pricing guide
-    // By default, forceUpload is false, so it will only upload if the file doesn't exist
-    await fetchAndUploadCardMarketPricingGuide();
-    console.log('CardMarket pricing guide fetch completed successfully');
-
-    await pairCardmarketPricesToDatabase();
-    console.log(
-      'CardMarket pricing guide pairing completed successfully and prices saved to database',
-    );
-
-    cron.finished();
-
-    process.exit(0);
-  } catch (error) {
-    console.error('Error during CardMarket pricing guide fetch:', error);
-
-    cron.crashed(error);
-    process.exit(1);
-  }
-}
-
-// Execute the main function
-main()
-  .then(() => {
-    process.exit(0);
-  })
-  .catch(error => {
-    console.error('Unhandled error:', error);
-    process.exit(1);
+const cron = new SentryCron(CRON_SENTRY_MONITOR_SLUGS['fetch-cardmarket-pricing']);
+let exitCode = 0;
+cron.started();
+try {
+  const result = await withPriceImportLock(CardPriceSourceType.CARDMARKET, async () => {
+    const guide = await fetchAndUploadCardMarketPricingGuide();
+    const input = await pairCardmarketPricesToDatabase(guide);
+    const summary = await recomputeBatchPrices(input);
+    console.log('cardmarket daily prices published', {
+      source: input.sourceType,
+      priceDay: input.priceDay,
+      ...summary,
+    });
+    return summary;
   });
+  if (result === null) console.log('cardmarket import already running; skipping.');
+  cron.finished();
+} catch (error) {
+  console.error('cardmarket price import failed:', error);
+  cron.crashed(error);
+  exitCode = 1;
+} finally {
+  await Sentry.flush(2000);
+}
+process.exit(exitCode);

@@ -3,6 +3,7 @@
   "module": "server/index.ts",
   "type": "module",
   "scripts": {
+    "prices:backfill": "bun scripts/backfill-batch-prices.ts",
     "test:collection-import": "COLLECTION_IMPORT_DB_TEST=1 bun --env-file=.env.worktree test server/lib/collections server/routes/collection/import/import.db.test.ts",
     "test:browser:collection-import": "COLLECTION_IMPORT_BROWSER_TEST=1 bun --env-file=.env --env-file=.env.worktree frontend/tests/collection-import.browser.ts",
     "test:integration-apps": "INTEGRATION_APPS_DB_TEST=1 bun --env-file=.env.worktree test server/lib/integration-apps",

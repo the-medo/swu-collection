@@ -17,11 +17,11 @@ import {
   resolveCardGroupPrintings,
 } from '../../../../../../shared/lib/cardGroupPrintings.ts';
 import {
-  getCardHomeSets,
   resolveSetGallerySelection,
   setGalleryLabels,
   type SetGalleryShortcut,
-} from './cardHomeLib.ts';
+} from '../../../../../../shared/lib/setCardBatches.ts';
+import { getCardHomeSets } from './cardHomeLib.ts';
 import CardFan from './CardFan.tsx';
 import { promoVariantIds } from './promoCards.ts';
 

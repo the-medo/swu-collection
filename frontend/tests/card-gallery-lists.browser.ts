@@ -7,7 +7,7 @@ import { getCookies } from 'better-auth/cookies';
 import { serializeSignedCookie } from 'better-call';
 import { cardList } from '../../server/db/lists.ts';
 import { indexCardPrintings } from '../../shared/lib/cardGroupPrintings.ts';
-import { getSetPrintings } from '../src/components/app/cards/CardHome/cardHomeLib.ts';
+import { getSetPrintings } from '../../shared/lib/setCardBatches.ts';
 import { SwuSet } from '../../types/enums.ts';
 
 const database = new URL(process.env.DATABASE_URL!);
