@@ -7,6 +7,7 @@ import {
   useDemoteMember,
   useKickMember,
   useUpdateMemberAutoAddDeck,
+  useUpdateMemberDeckEditing,
 } from '@/api/teams';
 import { useUser } from '@/hooks/useUser.ts';
 import { Skeleton } from '@/components/ui/skeleton.tsx';
@@ -27,6 +28,7 @@ type DialogTarget = { userId: string; name: string; action: TeamMemberAction } |
 const TeamMembersTab: React.FC<TeamMembersTabProps> = ({ teamId, isOwner }) => {
   const currentUser = useUser();
   const { data: members, isLoading, isError, refetch } = useTeamMembers(teamId);
+  const editing = useUpdateMemberDeckEditing(teamId);
   const promoteMember = usePromoteMember(teamId);
   const demoteMember = useDemoteMember(teamId);
   const kickMember = useKickMember(teamId);
@@ -128,6 +130,10 @@ const TeamMembersTab: React.FC<TeamMembersTabProps> = ({ teamId, isOwner }) => {
                   name: member.name ?? 'Unknown user',
                   action: 'leave',
                 })
+              }
+              editingPending={editing.isPending}
+              onTeamEditsChange={checked =>
+                editing.mutate({ userId: member.userId, allowTeamDeckEdits: checked })
               }
               onAutoAddDeckChange={checked =>
                 updateMemberAutoAddDeck.mutate({ userId: member.userId, autoAddDeck: checked })

@@ -203,7 +203,7 @@ const DeckMenuContent: React.FC<DeckMenuContentProps> = ({ deckId }) => {
           </NavigationMenuLink>
         </li>
 
-        {canCrossfire && (
+        {canCrossfire && !deckData?.reference?.versionId && (
           <li>
             <NavigationMenuLink asChild>
               <Link

@@ -18,6 +18,8 @@ export interface Deck {
 }
 
 export interface DeckData {
+  reference?: import('./DeckVersion.ts').DeckReference;
+  teamEditor?: boolean;
   deck: Deck;
   user: User;
   isFavorite: string | null;

@@ -1,5 +1,6 @@
 import { RelatedCreations } from '@/components/app/creators/CreationCards.tsx';
 import { useState } from 'react';
+import { Navigate } from '@tanstack/react-router';
 import { useGetDeckCards } from '@/api/decks/useGetDeckCards.ts';
 import { UserDisplay } from '@/components/app/global/UserDisplay.tsx';
 import { useUser } from '@/hooks/useUser';
@@ -23,6 +24,7 @@ interface DeckDetailProps {
   deckId: string;
   deckbuilder?: boolean;
   embedded?: boolean;
+  openVersionTarget?: '/decks/$deckId' | '/decks/$deckId/edit';
   tab?: DeckDetailTab;
   onTabChange?: (tab: DeckDetailTab) => void;
   articleEditing?: boolean;
@@ -34,14 +36,19 @@ const DeckDetail: React.FC<DeckDetailProps> = ({
   deckId,
   deckbuilder,
   embedded = false,
+  openVersionTarget,
   tab,
   onTabChange,
   articleEditing,
   onArticleEditingChange,
 }) => {
   const user = useUser();
-  const { data, loading, error, owned, refetch } = useSetDeckInfo(deckId, adminEdit, embedded);
-  const contents = useGetDeckCards(embedded ? deckId : undefined, embedded);
+  const { data, loading, error, owned, editable, refetch, isFetchedAfterMount } = useSetDeckInfo(
+    deckId,
+    adminEdit,
+    embedded,
+  );
+  const contents = useGetDeckCards(deckId, true);
   const [resolvedDeckId, setResolvedDeckId] = useState<string>();
   if (
     embedded &&
@@ -55,9 +62,28 @@ const DeckDetail: React.FC<DeckDetailProps> = ({
   )
     setResolvedDeckId(deckId);
 
-  // Embedded details resolve fresh on opening, including access checks, while retaining
-  // the ordinary deck actions and shared caches for user-initiated edits.
-  if (embedded && (error || contents.isError)) {
+  // An open link can become a snapshot between visits. Recheck its status
+  // before redirecting, and only show cards from the same saved revision.
+  const version = openVersionTarget && data?.reference?.versionId ? data.reference : undefined;
+  const waitingForDetails =
+    version?.kind === 'open' && (loading || (!error && !isFetchedAfterMount));
+  const saved = version?.kind === 'saved';
+  const unresolvedCards = saved && contents.data?.updatedAt !== data?.deck.updatedAt;
+  if (
+    waitingForDetails ||
+    (unresolvedCards && (contents.isFetching || (!error && contents.isPending)))
+  ) {
+    return <p role="status">Loading deck…</p>;
+  }
+  if (!embedded && (error?.status === 404 || (saved && contents.error?.status === 404))) {
+    return <DeckNotFound deckId={deckId} />;
+  }
+  // A failed refresh cannot change a previously resolved, immutable snapshot.
+  if (
+    (embedded && (error || contents.isError)) ||
+    (version?.kind === 'open' && error) ||
+    unresolvedCards
+  ) {
     return (
       <div role="alert">
         <p>This deck is unavailable, or you do not have access to it.</p>
@@ -65,7 +91,7 @@ const DeckDetail: React.FC<DeckDetailProps> = ({
           variant="outline"
           onClick={() => {
             void refetch();
-            void contents.refetch();
+            if (embedded || unresolvedCards) void contents.refetch();
           }}
         >
           Try again
@@ -73,6 +99,8 @@ const DeckDetail: React.FC<DeckDetailProps> = ({
       </div>
     );
   }
+  // Embedded details resolve fresh on opening, including access checks, while retaining
+  // the ordinary deck actions and shared caches for user-initiated edits.
   if (
     embedded &&
     (!data || !contents.data || (resolvedDeckId !== deckId && (loading || contents.isFetching)))
@@ -80,9 +108,13 @@ const DeckDetail: React.FC<DeckDetailProps> = ({
     return <p role="status">Loading decklist…</p>;
   }
 
-  if (error?.status === 404) return <DeckNotFound deckId={deckId} />;
+  if (openVersionTarget && version?.kind === 'open') {
+    return (
+      <Navigate to={openVersionTarget} params={{ deckId: version.deckId }} search hash replace />
+    );
+  }
 
-  if (deckbuilder && owned) {
+  if (deckbuilder && editable) {
     return (
       <div className="flex min-w-0 flex-1 flex-col gap-0 h-[calc(100dvh-1rem)] max-h-[calc(100dvh-1rem)] overflow-y-auto">
         <DeckContents deckId={deckId} deckbuilder />
@@ -106,6 +138,9 @@ const DeckDetail: React.FC<DeckDetailProps> = ({
         />
         {user && (
           <div className="flex flex-row gap-4 items-center">
+            {!owned && data?.teamEditor && editable && (
+              <EditDeckDialog deck={data.deck} teamEditor trigger={<Button>Edit deck</Button>} />
+            )}
             {owned && data?.deck && (
               <>
                 {deckPrivacyRenderer(data?.deck.public)}
@@ -137,7 +172,7 @@ const DeckDetail: React.FC<DeckDetailProps> = ({
           tab={tab}
           onTabChange={onTabChange}
           discussion={
-            !embedded && !deckbuilder && data && !error
+            !embedded && !deckbuilder && data && !data.reference?.versionId && !error
               ? {
                   ownerId: data.deck.userId,
                   editing: articleEditing ?? false,
@@ -147,7 +182,9 @@ const DeckDetail: React.FC<DeckDetailProps> = ({
           }
         />
       </div>
-      {!embedded && !deckbuilder && data && !error && <RelatedCreations type="deck" id={deckId} />}
+      {!embedded && !deckbuilder && data && !data.reference?.versionId && !error && (
+        <RelatedCreations type="deck" id={deckId} />
+      )}
     </>
   );
 };

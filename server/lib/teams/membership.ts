@@ -107,7 +107,7 @@ export async function patchTeamMember(
   teamId: string,
   userId: string,
   callerId: string,
-  patch: { role?: 'owner' | 'member'; autoAddDeck?: boolean },
+  patch: { role?: 'owner' | 'member'; autoAddDeck?: boolean; allowTeamDeckEdits?: boolean },
 ) {
   return db.transaction(async tx => {
     const membership = await lockMembership(tx, teamId, callerId);
@@ -115,6 +115,15 @@ export async function patchTeamMember(
     const isOwner = membership.role === 'owner';
     if (patch.role !== undefined && !isOwner)
       return { status: 403 as const, message: 'Only owners can change member roles' };
+    if (
+      patch.allowTeamDeckEdits !== undefined &&
+      callerId !== userId &&
+      (!isOwner || patch.allowTeamDeckEdits)
+    )
+      return {
+        status: 403 as const,
+        message: 'Only members themselves can enable editing of their decks',
+      };
     if (patch.autoAddDeck !== undefined && !isOwner && callerId !== userId)
       return {
         status: 403 as const,
@@ -127,7 +136,11 @@ export async function patchTeamMember(
     if (!target) return { status: 404 as const, message: 'User is not a member of this team' };
     if (patch.role !== undefined && target.role === patch.role)
       return { status: 400 as const, message: `User already has the role "${patch.role}"` };
-    if (patch.role === undefined && patch.autoAddDeck === undefined)
+    if (
+      patch.role === undefined &&
+      patch.autoAddDeck === undefined &&
+      patch.allowTeamDeckEdits === undefined
+    )
       return { status: 400 as const, message: 'No changes provided' };
     await tx
       .update(teamMember)

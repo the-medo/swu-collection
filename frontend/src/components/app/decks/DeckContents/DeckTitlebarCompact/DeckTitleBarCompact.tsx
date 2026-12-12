@@ -31,7 +31,7 @@ const DeckTitleBarCompact: React.FC<DeckTitleBarCompactProps> = ({ deckId, setDe
           </Button>
         </PopoverTrigger>
         <PopoverContent className="w-80">
-          <DeckMatches deckId={deckId} setDeckId={setDeckId} />
+          <DeckMatches deckId={data?.reference?.deckId ?? deckId} setDeckId={setDeckId} />
         </PopoverContent>
       </Popover>
     </div>

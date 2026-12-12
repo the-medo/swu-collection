@@ -1,3 +1,4 @@
+import { useSetDeckInfo } from '@/components/app/decks/DeckContents/useDeckInfoStore.ts';
 import * as React from 'react';
 import { DeckStatistics } from '@/components/app/statistics/lib/deckLib.ts';
 import DeckContents from '@/components/app/decks/DeckContents/DeckContents.tsx';
@@ -7,6 +8,7 @@ interface SubpageDecklistProps {
 }
 
 const SubpageDecklist: React.FC<SubpageDecklistProps> = ({ deckStatistics }) => {
+  useSetDeckInfo(deckStatistics.deckId);
   return <DeckContents deckId={deckStatistics.deckId} />;
 };
 

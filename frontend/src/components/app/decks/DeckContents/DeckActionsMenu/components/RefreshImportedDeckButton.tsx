@@ -30,13 +30,13 @@ const RefreshImportedDeckButton: React.FC<RefreshImportedDeckButtonProps> = ({
   deckId,
   source,
 }) => {
-  const refreshImportedDeck = useRefreshImportedDeck();
+  const refreshImportedDeck = useRefreshImportedDeck(deckId);
   const { toast } = useToast();
   const [open, setOpen] = useState(false);
   const sourceName = deckBuilderSourceLabels[source];
 
   const refresh = () => {
-    refreshImportedDeck.mutate(deckId, {
+    refreshImportedDeck.mutate(undefined, {
       onSuccess: result => {
         const errors = result.data.errors;
         toast(
@@ -76,8 +76,9 @@ const RefreshImportedDeckButton: React.FC<RefreshImportedDeckButtonProps> = ({
           <AlertDialogHeader>
             <AlertDialogTitle>Refresh this deck from {sourceName}?</AlertDialogTitle>
             <AlertDialogDescription>
-              This replaces the leader, base, and card list with the latest shared deck. Your title,
-              description, format, and visibility are kept, but manual card edits will be lost.
+              This replaces the leaders, base, and cards, including unsaved edits by teammates.
+              Save a version first to keep the current list. Your title, description, format, and
+              visibility stay the same.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

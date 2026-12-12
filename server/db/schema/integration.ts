@@ -10,6 +10,7 @@ import {
   primaryKey,
 } from 'drizzle-orm/pg-core';
 import { user } from './auth-schema.ts';
+import { deckVersion } from './deck_version.ts';
 import { deck } from './deck.ts';
 import type { InferInsertModel, InferSelectModel } from 'drizzle-orm';
 
@@ -92,6 +93,9 @@ export const karabastLobbyMatch = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: 'cascade' }),
     lobbyId: text('lobby_id').notNull(),
+    deckVersionId: uuid('deck_version_id').references(() => deckVersion.id, {
+      onDelete: 'set null',
+    }),
     deckId: uuid('deck_id').references(() => deck.id, { onDelete: 'set null' }),
     opponentLeaderCardId: text('opponent_leader_card_id'),
     opponentBaseCardKey: text('opponent_base_card_key'),
@@ -101,6 +105,7 @@ export const karabastLobbyMatch = pgTable(
   },
   table => {
     return {
+      versionIdx: index('karabast_lobby_match_deck_version_idx').on(table.deckVersionId),
       karabastLobbyMatchPk: primaryKey({
         columns: [table.matchId, table.userId],
         name: 'karabast_lobby_match_pkey',

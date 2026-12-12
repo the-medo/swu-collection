@@ -21,9 +21,10 @@ import { publicToVisibilityMap } from '../../../../../shared/types/visibility.ts
 
 type EditDeckDialogProps = Pick<DialogProps, 'trigger'> & {
   deck: Deck;
+  teamEditor?: boolean;
 };
 
-const EditDeckDialog: React.FC<EditDeckDialogProps> = ({ trigger, deck }) => {
+const EditDeckDialog: React.FC<EditDeckDialogProps> = ({ trigger, deck, teamEditor }) => {
   const user = useUser();
   const [open, setOpen] = useState(false);
   const { toast } = useToast();
@@ -68,7 +69,7 @@ const EditDeckDialog: React.FC<EditDeckDialogProps> = ({ trigger, deck }) => {
             name: value.name,
             description: value.description,
             format: value.format,
-            public: value.public,
+            public: teamEditor ? undefined : value.public,
           },
           {
             onSuccess: () => {
@@ -98,7 +99,11 @@ const EditDeckDialog: React.FC<EditDeckDialogProps> = ({ trigger, deck }) => {
     <Dialog
       trigger={trigger}
       header="Edit deck"
-      headerDescription="Update your deck’s details and visibility."
+      headerDescription={
+        teamEditor
+          ? 'Update this team deck’s details.'
+          : 'Update your deck’s details and visibility.'
+      }
       open={open}
       onOpenChange={onOpenChange}
     >
@@ -158,19 +163,27 @@ const EditDeckDialog: React.FC<EditDeckDialogProps> = ({ trigger, deck }) => {
               </div>
             )}
           />
-          <form.Field
-            name="public"
-            children={field => (
-              <fieldset className="min-w-0">
-                <legend className="mb-2 text-sm font-medium">Visibility</legend>
-                <DeckPrivacySelector
-                  className={dialogStyles.visibility}
-                  value={field.state.value as DeckPrivacy}
-                  onChange={v => field.handleChange(v)}
-                />
-              </fieldset>
-            )}
-          />
+          {!teamEditor && (
+            <form.Field
+              name="public"
+              children={field => (
+                <fieldset className="min-w-0">
+                  <legend className="mb-2 text-sm font-medium">Visibility</legend>
+                  <DeckPrivacySelector
+                    className={dialogStyles.visibility}
+                    value={field.state.value as DeckPrivacy}
+                    onChange={v => field.handleChange(v)}
+                  />
+                  {!deck.cardPoolId && field.state.value !== 0 && (
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      Anyone with the deck link can see all saved versions and notes, including
+                      those saved while private.
+                    </p>
+                  )}
+                </fieldset>
+              )}
+            />
+          )}
           <div className={dialogStyles.formActions}>
             <Button
               type="button"

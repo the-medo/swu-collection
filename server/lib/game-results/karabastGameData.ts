@@ -39,9 +39,13 @@ export type IntegrationGameDataContent = {
 };
 
 export const normalizeKarabastDeckId = (deckId?: string | null): string | null => {
-  if (!isUuid(deckId)) {
-    return null;
-  }
-
-  return deckId;
+  if (typeof deckId !== 'string') return null;
+  const id = deckId
+    .trim()
+    .toLowerCase()
+    .replace(
+      /^([a-f0-9]{8})([a-f0-9]{4})([a-f0-9]{4})([a-f0-9]{4})([a-f0-9]{12})$/,
+      '$1-$2-$3-$4-$5',
+    );
+  return isUuid(id) ? id : null;
 };

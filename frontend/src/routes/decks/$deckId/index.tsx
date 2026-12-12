@@ -16,6 +16,7 @@ function RouteComponent() {
     <DeckDetail
       key={deckId}
       deckId={deckId}
+      openVersionTarget="/decks/$deckId"
       tab={deckTab ?? 'decklist'}
       onTabChange={tab => {
         void navigate({

@@ -1,14 +1,9 @@
 import { type IntegrationGameData } from '../../db/schema/integration.ts';
-import type { GameResult, GameResultDeckInfo } from '../../db/schema/game_result.ts';
+import type { GameResultWrite } from './upsertGameResults.ts';
 import type { CardMetrics } from '../../../shared/types/cardMetrics.ts';
-import { db } from '../../db';
-import { deck } from '../../db/schema/deck.ts';
-import { eq } from 'drizzle-orm';
-import { normalizeKarabastDeckId, type IntegrationGameDataContent } from './karabastGameData.ts';
-import {
-  createKarabastCardIdResolver,
-  type KarabastCardIdResolver,
-} from './resolveKarabastCardId.ts';
+import type { PlayedDecks } from './karabastDecks.ts';
+import type { IntegrationGameDataContent } from './karabastGameData.ts';
+import type { KarabastCardIdResolver } from './resolveKarabastCardId.ts';
 
 /**
  * Transforms data from the integrationGameData into game result table.
@@ -17,15 +12,13 @@ import {
  */
 export const transformKarabastGameDataToGameResults = async (
   integrationData: IntegrationGameData,
-  resolvedMatchIds?: Record<number, string>,
-  // When omitted, this function builds one from the DB-backed preview-card cache.
-  karabastCardIdResolver?: KarabastCardIdResolver,
-): Promise<GameResult[]> => {
+  resolvedMatchIds: Record<number, string>,
+  resolveKarabastCardId: KarabastCardIdResolver,
+  decks: PlayedDecks,
+): Promise<GameResultWrite[]> => {
   const data = integrationData.data as IntegrationGameDataContent; // The Karabast payload
   const players = data.players || [];
-  const gameResults: GameResult[] = [];
-  const resolveKarabastCardId =
-    karabastCardIdResolver ?? (await createKarabastCardIdResolver());
+  const gameResults: GameResultWrite[] = [];
 
   const userIds = [integrationData.userId1, integrationData.userId2];
 
@@ -53,29 +46,14 @@ export const transformKarabastGameDataToGameResults = async (
 
     const opponentIndex = index === 0 ? 1 : 0;
     const opponent = players[opponentIndex];
-    const deckId = normalizeKarabastDeckId(player.data?.deck?.id);
-
-    let deckInfo: GameResultDeckInfo = {};
-    if (deckId) {
-      deckInfo = (
-        await db
-          .select({
-            name: deck.name,
-            cardPoolId: deck.cardPoolId,
-            formatId: deck.format,
-          })
-          .from(deck)
-          .where(eq(deck.id, deckId))
-          .limit(1)
-      )[0];
-    }
-
-    const result: GameResult = {
+    const played = decks[index];
+    const result: GameResultWrite = {
+      ...(played?.reused && { skipTeamAutoAdd: true }),
       userId: userId,
-      deckId,
+      deckId: played?.deckId ?? null,
+      deckVersionId: played?.deckVersionId ?? null,
       gameId: integrationData.gameId,
-      // Keep the old lobbyId fallback until the route is wired to pass resolved match IDs.
-      matchId: resolvedMatchIds?.[index] ?? integrationData.lobbyId,
+      matchId: resolvedMatchIds[index],
       gameNumber: data.sequenceNumber || null,
       format: data.format || null, //this is karabast format string
 
@@ -97,7 +75,7 @@ export const transformKarabastGameDataToGameResults = async (
         roundNumber: data.roundNumber,
         startedAt: data.startedAt,
         finishedAt: data.finishedAt,
-        deckInfo,
+        deckInfo: played?.deckInfo ?? {},
       },
 
       createdAt: new Date().toISOString(),

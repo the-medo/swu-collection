@@ -16,10 +16,10 @@ export const useRemoveTeamDeck = (teamId: string | undefined) => {
         const error = await response.json();
         throw new Error('message' in error ? error.message : 'Failed to remove deck from team');
       }
-      const { data } = await response.json();
-      return data;
+      return response.json();
     },
-    onSuccess: () => {
+    onSuccess: (_, deckId) => {
+      void queryClient.invalidateQueries({ queryKey: ['deck', deckId] });
       queryClient.invalidateQueries({ queryKey: ['team', teamId] });
       queryClient.invalidateQueries({ queryKey: ['team-decks', teamId] });
     },

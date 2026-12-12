@@ -6,15 +6,22 @@ import { teamMember } from '../../db/schema/team_member.ts';
 import { teamDeck } from '../../db/schema/team_deck.ts';
 import { hasActiveGameResultSockets, publishGameResultUpserts } from '../ws/gameResultsRealtime.ts';
 
-export const upsertGameResults = async (results: GameResult[]) => {
-  if (results.length === 0) {
-    return;
-  }
+type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+export type GameResultWrite = GameResult & { skipTeamAutoAdd?: boolean };
+
+export const upsertGameResults = async (results: GameResultWrite[]) => {
+  if (!results.length) return;
+  const rows = await db.transaction(tx => writeGameResults(tx, results));
+  await notifyGameResultUpserts(rows);
+};
+
+export const writeGameResults = async (tx: Transaction, results: GameResultWrite[]) => {
+  if (!results.length) return [];
 
   // ======== Overcomplicated logic of adding new decks to teams ============
   // - in case of data mocking, game results of multiple users can be upserted at once
   const distinctUserIds = [...new Set(results.map(result => result.userId))];
-  const userTeamsWithAutoAddDeck = await db
+  const userTeamsWithAutoAddDeck = await tx
     .select({
       teamId: teamMember.teamId,
       userId: teamMember.userId,
@@ -32,6 +39,8 @@ export const upsertGameResults = async (results: GameResult[]) => {
 
     const teamDecksToAddByKey = new Map<string, { teamId: string; deckId: string }>();
     results.forEach(result => {
+      // A retry must not re-share a removed or now private deck.
+      if (result.skipTeamAutoAdd) return;
       const deckId = result.deckId;
       if (!deckId) return;
 
@@ -47,20 +56,21 @@ export const upsertGameResults = async (results: GameResult[]) => {
     const teamDecksToAdd = [...teamDecksToAddByKey.values()];
 
     if (teamDecksToAdd.length > 0) {
-      await db.insert(teamDeck).values(teamDecksToAdd).onConflictDoNothing();
+      await tx.insert(teamDeck).values(teamDecksToAdd).onConflictDoNothing();
     }
   }
 
   // ======================================================
 
   // ======== Insert game results
-  const rows = await db
+  return tx
     .insert(gameResult)
-    .values(results)
+    .values(results.map(({ skipTeamAutoAdd: _, ...result }) => result))
     .onConflictDoUpdate({
       target: [gameResult.userId, gameResult.gameId],
       set: {
         deckId: sql`excluded.deck_id`,
+        deckVersionId: sql`excluded.deck_version_id`,
         matchId: sql`excluded.match_id`,
         gameNumber: sql`excluded.game_number`,
         leaderCardId: sql`excluded.leader_card_id`,
@@ -85,8 +95,10 @@ export const upsertGameResults = async (results: GameResult[]) => {
       },
     })
     .returning();
+};
 
-  if (hasActiveGameResultSockets()) {
+export const notifyGameResultUpserts = async (rows: (typeof gameResult.$inferSelect)[]) => {
+  if (rows.length && hasActiveGameResultSockets()) {
     try {
       await publishGameResultUpserts(rows as GameResult[]);
     } catch (error) {

@@ -343,6 +343,21 @@ END
 $deck_discussion$;
 UPDATE deck_information SET comments_count = 0;
 
+-- A retained deck can contain earlier private lists, notes and contributions
+-- from members who have not opted in. Keep only the current sanitized deck.
+DO $deck_versions$
+BEGIN
+  IF to_regclass('public.deck_version') IS NOT NULL THEN
+    DELETE FROM deck_version;
+    UPDATE team_member SET allow_team_deck_edits = false WHERE allow_team_deck_edits;
+  END IF;
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public'
+             AND table_name = 'team_deck' AND column_name = 'owner_approved') THEN
+    UPDATE team_deck SET owner_approved = false WHERE owner_approved;
+  END IF;
+END
+$deck_versions$;
+
 -- Folder names and hierarchy are private organisation metadata, even for opted-in decks.
 TRUNCATE TABLE deck_folder_share, deck_folder_deck, deck_folder;
 

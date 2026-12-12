@@ -12,6 +12,7 @@ import {
   retractUnseenNotifications,
 } from '../../../../lib/notifications/write.ts';
 import { z } from 'zod';
+import { parentDeckId } from '../../../../lib/decks/deckReferences.ts';
 import { deckReadAccess } from '../../../../lib/decks/deckFolderAccess.ts';
 
 export const deckIdFavoritePostRoute = new Hono<AuthExtension>().post(
@@ -19,12 +20,13 @@ export const deckIdFavoritePostRoute = new Hono<AuthExtension>().post(
   zValidator('param', z.object({ id: z.uuid() })),
   zValidator('json', zDeckFavoriteRequest),
   async c => {
-    const paramDeckId = c.req.valid('param').id;
+    const id = c.req.valid('param').id;
     const user = c.get('user');
     const { isFavorite } = c.req.valid('json');
 
     if (!user) return c.json({ message: 'Unauthorized' }, 401);
 
+    const paramDeckId = await parentDeckId(id);
     try {
       if (isFavorite) {
         const accessible = await db.transaction(async tx => {

@@ -20,7 +20,8 @@ export const useAddTeamDeck = (teamId: string | undefined) => {
       const { data } = await response.json();
       return data;
     },
-    onSuccess: () => {
+    onSuccess: ({ deckId }) => {
+      void queryClient.invalidateQueries({ queryKey: ['deck', deckId] });
       queryClient.invalidateQueries({ queryKey: ['team', teamId] });
       queryClient.invalidateQueries({ queryKey: ['team-decks', teamId] });
     },

@@ -1,3 +1,4 @@
+import { cachedVersionIds } from './deckWrites.ts';
 import { creatorKeys } from '@/api/creators/keys.ts';
 import type { InfiniteData, QueryClient } from '@tanstack/react-query';
 import { deckFolderKeys } from '@/api/deck-folders/queryKeys.ts';
@@ -54,6 +55,11 @@ export const applyDeletedDeckCaches = (
   void queryClient.invalidateQueries({ queryKey: deckFolderKeys.all });
 
   deckIds.forEach(deckId => {
+    queryClient.removeQueries({ queryKey: ['deck-history', deckId] });
+    for (const id of cachedVersionIds(queryClient, deckId)) {
+      queryClient.removeQueries({ queryKey: ['deck', id] });
+      queryClient.removeQueries({ queryKey: ['deck-content', id] });
+    }
     removeDiscussionCaches(queryClient, cachedDeckDiscussionIds(queryClient, deckId), {
       attachmentType: 'deck',
       attachmentId: deckId,

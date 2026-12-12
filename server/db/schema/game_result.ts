@@ -11,6 +11,7 @@ import {
   unique,
 } from 'drizzle-orm/pg-core';
 import { user } from './auth-schema.ts';
+import { deckVersion } from './deck_version.ts';
 import { deck } from './deck.ts';
 import type { InferInsertModel, InferSelectModel } from 'drizzle-orm';
 import type { CrossfireGameStatistics } from '../../../shared/types/crossfire-statistics.ts';
@@ -51,6 +52,9 @@ export const gameResult = pgTable(
     userId: text('user_id')
       .notNull()
       .references(() => user.id, { onDelete: 'cascade' }),
+    deckVersionId: uuid('deck_version_id').references(() => deckVersion.id, {
+      onDelete: 'set null',
+    }),
     deckId: uuid('deck_id').references(() => deck.id, { onDelete: 'set null' }),
     matchId: text('match_id'), // Source-scoped match identity; nullable for ungrouped manual games
     gameId: text('game_id').notNull(), // Source-scoped game identity or generated manual ID
@@ -85,6 +89,7 @@ export const gameResult = pgTable(
     updatedAt: timestamp('updated_at', { mode: 'string' }).notNull().defaultNow(),
   },
   table => ({
+    versionIdx: index('game_result_deck_version_idx').on(table.deckVersionId),
     // fetch newest updates for a user
     idxGameResultsUserUpdatedAt: index('idx_game_result_user_updated_at').on(
       table.userId,

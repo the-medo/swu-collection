@@ -8,9 +8,14 @@ export const zDeckCardSchema = z.object({
   quantity: z.number().int().min(0),
 });
 
-export const zDeckCardCreateRequest = zDeckCardSchema.omit({ deckId: true }).partial({
-  note: true,
-});
+const revision = { expectedUpdatedAt: z.iso.datetime().optional() };
+
+export const zDeckCardCreateRequest = zDeckCardSchema
+  .omit({ deckId: true })
+  .partial({
+    note: true,
+  })
+  .extend(revision);
 
 export const zDeckCardUpdateRequest = z.object({
   id: zDeckCardSchema
@@ -20,6 +25,7 @@ export const zDeckCardUpdateRequest = z.object({
       board: true,
     })
     .required(),
+  ...revision,
   data: zDeckCardSchema
     .omit({
       deckId: true,
@@ -35,7 +41,8 @@ export const zDeckCardDeleteRequest = zDeckCardSchema
     cardId: true,
     board: true,
   })
-  .required();
+  .required()
+  .extend(revision);
 
 export type ZDeckCard = z.infer<typeof zDeckCardSchema>;
 export type ZDeckCardCreateRequest = z.infer<typeof zDeckCardCreateRequest>;

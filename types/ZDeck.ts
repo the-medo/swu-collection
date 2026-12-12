@@ -54,7 +54,8 @@ export const zDeckUpdateRequest = zDeckSchema
     leaderCardId2: true,
     baseCardId: true,
   })
-  .partial();
+  .partial()
+  .extend({ description: z.string().optional(), expectedUpdatedAt: z.iso.datetime().optional() });
 
 export const zDeckFavoriteRequest = z.object({
   isFavorite: booleanPreprocessor,

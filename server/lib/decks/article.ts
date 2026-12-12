@@ -1,3 +1,4 @@
+import { nextDeckTimestamp } from './deckEditing.ts';
 import { and, eq, getTableColumns, sql } from 'drizzle-orm';
 import { db } from '../../db';
 import { deck } from '../../db/schema/deck.ts';
@@ -67,7 +68,7 @@ export async function saveDeckArticle(
     if (!saved) return conflict;
     await tx
       .update(deck)
-      .set({ updatedAt: sql`now()` })
+      .set({ updatedAt: nextDeckTimestamp })
       .where(and(eq(deck.id, deckId), eq(deck.userId, viewerId)));
     return { data: saved };
   });

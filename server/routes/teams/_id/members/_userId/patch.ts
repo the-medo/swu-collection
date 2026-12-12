@@ -6,6 +6,7 @@ import { patchTeamMember } from '../../../../../lib/teams/membership.ts';
 
 const patchBodySchema = z.object({
   role: z.enum(['owner', 'member']).optional(),
+  allowTeamDeckEdits: z.boolean().optional(),
   autoAddDeck: z.boolean().optional(),
 });
 

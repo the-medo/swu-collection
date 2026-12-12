@@ -694,6 +694,13 @@
       "when": 1794308354008,
       "tag": "0098_collection_import_review",
       "breakpoints": true
+    },
+    {
+      "idx": 99,
+      "version": "7",
+      "when": 1797065816522,
+      "tag": "0099_deck_history",
+      "breakpoints": true
     }
   ]
 }

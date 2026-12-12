@@ -1,6 +1,6 @@
 import { db } from '../../db';
 import { tournament } from '../../db/schema/tournament';
-import { deck } from '../../db/schema/deck';
+import { readDecks } from '../decks/deckReferences.ts';
 import { meta } from '../../db/schema/meta';
 import { collection } from '../../db/schema/collection';
 import { eq, desc, and } from 'drizzle-orm';
@@ -180,7 +180,7 @@ export async function getDeckMetaTags(deckId: string) {
     }
 
     // Regular deck handling for valid UUIDs
-    const deckData = (await db.select().from(deck).where(eq(deck.id, deckId)))[0];
+    const deckData = (await readDecks([deckId], undefined, false)).decks[deckId]?.deck;
 
     if (!deckData || !deckData.leaderCardId1 || !deckData.baseCardId || !deckData.public) {
       return null;

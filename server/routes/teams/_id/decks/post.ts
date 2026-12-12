@@ -4,7 +4,8 @@ import { zTeamDeckRequest } from '../../../../../types/ZTeam.ts';
 import { db } from '../../../../db';
 import { teamDeck } from '../../../../db/schema/team_deck.ts';
 import { deck } from '../../../../db/schema/deck.ts';
-import { eq, and } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
+import { parentDeckId } from '../../../../lib/decks/deckReferences.ts';
 import type { AuthExtension } from '../../../../auth/auth.ts';
 import z from 'zod';
 import { getTeamMembership } from '../../../../lib/getTeamMembership.ts';
@@ -17,7 +18,7 @@ export const teamsIdDecksPostRoute = new Hono<AuthExtension>().post(
     if (!user) return c.json({ message: 'Unauthorized' }, 401);
 
     const teamId = z.guid().parse(c.req.param('id'));
-    const { deckId } = c.req.valid('json');
+    const deckId = await parentDeckId(c.req.valid('json').deckId);
 
     // Check if deck exists
     const [existingDeck] = await db.select().from(deck).where(eq(deck.id, deckId)).limit(1);
@@ -38,18 +39,16 @@ export const teamsIdDecksPostRoute = new Hono<AuthExtension>().post(
       return c.json({ message: 'You must be a team member to add decks' }, 403);
     }
 
-    // Check if deck is already in the team
-    const [existing] = await db
-      .select()
-      .from(teamDeck)
-      .where(and(eq(teamDeck.teamId, teamId), eq(teamDeck.deckId, deckId)))
-      .limit(1);
-
-    if (existing) {
-      return c.json({ message: 'This deck is already added to the team' }, 400);
-    }
-
-    const [added] = await db.insert(teamDeck).values({ teamId, deckId }).returning();
+    const [added] = await db
+      .insert(teamDeck)
+      .values({
+        teamId,
+        deckId,
+        ownerApproved: existingDeck.userId === user.id && !existingDeck.cardPoolId,
+      })
+      .onConflictDoNothing()
+      .returning();
+    if (!added) return c.json({ message: 'This deck is already added to the team' }, 400);
 
     return c.json({ data: added }, 201);
   },

@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { Link } from '@tanstack/react-router';
 import { Plus, Trash2 } from 'lucide-react';
+import { Switch } from '@/components/ui/switch.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { getFormatName } from '@/components/app/decks/DeckTable/deckTableLib.tsx';
 import { LeaderBaseArtwork } from '@/components/app/global/LeaderBaseArtwork.tsx';
@@ -19,6 +20,8 @@ interface TeamDeckVariantProps {
   teamDeck: TeamDeckExpanded;
   onRemove: () => void;
   removeDisabled?: boolean;
+  onApprove?: (approved: boolean) => void;
+  approvalPending?: boolean;
 }
 
 interface AddDeckVariantProps {
@@ -57,6 +60,16 @@ const DeckListItem: React.FC<DeckListItemProps> = props => {
           <span className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
             {getFormatName(deck.format)} · by <UserDisplay user={teamDeck.user} />
           </span>
+          {props.onApprove && (
+            <label className="flex items-center gap-2 text-xs">
+              <Switch
+                checked={teamDeck.ownerApproved}
+                disabled={props.approvalPending}
+                onCheckedChange={props.onApprove}
+              />
+              Approve edits when team editing is enabled in Members
+            </label>
+          )}
         </div>
         <div className="flex shrink-0 items-center gap-1 @max-[300px]/team-deck-row:flex-col">
           <CopyLinkButton deckId={deck.id} isPublic={true} compact={true} size="iconMedium" />
