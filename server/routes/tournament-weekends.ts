@@ -11,6 +11,8 @@ import { tournamentWeekendIdTournamentGroupsPostRoute } from './tournament-weeke
 import { tournamentWeekendIdTournamentGroupsDeleteRoute } from './tournament-weekends/_id/tournament-groups/delete.ts';
 import { tournamentWeekendIdRefreshTournamentsPostRoute } from './tournament-weekends/_id/refresh-tournaments/post.ts';
 import { tournamentWeekendIdCheckPostRoute } from './tournament-weekends/_id/check/post.ts';
+import { previewWeekendMeleeIdsRoute } from './tournament-weekends/_id/melee-ids/post.ts';
+import { applyWeekendMeleeIdsRoute } from './tournament-weekends/_id/melee-ids/patch.ts';
 import { tournamentWeekendIdTournamentTournamentIdPatchRoute } from './tournament-weekends/_id/tournament/_tournamentId/patch.ts';
 import { tournamentWeekendIdTournamentTournamentIdBracketGetRoute } from './tournament-weekends/_id/tournament/_tournamentId/bracket/get.ts';
 import { tournamentWeekendIdGetRoute } from './tournament-weekends/_id/get.ts';
@@ -34,6 +36,8 @@ export const tournamentWeekendsRoute = new Hono<AuthExtension>()
   .route('/:id/tournament/:tournamentId', tournamentWeekendIdTournamentTournamentIdPatchRoute)
   .route('/:id/refresh-tournaments', tournamentWeekendIdRefreshTournamentsPostRoute)
   .route('/:id/check', tournamentWeekendIdCheckPostRoute)
+  .route('/:id/melee-ids', previewWeekendMeleeIdsRoute)
+  .route('/:id/melee-ids', applyWeekendMeleeIdsRoute)
   .route('/:id/resources/:resourceId', tournamentWeekendIdResourcesResourceIdDeleteRoute)
   .route('/:id/resources/:resourceId', tournamentWeekendIdResourcesResourceIdPatchRoute)
   .route('/:id/resources', tournamentWeekendIdResourcesGetRoute)

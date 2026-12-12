@@ -1,4 +1,4 @@
-import { format } from 'date-fns';
+import { format, parseISO } from 'date-fns';
 import { Calendar as CalendarIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -23,7 +23,7 @@ export function DatePicker({
   format: dateFormat = 'PPP',
 }: DatePickerProps) {
   // Convert ISO string to Date for the calendar
-  const dateValue = date ? new Date(date) : undefined;
+  const dateValue = date ? parseISO(date) : undefined;
 
   // Handle the date change by converting Date back to ISO string
   const handleDateChange = (newDate: Date | undefined) => {

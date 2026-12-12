@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { useGetTournamentWeekends } from '@/api/tournament-weekends';
 import {
@@ -12,6 +13,7 @@ import { TournamentWeekendRow } from './TournamentWeekendsPage/TournamentWeekend
 import { TournamentWeekendsCreateForm } from './TournamentWeekendsPage/TournamentWeekendsCreateForm.tsx';
 
 export function TournamentWeekendsPage() {
+  const [expanded, setExpanded] = useState<string[]>([]);
   const { data, isLoading, isError, error } = useGetTournamentWeekends();
   const weekends = data?.data ?? [];
 
@@ -25,7 +27,7 @@ export function TournamentWeekendsPage() {
         </p>
       </div>
 
-      <TournamentWeekendsCreateForm />
+      <TournamentWeekendsCreateForm onCreated={id => setExpanded(current => [...current, id])} />
 
       <div className="rounded-md border">
         <Table>
@@ -61,7 +63,20 @@ export function TournamentWeekendsPage() {
                 </TableCell>
               </TableRow>
             ) : (
-              weekends.map(weekend => <TournamentWeekendRow key={weekend.id} weekend={weekend} />)
+              weekends.map(weekend => (
+                <TournamentWeekendRow
+                  key={weekend.id}
+                  weekend={weekend}
+                  expanded={expanded.includes(weekend.id)}
+                  onToggle={() =>
+                    setExpanded(current =>
+                      current.includes(weekend.id)
+                        ? current.filter(id => id !== weekend.id)
+                        : [...current, weekend.id],
+                    )
+                  }
+                />
+              ))
             )}
           </TableBody>
         </Table>

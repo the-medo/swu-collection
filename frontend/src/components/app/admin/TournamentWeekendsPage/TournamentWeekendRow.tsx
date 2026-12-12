@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { useUpdateTournamentWeekend } from '@/api/tournament-weekends';
 import { Button } from '@/components/ui/button.tsx';
@@ -10,8 +9,15 @@ import { TournamentWeekendDetailPanel } from './TournamentWeekendDetailPanel.tsx
 import { formatDate, formatDateTime } from './utils.ts';
 import type { TournamentWeekend } from '../../../../../../server/db/schema/tournament_weekend.ts';
 
-export function TournamentWeekendRow({ weekend }: { weekend: TournamentWeekend }) {
-  const [expanded, setExpanded] = useState(false);
+export function TournamentWeekendRow({
+  weekend,
+  expanded,
+  onToggle,
+}: {
+  weekend: TournamentWeekend;
+  expanded: boolean;
+  onToggle: () => void;
+}) {
   const updateWeekend = useUpdateTournamentWeekend();
 
   const toggleLive = async (isLive: boolean) => {
@@ -39,7 +45,13 @@ export function TournamentWeekendRow({ weekend }: { weekend: TournamentWeekend }
     <>
       <TableRow>
         <TableCell>
-          <Button variant="ghost" size="icon" onClick={() => setExpanded(value => !value)}>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={weekend.name}
+            aria-expanded={expanded}
+            onClick={onToggle}
+          >
             {expanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
           </Button>
         </TableCell>

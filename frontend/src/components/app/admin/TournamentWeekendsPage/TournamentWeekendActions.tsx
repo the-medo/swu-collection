@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button.tsx';
 import { toast } from '@/hooks/use-toast.ts';
 import { cn } from '@/lib/utils.ts';
 import { queryClient } from '@/queryClient.ts';
+import { WeekendMeleeDialog } from './WeekendMeleeDialog.tsx';
 import type { TournamentWeekend } from '../../../../../../server/db/schema/tournament_weekend.ts';
 import type { TournamentWeekendCheckResponse } from '../../../../../../types/TournamentWeekend.ts';
 
@@ -67,6 +68,7 @@ export function TournamentWeekendActions({
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <WeekendMeleeDialog key={weekend.id + weekend.date} weekendId={weekend.id} />
           <Button variant="outline" onClick={refresh} disabled={refreshTournaments.isPending}>
             <RefreshCcw
               className={cn('mr-2 h-4 w-4', refreshTournaments.isPending && 'animate-spin')}

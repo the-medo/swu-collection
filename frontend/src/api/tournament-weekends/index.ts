@@ -1,5 +1,6 @@
 export * from './queryKeys';
 export * from './useAddTournamentWeekendGroup';
+export * from './useApplyWeekendMeleeIds';
 export * from './useCheckTournamentWeekend';
 export * from './useCreateTournamentWeekend';
 export * from './useCreateTournamentWeekendResource';
@@ -11,6 +12,7 @@ export * from './useGetTournamentWeekends';
 export * from './useLiveTournamentBracket';
 export * from './useLiveTournamentWeekend';
 export * from './useLiveTournamentSocket';
+export * from './usePreviewWeekendMeleeIds';
 export * from './useWatchedPlayerRounds';
 export * from './useRefreshTournamentWeekendTournaments';
 export * from './useUpdateTournamentWeekend';
