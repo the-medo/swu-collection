@@ -6,12 +6,12 @@ import {
   resolveCardGroupPrintings,
 } from '../../../../../../shared/lib/cardGroupPrintings.ts';
 import {
-  getCardHomeSets,
   getGalleryVariantLabel,
   getSetPrintings,
   resolveSetGallerySelection,
   setGallerySearchSchema,
-} from './cardHomeLib.ts';
+} from '../../../../../../shared/lib/setCardBatches.ts';
+import { getCardHomeSets } from './cardHomeLib.ts';
 import { SwuRarity, SwuSet } from '../../../../../../types/enums.ts';
 import { hasCardSearchRequest } from '../AdvancedCardSearch/advancedSearchLib.ts';
 

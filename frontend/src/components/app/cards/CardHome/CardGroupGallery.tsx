@@ -1,5 +1,11 @@
-import { useMemo } from 'react';
-import { Link } from '@tanstack/react-router';
+import { cn } from '@/lib/utils.ts';
+import {
+  getCardGroupBatches,
+  type CardGroupPriceFinish,
+} from '../../../../../../shared/lib/cardGroupBatches.ts';
+import BatchPriceHistory from './BatchPriceHistory.tsx';
+import { useEffect, useMemo } from 'react';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { Helmet } from 'react-helmet-async';
 import { ArrowLeft } from 'lucide-react';
 import { useCardList } from '@/api/lists/useCardList.ts';
@@ -14,17 +20,38 @@ import CardGalleryDisplaySettings from './CardGalleryDisplaySettings.tsx';
 import CardGalleryListSelect from './CardGalleryListSelect.tsx';
 import { useCardGalleryList } from './useCardGalleryList.ts';
 
-export default function CardGroupGallery({ groupId }: { groupId: string }) {
+export default function CardGroupGallery({
+  groupId,
+  finish,
+}: {
+  groupId: string;
+  finish: CardGroupPriceFinish;
+}) {
   const list = useCardGalleryList();
   const group = useCardGroup(groupId);
   const catalog = useCardList();
+  const navigate = useNavigate();
+  const printingIndex = useMemo(
+    () => indexCardPrintings(catalog.data?.cards ?? {}),
+    [catalog.data],
+  );
+  const batches = useMemo(
+    () => (group.data ? getCardGroupBatches(group.data, printingIndex) : []),
+    [group.data, printingIndex],
+  );
+  const batch = batches.find(value => value.finish === finish) ?? batches[0];
+  useEffect(() => {
+    if (!catalog.data || !batch || batch.finish === finish) return;
+    void navigate({
+      to: '/cards/groups/$groupId',
+      params: { groupId },
+      replace: true,
+      search: previous => ({ ...previous, cgFinish: batch.finish }),
+    });
+  }, [batch, catalog.data, finish, groupId, navigate]);
   const printings = useMemo(
-    () =>
-      resolveCardGroupPrintings(
-        indexCardPrintings(catalog.data?.cards ?? {}),
-        group.data?.variantIds ?? [],
-      ),
-    [catalog.data, group.data],
+    () => resolveCardGroupPrintings(printingIndex, group.data?.variantIds ?? []),
+    [printingIndex, group.data],
   );
   return (
     <div className="mx-auto w-full max-w-7xl space-y-6 p-2 sm:p-6">
@@ -69,7 +96,42 @@ export default function CardGroupGallery({ groupId }: { groupId: string }) {
               <CardGalleryListSelect list={list} />
               <CardGalleryDisplaySettings />
             </div>
-            <VariantGallery key={groupId} printings={printings} listEditor={list.editor} />
+            <nav aria-label="Batch price finish" className="flex flex-wrap items-center gap-2">
+              <span className="mr-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Batch price finish
+              </span>
+              {batches.map(({ finish: value }) => (
+                <Link
+                  key={value}
+                  to="/cards/groups/$groupId"
+                  params={{ groupId }}
+                  search={previous => ({ ...previous, cgFinish: value })}
+                  aria-current={batch?.finish === value ? 'page' : undefined}
+                  className={cn(
+                    'rounded-full border px-3 py-1.5 text-sm transition-colors hover:bg-accent',
+                    batch?.finish === value && 'border-primary/50 bg-primary/10 font-medium',
+                  )}
+                >
+                  {value === 'foil' ? 'Foil' : 'Non-foil'}
+                </Link>
+              ))}
+            </nav>
+            <VariantGallery
+              key={batch?.id}
+              printings={printings}
+              listEditor={list.editor}
+              featuredContent={
+                batch
+                  ? (expanded, onExpandedChange) => (
+                      <BatchPriceHistory
+                        batch={batch}
+                        expanded={expanded}
+                        onExpandedChange={onExpandedChange}
+                      />
+                    )
+                  : undefined
+              }
+            />
           </>
         )
       )}

@@ -6,7 +6,7 @@ import { cardConditionObj } from '../../../../../../types/iterableEnumInfo.ts';
 import type { CardPrinting } from '../../../../../../shared/lib/cardGroupPrintings.ts';
 import type { CardGalleryListEditor } from './useCardGalleryList.ts';
 import CardGalleryCustomQuantity from './CardGalleryCustomQuantity.tsx';
-import type { SetGalleryVariant } from './cardHomeLib.ts';
+import type { SetGalleryVariant } from '../../../../../../shared/lib/setCardBatches.ts';
 
 export default function CardGalleryQuantity({
   card,

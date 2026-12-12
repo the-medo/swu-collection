@@ -23,3 +23,5 @@ export type {
 } from './useGetAllCardPriceSources';
 export type { CardPriceHistoryParams, CardPriceHistoryResponse } from './useGetCardPriceHistory';
 export type { SingleCardPriceParams, SingleCardPriceResponse } from './useGetSingleCardPrice';
+
+export { useGetBatchPriceHistory } from './useGetBatchPriceHistory';

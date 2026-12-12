@@ -3,7 +3,7 @@ import SetGallery from '@/components/app/cards/CardHome/SetGallery.tsx';
 import {
   resolveSetGallerySelection,
   setGallerySearchSchema,
-} from '@/components/app/cards/CardHome/cardHomeLib.ts';
+} from '../../../../../shared/lib/setCardBatches.ts';
 
 export const Route = createFileRoute('/cards/sets/$setCode')({
   validateSearch: setGallerySearchSchema,

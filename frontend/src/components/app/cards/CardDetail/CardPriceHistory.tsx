@@ -1,3 +1,10 @@
+import {
+  priceHistoryChart as chart,
+  priceHistoryAxisDate as axisDate,
+  priceHistoryTooltipDate as tooltipDate,
+  priceHistoryLineProps,
+} from '@/components/app/card-prices/priceHistoryChart.ts';
+import { PriceHistoryTooltipValue } from '@/components/app/card-prices/PriceHistoryTooltipValue.tsx';
 import { useMemo } from 'react';
 import { CartesianGrid, Line, LineChart, XAxis, YAxis } from 'recharts';
 import { useGetCardPriceExchangeRate, useGetCardPriceHistory } from '@/api/card-prices';
@@ -8,35 +15,17 @@ import {
   ChartLegendContent,
   ChartTooltip,
   ChartTooltipContent,
-  type ChartConfig,
 } from '@/components/ui/chart.tsx';
 import { Skeleton } from '@/components/ui/skeleton.tsx';
 import {
   CARD_PRICE_HISTORY_MAX_DAYS,
   CardPriceSourceType,
-  priceFormatterBasedOnSourceType,
 } from '../../../../../../types/CardPrices.ts';
 import {
   buildCardPriceHistoryAxes,
   buildWeeklyCardPriceHistory,
   formatCardPriceHistoryAxisTick,
 } from './cardPriceHistorySeries.ts';
-
-const chart = {
-  cardmarket: { label: 'Cardmarket (EUR)', color: 'hsl(var(--chart-1))' },
-  tcgplayer: { label: 'TCGplayer (USD)', color: 'hsl(var(--chart-2))' },
-} satisfies ChartConfig;
-const axisDate = new Intl.DateTimeFormat(undefined, {
-  month: 'short',
-  day: 'numeric',
-  timeZone: 'UTC',
-});
-const tooltipDate = new Intl.DateTimeFormat(undefined, {
-  year: 'numeric',
-  month: 'short',
-  day: 'numeric',
-  timeZone: 'UTC',
-});
 
 export function CardPriceHistory({ cardId, variantId }: { cardId: string; variantId?: string }) {
   const history = useGetCardPriceHistory({
@@ -156,14 +145,7 @@ export function CardPriceHistory({ cardId, variantId }: { cardId: string; varian
                         name === 'cardmarket'
                           ? CardPriceSourceType.CARDMARKET
                           : CardPriceSourceType.TCGPLAYER;
-                      return (
-                        <div className="flex w-full justify-between gap-4">
-                          <span className="text-muted-foreground">{chart[source].label}</span>
-                          <span className="font-mono tabular-nums">
-                            {priceFormatterBasedOnSourceType(Number(value), source)}
-                          </span>
-                        </div>
-                      );
+                      return <PriceHistoryTooltipValue value={Number(value)} source={source} />;
                     }}
                   />
                 }
@@ -171,25 +153,15 @@ export function CardPriceHistory({ cardId, variantId }: { cardId: string; varian
               <ChartLegend content={<ChartLegendContent payload={[]} />} />
               <Line
                 yAxisId="eur"
-                type="linear"
+                {...priceHistoryLineProps}
                 dataKey="cardmarket"
                 stroke="var(--color-cardmarket)"
-                strokeWidth={2}
-                dot={{ r: 3 }}
-                activeDot={{ r: 5 }}
-                connectNulls={false}
-                isAnimationActive={false}
               />
               <Line
                 yAxisId="usd"
-                type="linear"
+                {...priceHistoryLineProps}
                 dataKey="tcgplayer"
                 stroke="var(--color-tcgplayer)"
-                strokeWidth={2}
-                dot={{ r: 3 }}
-                activeDot={{ r: 5 }}
-                connectNulls={false}
-                isAnimationActive={false}
               />
             </LineChart>
           </ChartContainer>

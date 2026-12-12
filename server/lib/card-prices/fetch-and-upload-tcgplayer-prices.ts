@@ -1,165 +1,64 @@
-import { S3Client, PutObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s3';
 import { TCGCSV_HEADERS, TCGCSV_SWU_ID } from '../../../shared/consts/constants.ts';
+import type { TcgPlayerPriceData } from '../../../types/CardPrices.ts';
+import type { TcgPlayerGuide } from './priceGuideParsing.ts';
+import { priceImportIO } from './priceImportStorage.ts';
 
-// Initialize the S3 client
-const bucketName = 'swu-images';
-const r2Endpoint = process.env.R2_ENDPOINT;
-const accessKeyId = process.env.R2_ACCESS_KEY_ID;
-const secretAccessKey = process.env.R2_SECRET_ACCESS_KEY;
+export type TcgParsedPricingObject = TcgPlayerPriceData;
+type PriceItem = TcgPlayerPriceData & { productId: number };
+type ResponseData<T> = { success: boolean; errors?: unknown[]; results: T[] };
 
-const s3Client = new S3Client({
-  region: 'auto',
-  endpoint: r2Endpoint,
-  credentials: {
-    accessKeyId: accessKeyId || '',
-    secretAccessKey: secretAccessKey || '',
-  },
-});
-
-// Types for TCGplayer responses (simplified)
-interface TcgGroupItem {
-  groupId: number;
-  name: string;
-  abbreviation: string;
-  isSupplemental: boolean;
-  publishedOn: string;
-  modifiedOn: string;
-  categoryId: number;
-}
-
-interface TcgGroupsResponse {
-  success: boolean;
-  errors: unknown[];
-  totalItems?: number;
-  results: TcgGroupItem[];
-}
-
-interface TcgPriceItem {
-  productId: number;
-  lowPrice: number | null;
-  midPrice: number | null;
-  highPrice: number | null;
-  marketPrice: number | null;
-  directLowPrice: number | null;
-  subTypeName?: string | null;
-}
-
-interface TcgPricesResponse {
-  success: boolean;
-  errors: unknown[];
-  results: TcgPriceItem[];
-}
-
-// Parsed object we store per productId in the parsed file
-export interface TcgParsedPricingObject {
-  lowPrice: number | null;
-  midPrice: number | null;
-  highPrice: number | null;
-  marketPrice: number | null;
-  directLowPrice: number | null;
-  subTypeName: string | null;
-}
-
-type ParsedData = Record<string, TcgParsedPricingObject>;
-
-async function fileExistsInBucket(key: string): Promise<boolean> {
-  try {
-    const head = new HeadObjectCommand({ Bucket: bucketName, Key: key });
-    await s3Client.send(head);
-    return true;
-  } catch {
-    return false;
+export async function fetchAndUploadTCGPlayerPricing(
+  forceUpload = false,
+  io = priceImportIO,
+): Promise<TcgPlayerGuide> {
+  // Capture the data day once, even when downloads cross UTC midnight.
+  const priceDay = new Date().toISOString().slice(0, 10);
+  const completeKey = `card-prices/tcgplayer/v2/${priceDay}.json`;
+  if (!forceUpload) {
+    const cached = await io.read<TcgPlayerGuide>(completeKey);
+    if (
+      cached?.version === 2 &&
+      cached.priceDay === priceDay &&
+      cached.products &&
+      Object.keys(cached.products).length
+    )
+      return cached;
   }
-}
-
-async function uploadToBucket(key: string, data: string, contentType = 'application/json') {
-  const cmd = new PutObjectCommand({
-    Bucket: bucketName,
-    Key: key,
-    Body: data,
-    ContentType: contentType,
-  });
-  await s3Client.send(cmd);
-  console.log(`Uploaded: ${key}`);
-}
-
-async function fetchGroups(): Promise<TcgGroupsResponse> {
-  const url = `https://tcgcsv.com/tcgplayer/${TCGCSV_SWU_ID}/groups`;
-  const res = await fetch(url, { headers: TCGCSV_HEADERS });
-  if (!res.ok) {
-    throw new Error(`Failed to fetch TCGplayer groups: ${res.status} ${res.statusText}`);
-  }
-  return (await res.json()) as TcgGroupsResponse;
-}
-
-async function fetchGroupPrices(groupId: number): Promise<TcgPricesResponse> {
-  const url = `https://tcgcsv.com/tcgplayer/${TCGCSV_SWU_ID}/${groupId}/prices`;
-  const res = await fetch(url, { headers: TCGCSV_HEADERS });
-  if (!res.ok) {
-    throw new Error(
-      `Failed to fetch TCGplayer prices for group ${groupId}: ${res.status} ${res.statusText}`,
-    );
-  }
-  return (await res.json()) as TcgPricesResponse;
-}
-
-/**
- * Fetches TCGplayer groups and per-group prices, uploads raw files, and uploads a combined parsed file.
- * Parsed file path: card-prices/tcgplayer/YYYY-MM-DD.json
- */
-export async function fetchAndUploadTCGPlayerPricing(forceUpload: boolean = false): Promise<void> {
-  const date = new Date().toISOString().split('T')[0];
-  const parsedKey = `card-prices/tcgplayer/${date}.json`;
-
-  try {
-    // Skip if parsed file already exists and not forcing
-    const exists = await fileExistsInBucket(parsedKey);
-    if (exists && !forceUpload) {
-      console.log(`File ${parsedKey} already exists. Use forceUpload=true to regenerate.`);
-      return;
+  const root = `https://tcgcsv.com/tcgplayer/${TCGCSV_SWU_ID}`;
+  async function request<T>(path: string): Promise<ResponseData<T>> {
+    const response = await io.fetch(`${root}/${path}`, { headers: TCGCSV_HEADERS });
+    if (!response.ok) throw new Error(`TCGplayer request failed (${path}): ${response.status}`);
+    const payload = (await response.json()) as ResponseData<T>;
+    if (!payload.success || payload.errors?.length || !Array.isArray(payload.results)) {
+      throw new Error(`Invalid TCGplayer response (${path})`);
     }
-
-    console.log('Fetching TCGplayer groups...');
-    const groupsResp = await fetchGroups();
-    const groups = groupsResp.results ?? [];
-
-    // Upload raw groups file
-    const rawGroupsKey = `card-prices/tcgplayer/raw/groups/${date}.json`;
-    await uploadToBucket(rawGroupsKey, JSON.stringify(groupsResp));
-
-    console.log(`Fetched ${groups.length} groups. Fetching prices per group...`);
-
-    const parsedData: ParsedData = {};
-
-    for (const g of groups) {
-      try {
-        const pricesResp = await fetchGroupPrices(g.groupId);
-        // Upload per-group raw file
-        const rawGroupPricesKey = `card-prices/tcgplayer/raw/${g.groupId}-${date}.json`;
-        await uploadToBucket(rawGroupPricesKey, JSON.stringify(pricesResp));
-
-        // Add to parsed map
-        for (const item of pricesResp.results || []) {
-          const key = String(item.productId);
-          parsedData[key] = {
-            lowPrice: item.lowPrice ?? null,
-            midPrice: item.midPrice ?? null,
-            highPrice: item.highPrice ?? null,
-            marketPrice: item.marketPrice ?? null,
-            directLowPrice: item.directLowPrice ?? null,
-            subTypeName: item.subTypeName ?? null,
-          };
-        }
-      } catch (e) {
-        console.error(`Failed to fetch/upload prices for group ${g.groupId}`, e);
-      }
-    }
-
-    // Upload combined parsed file
-    await uploadToBucket(parsedKey, JSON.stringify(parsedData));
-    console.log('TCGplayer pricing fetch and upload completed.');
-  } catch (error) {
-    console.error('Error fetching and uploading TCGplayer pricing:', error);
-    throw error;
+    return payload;
   }
+  const groups = await request<{ groupId: number }>('groups');
+  if (!groups.results.length) throw new Error('Empty TCGplayer group list');
+  await io.write(`card-prices/tcgplayer/raw/groups/${priceDay}.json`, groups);
+  const guide: TcgPlayerGuide = { version: 2, priceDay, products: {} };
+  const legacy: Record<string, TcgParsedPricingObject> = {};
+  for (const group of groups.results) {
+    const prices = await request<PriceItem>(`${group.groupId}/prices`);
+    await io.write(`card-prices/tcgplayer/raw/${group.groupId}-${priceDay}.json`, prices);
+    for (const item of prices.results) {
+      const price: TcgPlayerPriceData = {
+        lowPrice: item.lowPrice ?? null,
+        midPrice: item.midPrice ?? null,
+        highPrice: item.highPrice ?? null,
+        marketPrice: item.marketPrice ?? null,
+        directLowPrice: item.directLowPrice ?? null,
+        subTypeName: item.subTypeName ?? null,
+      };
+      const key = String(item.productId);
+      (guide.products[key] ??= []).push(price);
+      legacy[key] = price;
+    }
+  }
+  if (!Object.keys(guide.products).length) throw new Error('Empty TCGplayer pricing guide');
+  await io.write(`card-prices/tcgplayer/${priceDay}.json`, legacy);
+  // Only this versioned file is reusable as a complete, finish-aware import.
+  await io.write(completeKey, guide);
+  return guide;
 }

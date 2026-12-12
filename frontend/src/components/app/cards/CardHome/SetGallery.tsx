@@ -9,15 +9,15 @@ import { setArraySorted, setInfo } from '../../../../../../lib/swu-resources/set
 import { SwuSet } from '../../../../../../types/enums.ts';
 import { indexCardPrintings } from '../../../../../../shared/lib/cardGroupPrintings.ts';
 import {
-  getSetPrintings,
+  getSetCardBatches,
   resolveSetGallerySelection,
   setGalleryShortcut,
   setGalleryLabels,
-  setGalleryVariants,
   setGalleryVariantLabels,
   type SetGalleryCategory,
   type SetGalleryVariant,
-} from './cardHomeLib.ts';
+} from '../../../../../../shared/lib/setCardBatches.ts';
+import BatchPriceHistory from './BatchPriceHistory.tsx';
 import VariantGallery from './VariantGallery.tsx';
 import SetGalleryHeader from './SetGalleryHeader.tsx';
 import CardGalleryDisplaySettings from './CardGalleryDisplaySettings.tsx';
@@ -50,28 +50,23 @@ export default function SetGallery({
         : setArraySorted,
     [allPrintings, code, catalog.data],
   );
-  const printingsByVariant = useMemo(
-    () =>
-      new Map(
-        setGalleryVariants[category].map(treatment => [
-          treatment,
-          code ? getSetPrintings(allPrintings, code, category, treatment) : [],
-        ]),
-      ),
-    [allPrintings, code, category],
+  const batches = useMemo(
+    () => (code ? getSetCardBatches(allPrintings, code) : []),
+    [allPrintings, code],
   );
-  const printings = printingsByVariant.get(variant) ?? [];
+  const categoryBatches = batches.filter(batch => batch.category === category);
+  const selectedBatch = categoryBatches.find(batch => batch.variant === variant);
   const artwork = useMemo(() => {
-    if (!code) return [];
-    const leaders = getSetPrintings(allPrintings, code, 'leaders');
-    return (leaders.length ? leaders : getSetPrintings(allPrintings, code, 'all')).slice(0, 3);
-  }, [allPrintings, code]);
+    const leaders = batches.find(
+      batch => batch.category === 'leaders' && batch.variant === 'standard',
+    );
+    const all = batches.find(batch => batch.category === 'all' && batch.variant === 'standard');
+    return (leaders?.printings.length ? leaders.printings : (all?.printings ?? [])).slice(0, 3);
+  }, [batches]);
   const activeShortcut = category === 'leaders' && variant === 'showcase' ? 'showcases' : category;
   return (
     <div className="mx-auto w-full max-w-7xl space-y-6 p-3 sm:p-6">
-      <Helmet
-        title={`${info?.name ?? 'Set not found'} — ${setGalleryLabels[activeShortcut]} · ${setGalleryVariantLabels[variant]} | SWUBase`}
-      />
+      <Helmet title={`${selectedBatch?.name ?? 'Set not found'} | SWUBase`} />
       <Link
         to="/cards/search"
         className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
@@ -128,31 +123,28 @@ export default function SetGallery({
                   <span className="mr-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                     Treatment
                   </span>
-                  {setGalleryVariants[category]
-                    .filter(
-                      treatment =>
-                        treatment === variant ||
-                        (printingsByVariant.get(treatment)?.length ?? 0) > 0,
-                    )
-                    .map(treatment => (
+                  {categoryBatches
+                    .filter(batch => batch.variant === variant || batch.printings.length > 0)
+                    .map(batch => (
                       <Link
-                        key={treatment}
+                        key={batch.id}
                         to="/cards/sets/$setCode"
                         params={{ setCode }}
                         search={previous => ({
                           ...previous,
                           csCategory: category,
-                          csVariant: treatment,
+                          csVariant: batch.variant,
                         })}
-                        aria-current={variant === treatment ? 'page' : undefined}
+                        aria-current={variant === batch.variant ? 'page' : undefined}
                         className={cn(
                           'inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-sm transition-colors hover:bg-accent',
-                          variant === treatment && 'border-primary/50 bg-primary/10 font-medium',
+                          variant === batch.variant &&
+                            'border-primary/50 bg-primary/10 font-medium',
                         )}
                       >
-                        {setGalleryVariantLabels[treatment]}
+                        {setGalleryVariantLabels[batch.variant]}
                         <span className="text-xs text-muted-foreground">
-                          {printingsByVariant.get(treatment)?.length ?? 0}
+                          {batch.printings.length}
                         </span>
                       </Link>
                     ))}
@@ -174,10 +166,21 @@ export default function SetGallery({
             </div>
           ) : (
             <VariantGallery
-              key={`${setCode}:${category}:${variant}`}
-              printings={printings}
+              key={selectedBatch?.id}
+              printings={selectedBatch?.printings ?? []}
               treatment={variant}
               listEditor={list.editor}
+              featuredContent={
+                selectedBatch
+                  ? (expanded, onExpandedChange) => (
+                      <BatchPriceHistory
+                        batch={selectedBatch}
+                        expanded={expanded}
+                        onExpandedChange={onExpandedChange}
+                      />
+                    )
+                  : undefined
+              }
               emptyMessage={`No ${setGalleryVariantLabels[variant]} cards in ${info.name}. Choose another treatment or switch sets.`}
             />
           )}

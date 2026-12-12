@@ -53,7 +53,12 @@ function fixture(status = 200, missing = false, invalid = false) {
           : { user: null, response: c.json({ message: 'Denied' }, status === 401 ? 401 : 403) },
       ),
     )
-    .route('/public', createCardGroupsRouter(service));
+    .route(
+      '/public',
+      createCardGroupsRouter(service, async () => {
+        throw new Error('Unpublished history must not be read');
+      }),
+    );
   return {
     calls,
     request: (path: string, method = 'GET', body?: unknown) =>
