@@ -42,6 +42,7 @@ export type DebouncedInputProps = VariantProps<typeof inputVariants> & {
   min?: number;
   max?: number;
   placeholder?: string;
+  flushOnBlur?: boolean;
 } & (
     | {
         type: 'text';
@@ -69,14 +70,15 @@ const DebouncedInput: React.FC<DebouncedInputProps> = ({
   min,
   max,
   placeholder,
+  flushOnBlur,
 }) => {
-  const [inputValue, setInputValue] = React.useState<string | undefined>(
-    type === 'number' ? value?.toString() : value,
-  );
-
-  useEffect(() => {
-    setInputValue(type === 'number' ? value?.toString() : value);
-  }, [type, value]);
+  const externalValue = value?.toString() ?? '';
+  const [inputValue, setInputValue] = React.useState(externalValue);
+  const [lastValue, setLastValue] = React.useState(externalValue);
+  if (externalValue !== lastValue) {
+    setLastValue(externalValue);
+    setInputValue(externalValue);
+  }
 
   const debouncedOnChange = React.useMemo(
     () =>
@@ -93,7 +95,7 @@ const DebouncedInput: React.FC<DebouncedInputProps> = ({
   );
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const newValue = e.target.value ?? undefined;
+    const newValue = e.target.value;
     setInputValue(newValue);
     debouncedOnChange(newValue);
   };
@@ -111,6 +113,7 @@ const DebouncedInput: React.FC<DebouncedInputProps> = ({
       type={type}
       value={inputValue}
       onChange={handleChange}
+      onBlur={flushOnBlur ? () => debouncedOnChange.flush() : undefined}
       min={min}
       max={max}
     />

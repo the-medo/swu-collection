@@ -1,3 +1,4 @@
+import { refreshDeck } from './deckWrites.ts';
 import type { QueryClient } from '@tanstack/react-query';
 import { deckDiscussionKeys } from './discussionKeys.ts';
 import { discussionKeys } from '../discussions/queryKeys.ts';
@@ -54,7 +55,7 @@ export async function invalidateDeckDiscussion(
     }),
     ...(articleChanged
       ? [
-          client.invalidateQueries({ queryKey: ['deck', deckId] }),
+          refreshDeck(client, deckId),
           client.invalidateQueries({ queryKey: ['decks-bulk'] }),
           client.invalidateQueries({ queryKey: ['deck-folders'] }),
           client.invalidateQueries({ queryKey: ['public-decks-for-card'] }),

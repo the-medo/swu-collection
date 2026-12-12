@@ -3,6 +3,7 @@ import { useState, useMemo } from 'react';
 import { useInfiniteQueryScroll } from '@/hooks/useInfiniteQueryScroll.ts';
 import { BookOpen, Link2, Loader2, Plus } from 'lucide-react';
 import { useTeamDecks } from '@/api/teams/useTeamDecks.ts';
+import { useApproveTeamDeck } from '@/api/teams/useApproveTeamDeck.ts';
 import { useAddTeamDeck } from '@/api/teams/useAddTeamDeck.ts';
 import { useRemoveTeamDeck } from '@/api/teams/useRemoveTeamDeck.ts';
 import { useGetDecks } from '@/api/decks/useGetDecks.ts';
@@ -61,6 +62,7 @@ const TeamDecksTab: React.FC<TeamDecksTabProps> = ({ teamId }) => {
     if (!teamDecksData) return undefined;
     return teamDecksData.pages.flatMap(page => page.data || []);
   }, [teamDecksData]);
+  const approval = useApproveTeamDeck(teamId);
   const addDeckMutation = useAddTeamDeck(teamId);
   const removeDeckMutation = useRemoveTeamDeck(teamId);
 
@@ -100,7 +102,7 @@ const TeamDecksTab: React.FC<TeamDecksTabProps> = ({ teamId }) => {
     addDeckMutation.mutate(deckId, {
       onSuccess: () => {
         setLinkInput('');
-        toast({ title: 'Deck added to team' });
+        toast({ title: 'Deck added to team', description: 'Team statistics include all versions of this deck.' });
       },
     });
   };
@@ -170,6 +172,12 @@ const TeamDecksTab: React.FC<TeamDecksTabProps> = ({ teamId }) => {
                 variant="team-deck"
                 teamId={teamId}
                 teamDeck={td}
+                onApprove={
+                  td.deck.userId === user?.id && !td.deck.cardPoolId && td.deck.public > 0
+                    ? ownerApproved => approval.mutate({ deckId: td.deck.id, ownerApproved })
+                    : undefined
+                }
+                approvalPending={approval.isPending}
                 onRemove={() => setDeckToRemove({ id: td.deck.id, name: td.deck.name })}
                 removeDisabled={removeDeckMutation.isPending}
               />
@@ -192,11 +200,11 @@ const TeamDecksTab: React.FC<TeamDecksTabProps> = ({ teamId }) => {
           <div className="flex flex-col gap-2 border rounded-lg p-4">
             <div className="flex items-center gap-2 mb-1">
               <Link2 className="h-4 w-4 text-muted-foreground" />
-              <span className="text-sm font-medium">Paste deck link or ID</span>
+              <span className="text-sm font-medium">Paste deck or version link</span>
             </div>
             <div className="flex gap-2">
               <Input
-                placeholder="Deck link or UUID"
+                placeholder="Deck or version link or ID"
                 value={linkInput}
                 onChange={e => setLinkInput(e.target.value)}
                 onKeyDown={e => {

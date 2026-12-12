@@ -1,3 +1,4 @@
+import { DeckEditError } from './lib/decks/deckEditing.ts';
 import { creatorHubRoute } from './routes/creator-hub.ts';
 import { followsRoute } from './routes/follows.ts';
 import { APIError } from 'better-auth/api';
@@ -136,7 +137,7 @@ Sentry.init({
 });
 
 const app = new Hono<AuthExtension>().onError((err, c) => {
-  if (err instanceof ProfanityError) return err.getResponse();
+  if (err instanceof ProfanityError || err instanceof DeckEditError) return err.getResponse();
   if (isSensitiveAuthUrl(c.req.path))
     return c.json({ message: 'Authentication request failed.' }, 500);
   Sentry.withScope(scope => {

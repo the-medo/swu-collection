@@ -58,7 +58,7 @@ function RouteComponent() {
     );
   }
 
-  if (deckbuilder && !deckInfo.deck.cardPoolId) {
+  if (deckbuilder && !deckInfo.deck.cardPoolId && !deckInfo.reference?.versionId) {
     return <Deckbuilder deckId={deckId} />;
   }
 
@@ -67,6 +67,7 @@ function RouteComponent() {
       key={deckId}
       adminEdit={true}
       deckId={deckId}
+      openVersionTarget="/decks/$deckId/edit"
       deckbuilder={deckbuilder}
       tab={deckTab ?? 'decklist'}
       onTabChange={tab => {

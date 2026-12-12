@@ -49,7 +49,10 @@ export default function HistoryMatchDetails({ match }: { match: MatchResult }) {
               className="h-auto max-w-full justify-start p-0 text-left whitespace-normal"
               asChild
             >
-              <Link to="/decks/$deckId" params={{ deckId: match.deckId }}>
+              <Link
+                to="/decks/$deckId"
+                params={{ deckId: match.games[0]?.deckVersionId ?? match.deckId }}
+              >
                 {deckName || 'View deck'}
                 <ArrowUpRight className="size-3 shrink-0" aria-hidden="true" />
               </Link>

@@ -30,6 +30,7 @@ export type TeamDeckExpanded = {
   deck: Deck;
   user: User;
   addedAt: string;
+  ownerApproved: boolean;
 };
 
 export const teamsIdDecksGetRoute = new Hono<AuthExtension>().get(
@@ -69,6 +70,7 @@ export const teamsIdDecksGetRoute = new Hono<AuthExtension>().get(
         deck: selectDeck,
         user: selectUser,
         addedAt: teamDeck.addedAt,
+        ownerApproved: teamDeck.ownerApproved,
       })
       .from(teamDeck)
       .innerJoin(deckTable, eq(teamDeck.deckId, deckTable.id))

@@ -58,7 +58,7 @@ const DeckActionsMenu: React.FC<DeckActionsMenuProps> = ({ deckId }) => {
           <RefreshImportedDeckButton deckId={deckId} source={deckData.importSource.source} />
         )}
         <SettingsMenu />
-        <AdminEditButton deckId={deckId} isAdmin={isAdmin} />
+        <AdminEditButton deckId={deckId} isAdmin={isAdmin && !deckData?.reference?.versionId} />
         <AdminMockGameDataButton deckId={deckId} isAdmin={isAdmin} />
       </NavigationMenuList>
     </DeckNavigationMenu>

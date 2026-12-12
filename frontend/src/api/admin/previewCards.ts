@@ -211,6 +211,7 @@ export function useMigratePreviewCard() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: previewCardsQueryKey });
       queryClient.invalidateQueries({ queryKey: ['cardList'] });
+      queryClient.invalidateQueries({ queryKey: ['deck-history'] });
       queryClient.invalidateQueries({ queryKey: ['deck'], exact: false });
       queryClient.invalidateQueries({ queryKey: ['deck-content'], exact: false });
       queryClient.invalidateQueries({ queryKey: ['decks'], exact: false });

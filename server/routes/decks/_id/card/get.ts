@@ -1,70 +1,17 @@
 import { Hono } from 'hono';
-import { z } from 'zod';
-import { and, eq, getTableColumns } from 'drizzle-orm';
-import { deckReadAccess } from '../../../../lib/decks/deckFolderAccess.ts';
-import { deck as deckTable } from '../../../../db/schema/deck.ts';
-import { deckCard as deckCardTable } from '../../../../db/schema/deck_card.ts';
-import { cardPoolDeckCards } from '../../../../db/schema/card_pool_deck.ts';
-import { cardPoolCards } from '../../../../db/schema/card_pool.ts';
-import { db } from '../../../../db';
-import type { DeckCard } from '../../../../../types/ZDeckCard.ts';
+import { zValidator } from '@hono/zod-validator';
 import type { AuthExtension } from '../../../../auth/auth.ts';
-import { transformCardPoolDeckCardsToDeckCards } from '../../../../lib/decks/transformCardPoolDeckCards.ts';
-import { getMergedCardList } from '../../../../lib/cards/cardListProvider.ts';
+import { zDeckParam } from '../../../../../types/DeckVersion.ts';
+import { readDecks } from '../../../../lib/decks/deckReferences.ts';
 
-export const deckIdCardGetRoute = new Hono<AuthExtension>().get('/', async c => {
-  const paramDeckId = z.guid().parse(c.req.param('id'));
-  const user = c.get('user');
-
-  const readAccess = deckReadAccess(user?.id);
-  c.header('Cache-Control', 'private, no-store');
-
-  // First, get deck to know if it has a cardPoolId and ensure access rights
-  const deckRow = (
-    await db
-      .select({ id: deckTable.id, cardPoolId: deckTable.cardPoolId })
-      .from(deckTable)
-      .where(and(eq(deckTable.id, paramDeckId), readAccess))
-  )[0];
-
-  if (!deckRow) {
-    return c.json({ message: "Deck doesn't exist or you don't have access to it" }, 404);
-  }
-
-  // If no card pool is linked, return data as before from deck_card table
-  if (!deckRow.cardPoolId) {
-    const { deckId, ...columns } = getTableColumns(deckCardTable);
-    const deckContents = (await db
-      .select(columns)
-      .from(deckCardTable)
-      .innerJoin(deckTable, eq(deckCardTable.deckId, deckTable.id))
-      .where(and(eq(deckTable.id, paramDeckId), readAccess))) as unknown as DeckCard[];
-
-    return c.json({ data: deckContents });
-  }
-
-  // Otherwise, collect deck cards from card_pool_deck_cards mapped to card ids via card_pool_cards
-  const poolRows = await db
-    .select({
-      cardId: cardPoolCards.cardId,
-      location: cardPoolDeckCards.location,
-    })
-    .from(cardPoolDeckCards)
-    .innerJoin(deckTable, eq(cardPoolDeckCards.deckId, deckTable.id))
-    .innerJoin(
-      cardPoolCards,
-      and(
-        eq(cardPoolCards.cardPoolId, deckTable.cardPoolId),
-        eq(cardPoolCards.cardPoolNumber, cardPoolDeckCards.cardPoolNumber),
-      ),
-    )
-    .where(and(eq(deckTable.id, paramDeckId), readAccess));
-
-  const transformed = transformCardPoolDeckCardsToDeckCards(
-    poolRows,
-    paramDeckId,
-    await getMergedCardList(),
-  );
-
-  return c.json({ data: transformed as unknown as DeckCard[] });
-});
+export const deckIdCardGetRoute = new Hono<AuthExtension>().get(
+  '/',
+  zValidator('param', zDeckParam),
+  async c => {
+    const { id } = c.req.valid('param');
+    c.header('Cache-Control', 'private, no-store');
+    const { decks, cards } = await readDecks([id], c.get('user')?.id);
+    if (!decks[id]) return c.json({ message: 'Deck not found' }, 404);
+    return c.json({ data: cards[id], updatedAt: decks[id].deck.updatedAt });
+  },
+);

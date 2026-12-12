@@ -191,6 +191,14 @@ export function useDeckTableColumns({
           const deckId = row.original.deck.id as string;
           const deckPrivacy = getValue() as number;
           return deckPrivacyRenderer(deckPrivacy, () => {
+            if (
+              deckPrivacy === 0 &&
+              !row.original.deck.cardPoolId &&
+              !window.confirm(
+                'Make this deck public? Anyone will be able to see all saved versions and notes, including those saved while private.',
+              )
+            )
+              return;
             putDeckMutation.mutate({
               deckId: deckId,
               public: (deckPrivacy + 1) % 3,

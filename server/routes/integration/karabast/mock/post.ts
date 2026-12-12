@@ -3,7 +3,7 @@ import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
 import type { AuthExtension } from '../../../../auth/auth.ts';
 import { db } from '../../../../db';
-import { deck } from '../../../../db/schema/deck.ts';
+import { resolvePlayedDeck } from '../../../../lib/game-results/karabastDecks.ts';
 import { deckCard } from '../../../../db/schema/deck_card.ts';
 import { eq, sql } from 'drizzle-orm';
 import { upsertGameResults } from '../../../../lib/game-results/upsertGameResults.ts';
@@ -104,20 +104,9 @@ export const karabastMockGameResultPostRoute = new Hono<AuthExtension>().post(
     if (!user) {
       return c.json({ error: 'Unauthorized' }, 401);
     }
-    const { deckId } = c.req.valid('json');
-
-    // 1. Fetch deck info
-    const [deckRecord] = await db.select().from(deck).where(eq(deck.id, deckId));
-
-    if (!deckRecord) {
-      return c.json({ error: 'Deck not found' }, 404);
-    }
-
-    // Fetch deck cards
-    const cards = await db
-      .select({ cardId: deckCard.cardId })
-      .from(deckCard)
-      .where(eq(deckCard.deckId, deckId));
+    const played = await resolvePlayedDeck(c.req.valid('json').deckId, user.id);
+    if (!played) return c.json({ error: 'Deck not found' }, 404);
+    const { deck: deckRecord, deckId, decklist: cards } = played;
 
     // 2. Get random meta opponent
     const opponentResult = await db.execute(sql`
@@ -207,7 +196,7 @@ export const karabastMockGameResultPostRoute = new Hono<AuthExtension>().post(
       if (game.isWinner) playerWins++;
       else opponentWins++;
 
-      gamesToUpsert.push(game);
+      gamesToUpsert.push({ ...game, deckVersionId: played.deckVersionId });
 
       if (process.env.MOCK_SECOND_USER_ID) {
         const opponentGame = {

@@ -24,6 +24,8 @@ interface MemberRowProps {
   onDemote: () => void;
   onKick: () => void;
   onLeave: () => void;
+  onTeamEditsChange: (checked: boolean) => void;
+  editingPending: boolean;
   onAutoAddDeckChange: (checked: boolean) => void;
 }
 
@@ -37,6 +39,8 @@ const MemberRow: React.FC<MemberRowProps> = ({
   onKick,
   onLeave,
   onAutoAddDeckChange,
+  onTeamEditsChange,
+  editingPending,
 }) => {
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-4 py-3 transition-colors hover:bg-muted/20 @[680px]/team-members:grid-cols-[minmax(180px,1fr)_140px_185px_32px]">
@@ -85,6 +89,18 @@ const MemberRow: React.FC<MemberRowProps> = ({
           <span className="whitespace-nowrap text-xs text-muted-foreground">Auto-add decks</span>
           <AutoAddDeckTooltip />
         </div>
+      )}
+      {(isSelf || (isOwner && member.allowTeamDeckEdits)) && (
+        <label className="col-span-full flex items-center gap-2 border-t border-dashed pt-2 text-xs">
+          <Switch
+            checked={member.allowTeamDeckEdits}
+            disabled={editingPending}
+            onCheckedChange={onTeamEditsChange}
+          />
+          {isSelf
+            ? 'Allow teammates to edit and save versions of approved decks. Decks I add manually are approved automatically. Approve existing and auto-added decks in Team decks. Private decks are excluded.'
+            : 'Allow team edits to ' + member.name + '’s decks'}
+        </label>
       )}
       {(isOwner || isSelf) && (
         <DropdownMenu>

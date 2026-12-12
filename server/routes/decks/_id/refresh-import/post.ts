@@ -19,6 +19,7 @@ const zDeckIdParams = z.object({ id: z.guid() });
 export const deckIdRefreshImportPostRoute = new Hono<AuthExtension>().post(
   '/',
   zValidator('param', zDeckIdParams),
+  zValidator('query', z.object({ expectedUpdatedAt: z.iso.datetime().optional() })),
   async c => {
     const user = c.get('user');
     if (!user) return c.json({ message: 'Unauthorized' }, 401);
@@ -26,7 +27,11 @@ export const deckIdRefreshImportPostRoute = new Hono<AuthExtension>().post(
     const { id: deckId } = c.req.valid('param');
     const importedDeck = (
       await db
-        .select({ source: deckImportSource, cardPoolId: deckTable.cardPoolId })
+        .select({
+          source: deckImportSource,
+          cardPoolId: deckTable.cardPoolId,
+          updatedAt: deckTable.updatedAt,
+        })
         .from(deckImportSource)
         .innerJoin(deckTable, eq(deckTable.id, deckImportSource.deckId))
         .where(and(eq(deckImportSource.deckId, deckId), eq(deckTable.userId, user.id)))
@@ -45,6 +50,8 @@ export const deckIdRefreshImportPostRoute = new Hono<AuthExtension>().post(
         deckId,
         userId: user.id,
         parsedDeck,
+        expectedUpdatedAt:
+          c.req.valid('query').expectedUpdatedAt ?? importedDeck.updatedAt.toISOString(),
       });
 
       return c.json({ data: refreshedDeck });

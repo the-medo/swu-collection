@@ -1,3 +1,4 @@
+import { versionsRoute } from './decks/_id/versions.ts';
 import { getTableColumns } from 'drizzle-orm';
 import { deck as deckTable } from '../db/schema/deck.ts';
 import { deckInformation as deckInformationTable } from '../db/schema/deck_information.ts';
@@ -40,6 +41,7 @@ export const deckRoute = new Hono<AuthExtension>()
   .route('/card/:cardId', decksForCardGetRoute)
   .route('/bulk-delete', decksBulkDeletePostRoute)
   .route('/:id', deckIdGetRoute)
+  .route('/:id/versions', versionsRoute)
   .route('/:id', deckIdPutRoute)
   .route('/:id', deckIdDeleteRoute)
   .route('/', deckDiscussionRoute)

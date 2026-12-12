@@ -138,7 +138,6 @@ describe('Karabast game-result transformation', () => {
             data: {
               leader: 'p1-leader',
               base: 'p1-base',
-              // No deck ID keeps normalizeKarabastDeckId() at null and skips the DB deck lookup.
               deck: { id: undefined },
               isWinner: true,
             },
@@ -169,6 +168,7 @@ describe('Karabast game-result transformation', () => {
       integrationData,
       { 0: 'match-1', 1: 'match-1' },
       resolver,
+      {},
     );
 
     expect(results[0]?.leaderCardId).toBe('card:p1-leader');
@@ -222,15 +222,9 @@ describe('Karabast lobby match identities', () => {
       uid ? `${useSpecialBaseKey ? 'base' : 'card'}:${uid}` : null;
     const legacyResolver: KarabastCardIdResolver = uid => uid ?? null;
 
-    const canonicalIdentities = getKarabastLobbyMatchIdentities(
-      integrationData,
-      canonicalResolver,
-    );
+    const canonicalIdentities = getKarabastLobbyMatchIdentities(integrationData, canonicalResolver);
     const legacyIdentities = getKarabastLobbyMatchIdentities(integrationData, legacyResolver);
-    const identities = addLegacyKarabastLobbyMatchLookupKeys(
-      canonicalIdentities,
-      legacyIdentities,
-    );
+    const identities = addLegacyKarabastLobbyMatchLookupKeys(canonicalIdentities, legacyIdentities);
 
     expect(identities[0]?.opponentLeaderCardId).toBe('card:p2-preview-leader');
     expect(identities[0]?.opponentBaseCardKey).toBe('base:p2-preview-base');
@@ -268,10 +262,7 @@ describe('Karabast lobby match identities', () => {
       },
     ];
 
-    const identities = addLegacyKarabastLobbyMatchLookupKeys(
-      canonicalIdentities,
-      legacyIdentities,
-    );
+    const identities = addLegacyKarabastLobbyMatchLookupKeys(canonicalIdentities, legacyIdentities);
 
     expect(identities[0]?.lookupKeys).toEqual(['same-key']);
     expect(identities[1]?.lookupKeys).toEqual(['canonical-only-key']);

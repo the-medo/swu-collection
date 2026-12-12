@@ -1,3 +1,5 @@
+import DeckVersions from '../DeckVersions/DeckVersions.tsx';
+import { useGetDeck } from '@/api/decks/useGetDeck.ts';
 import { useSidebar } from '@/components/ui/sidebar.tsx';
 import DeckPlayButton from './DeckPlayButton.tsx';
 import DeckLeaderBase from '@/components/app/decks/DeckContents/DeckLeaderBase.tsx';
@@ -75,8 +77,13 @@ const DeckContents: React.FC<DeckContentsProps> = ({
   onTabChange,
   discussion,
 }) => {
-  const { isMobile } = useSidebar();
+  const { data: detail } = useGetDeck(deckId);
+  const reference = detail?.reference;
   const { cardPoolId, owned, editable } = useDeckInfo(deckId);
+  const versions = detail && !detail.deck.cardPoolId && !embedded && !compact && (
+    <DeckVersions key={deckId} detail={detail} editable={editable} />
+  );
+  const { isMobile } = useSidebar();
   const {
     deckMeta,
     karabastUnimplementedDeckCardsSummary,
@@ -136,6 +143,44 @@ const DeckContents: React.FC<DeckContentsProps> = ({
 
   return (
     <>
+      {reference?.versionId && (
+        <nav
+          aria-label="Deck version"
+          className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border bg-muted/40 px-3 py-2 text-sm"
+        >
+          <strong>
+            {reference.kind === 'saved' ? 'Saved' : 'Current changes'} v{reference.number}
+          </strong>
+          {reference.kind === 'open' && (
+            <span className="text-muted-foreground">This list can change until saved.</span>
+          )}
+          <Link
+            className="ml-auto font-medium underline underline-offset-2"
+            to="/decks/$deckId"
+            params={{ deckId: reference.deckId }}
+          >
+            Current deck
+          </Link>
+          {reference.previousId && (
+            <Link
+              className="hover:underline"
+              to="/decks/$deckId"
+              params={{ deckId: reference.previousId }}
+            >
+              ← Previous
+            </Link>
+          )}
+          {reference.nextId && (
+            <Link
+              className="hover:underline"
+              to="/decks/$deckId"
+              params={{ deckId: reference.nextId }}
+            >
+              Next →
+            </Link>
+          )}
+        </nav>
+      )}
       {!deckbuilder && !compact && <DeckActionsMenu deckId={deckId} />}
       {!deckbuilder && compact && (
         <>
@@ -187,7 +232,10 @@ const DeckContents: React.FC<DeckContentsProps> = ({
                   </span>
                 </DeckGradientButton>
               )}
-              <DeckPricing deckId={deckId} showReloadButtonWhenNoPrices={true} />
+              {!reference?.versionId && (
+                <DeckPricing deckId={deckId} showReloadButtonWhenNoPrices={true} />
+              )}
+              {versions}
               {cardPoolId && (
                 <>
                   <Link
@@ -226,7 +274,7 @@ const DeckContents: React.FC<DeckContentsProps> = ({
                   )}
                 </>
               )}
-              <DeckMatches deckId={deckId} setDeckId={setDeckId} />
+              <DeckMatches deckId={reference?.deckId ?? deckId} setDeckId={setDeckId} />
             </div>
           )}
           <div className="min-w-0 w-full flex-1">
@@ -273,7 +321,7 @@ const DeckContents: React.FC<DeckContentsProps> = ({
                             </div>
                           </NavigationMenuItem>
                         )}
-                        {!articleTab && (
+                        {!articleTab && !reference?.versionId && (
                           <NavigationMenuItem>
                             <div className="w-full flex justify-center bg-background rounded-md">
                               <DeckPlayButton deckId={deckId} />
@@ -332,6 +380,12 @@ const DeckContents: React.FC<DeckContentsProps> = ({
                 </Alert>
               )}
 
+              {deckbuilder && (
+                <details>
+                  <summary className="cursor-pointer text-sm font-medium">Versions</summary>
+                  {versions}
+                </details>
+              )}
               {tabsValue === 'decklist' && (
                 <DeckCards
                   deckId={deckId}

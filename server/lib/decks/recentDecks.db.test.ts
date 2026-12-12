@@ -92,7 +92,8 @@ test.skipIf(!enabled)(
       ] as const) {
         await db.update(deck).set({ updatedAt: oldDate }).where(eq(deck.id, targetId));
         expect((await mutate(method, body, app())).status).toBe(401);
-        expect((await mutate(method, body, app(owners[1]))).status).toBe(401);
+        // Match metadata writes: authenticated non-editors cannot discover private decks.
+        expect((await mutate(method, body, app(owners[1]))).status).toBe(404);
         expect(await updatedAt()).toEqual(oldDate);
         expect((await mutate(method, body)).status).toBe(status);
         expect((await updatedAt()).getTime()).toBeGreaterThan(oldDate.getTime());

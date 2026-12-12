@@ -16,6 +16,9 @@ export async function resetDeniedDeckAccess(
 ) {
   // Clear private data without detaching active observers; their refetch reports the denial.
   const discussionIds = cachedDeckDiscussionIds(client, id);
+  const parent =
+    client.getQueryData<DeckData>(deckKeys.detail(id, viewerId))?.reference?.deckId ?? id;
+  client.removeQueries({ queryKey: deckKeys.history(parent, viewerId) });
   await Promise.all([
     ...[...discussionIds].map(discussionId =>
       client.resetQueries({

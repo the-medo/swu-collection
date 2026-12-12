@@ -16,6 +16,7 @@ import type { DeckData } from '../../../../types/Deck.ts';
 import type { ErrorWithStatus } from '../../../../types/ErrorWithStatus.ts';
 
 export interface DeckCardResponse {
+  updatedAt?: string;
   /** Most recent server-side deck or tournament revision covered by these card rows. */
   sourceRevision?: number;
   data: DeckCard[];
@@ -52,7 +53,11 @@ export function getDeckCardsQueryOptions(
         }
       : skipToken,
     retry: (count, error) => !refreshOnMount && error.status !== 404 && count < 3,
-    staleTime: () => (sharedPrivate() ? 0 : Infinity),
+    staleTime: () => {
+      const detail = client.getQueryData<DeckData>(deckKeys.detail(deckId, viewerId));
+      if (sharedPrivate()) return 0;
+      return detail?.reference?.versionId || detail?.teamEditor ? 15_000 : Infinity;
+    },
     refetchInterval: query => (query.state.status !== 'error' && sharedPrivate() ? 30_000 : false),
     refetchOnMount: refreshOnMount ? 'always' : true,
     refetchOnWindowFocus: !refreshOnMount,

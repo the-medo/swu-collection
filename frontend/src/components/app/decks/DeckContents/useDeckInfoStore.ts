@@ -23,18 +23,26 @@ const defaultState: DeckInfoStore = {
 
 const store = new Store<DeckInfoStore>(defaultState);
 
-const setDeckInfo = (deckId: string, format: number, owned: boolean, cardPoolId?: string | null) =>
+const setDeckInfo = (
+  viewerId: string | undefined,
+  deckId: string,
+  format: number,
+  owned: boolean,
+  cardPoolId?: string | null,
+  editable = owned && !cardPoolId,
+) =>
   store.setState(state => ({
     ...state,
     deckInfo: {
       ...state.deckInfo,
-      [deckId]: { format, owned, editable: owned && !cardPoolId, cardPoolId },
+      [JSON.stringify([deckId, viewerId])]: { format, owned, editable, cardPoolId },
     },
   }));
 
 export function useDeckInfo(deckId: string) {
+  const key = JSON.stringify([deckId, useUser()?.id]);
   return (
-    useStore(store, state => state.deckInfo[deckId]) ?? {
+    useStore(store, state => state.deckInfo[key]) ?? {
       format: 1,
       owned: false,
       editable: false,
@@ -58,16 +66,38 @@ export const useSetDeckInfo = (
   const hasRole = useRole();
   const isAdmin = hasRole('admin');
 
-  const { data, isFetching, error, refetch } = useGetDeck(deckId, refreshOnMount);
+  const { data, isFetching, error, refetch, isFetchedAfterMount } = useGetDeck(
+    deckId,
+    refreshOnMount,
+  );
   const { setDeckInfo } = useDeckInfoStoreActions();
 
   const deckUserId = data?.user?.id ?? '';
   const format = data?.deck.format ?? 1;
-  const owned = (user?.id === deckUserId || (isAdmin && adminEdit)) ?? false;
+  const owned =
+    !!data &&
+    !error &&
+    !data.reference?.versionId &&
+    (user?.id === deckUserId || (isAdmin && adminEdit));
+  const editable =
+    !!data &&
+    !error &&
+    !data.deck.cardPoolId &&
+    !data.reference?.versionId &&
+    (owned || !!data.teamEditor);
 
   useEffect(() => {
-    setDeckInfo(deckId, format, owned, data?.deck.cardPoolId);
-  }, [deckId, format, owned, data?.deck.cardPoolId, setDeckInfo]);
+    setDeckInfo(user?.id, deckId, format, owned, data?.deck.cardPoolId, editable);
+  }, [user?.id, deckId, format, owned, editable, data?.deck.cardPoolId, setDeckInfo]);
 
-  return { data, loading: isFetching, error, owned, deckUserId, refetch };
+  return {
+    data,
+    loading: isFetching,
+    error,
+    owned,
+    editable,
+    deckUserId,
+    refetch,
+    isFetchedAfterMount,
+  };
 };

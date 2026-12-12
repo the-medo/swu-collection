@@ -38,6 +38,7 @@ export async function fetchBulkDecks(
     if (!detail) continue;
     queryClient.setQueryData(deckKeys.detail(deckId, viewerId), detail);
     queryClient.setQueryData<DeckCardResponse>(deckKeys.cards(deckId, viewerId), previous => ({
+      updatedAt: detail.deck.updatedAt,
       data: data.cards[deckId] ?? [],
       sourceRevision: Math.max(
         sourceRevisions?.get(deckId) ?? 0,
@@ -73,7 +74,13 @@ export const useGetBulkDecks = (deckIds: string[] | undefined) => {
         const deckData = queryClient.getQueryData<DeckData>(deckKeys.detail(deckId, viewer?.id));
         const deckCards = queryClient.getQueryData(deckKeys.cards(deckId, viewer?.id));
         // Only include IDs where either deck data or deck cards are missing from cache
-        return !deckData || !deckCards || isSharedPrivateDeck(deckData, viewer?.id);
+        return (
+          !deckData ||
+          !deckCards ||
+          deckData.reference?.kind === 'open' ||
+          queryClient.getQueryState(deckKeys.detail(deckId, viewer?.id))?.isInvalidated ||
+          isSharedPrivateDeck(deckData, viewer?.id)
+        );
       });
 
       // If all decks are already in cache, return early

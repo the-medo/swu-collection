@@ -1,3 +1,4 @@
+import { migrateVersionCard } from '../decks/migrateVersionCard.ts';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { db } from '../../db';
 import { cardList } from '../../db/lists.ts';
@@ -175,6 +176,7 @@ export async function migratePreviewCardToOfficial(
     await migrateCardDiscussion(tx, fromCardId, officialCardId, officialCard.name);
 
     if (fromCardId !== officialCardId) {
+      await migrateVersionCard(tx, fromCardId, officialCardId);
       const leader1Decks = await tx
         .update(deck)
         .set({ leaderCardId1: officialCardId, updatedAt: now })

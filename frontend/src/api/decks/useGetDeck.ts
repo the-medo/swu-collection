@@ -33,7 +33,11 @@ export const useGetDeck = (deckId: string | undefined, refreshOnMount = false) =
         }
       : skipToken,
     retry: (failureCount, error) => !refreshOnMount && error.status !== 404 && failureCount < 3,
-    staleTime: query => (isSharedPrivateDeck(query.state.data, viewer?.id) ? 0 : Infinity),
+    staleTime: query => {
+      const detail = query.state.data;
+      if (detail?.reference?.kind === 'open' || isSharedPrivateDeck(detail, viewer?.id)) return 0;
+      return detail?.reference?.versionId || detail?.teamEditor ? 15_000 : Infinity;
+    },
     refetchInterval: query =>
       query.state.status !== 'error' && isSharedPrivateDeck(query.state.data, viewer?.id)
         ? 30_000

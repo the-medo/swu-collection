@@ -1,9 +1,7 @@
 import { db } from '../../db';
 import { integrationGameData } from '../../db/schema/integration.ts';
 import { eq } from 'drizzle-orm';
-import { resolveKarabastLobbyMatchIds } from './resolveKarabastLobbyMatchIds.ts';
-import { transformKarabastGameDataToGameResults } from './transformKarabastGameDataToGameResults.ts';
-import { upsertGameResults } from './upsertGameResults.ts';
+import { processKarabastGame } from './processKarabastGame.ts';
 
 /**
  * Script to test the transformation of Karabast game data and upsert into DB.
@@ -33,8 +31,9 @@ const testTransform = async () => {
 
     console.log('Record found. Transforming...');
 
-    const resolvedMatchIds = await resolveKarabastLobbyMatchIds(record);
-    const results = await transformKarabastGameDataToGameResults(record, resolvedMatchIds);
+    const { resolvedMatchIds, results } = await processKarabastGame(record, {
+      writeResults: shouldUpsert,
+    });
 
     console.log('Resolved match IDs:');
     console.log(JSON.stringify(resolvedMatchIds, null, 2));
@@ -42,8 +41,6 @@ const testTransform = async () => {
     console.log(JSON.stringify(results, null, 2));
 
     if (shouldUpsert) {
-      console.log('Upserting results to database...');
-      await upsertGameResults(results);
       console.log('Upsert complete.');
     }
 

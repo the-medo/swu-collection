@@ -1,4 +1,5 @@
-import { and, eq } from 'drizzle-orm';
+import { deckError, nextDeckTimestamp } from './deckEditing.ts';
+import { and, eq, sql } from 'drizzle-orm';
 import { db } from '../../db';
 import { deck as deckTable } from '../../db/schema/deck.ts';
 import { deckCard as deckCardTable } from '../../db/schema/deck_card.ts';
@@ -107,10 +108,12 @@ export const refreshImportedDeckForUser = async ({
   deckId,
   userId,
   parsedDeck,
+  expectedUpdatedAt,
 }: {
   deckId: string;
   userId: string;
   parsedDeck: ParsedImportedDeck;
+  expectedUpdatedAt: string;
 }) => {
   const refreshedDeck = await db.transaction(async tx => {
     const [updatedDeck] = await tx
@@ -119,12 +122,21 @@ export const refreshImportedDeckForUser = async ({
         leaderCardId1: parsedDeck.leaderCardId1,
         leaderCardId2: parsedDeck.leaderCardId2,
         baseCardId: parsedDeck.baseCardId,
-        updatedAt: new Date(),
+        updatedAt: nextDeckTimestamp,
       })
-      .where(and(eq(deckTable.id, deckId), eq(deckTable.userId, userId)))
+      // Compare under the UPDATE lock. PostgreSQL may have microseconds
+      // beyond the revision reported to the client by a JS Date.
+      .where(
+        and(
+          eq(deckTable.id, deckId),
+          eq(deckTable.userId, userId),
+          sql`date_trunc('milliseconds', ${deckTable.updatedAt}) = ${expectedUpdatedAt}::timestamp`,
+        ),
+      )
       .returning();
 
-    if (!updatedDeck) throw new Error('Imported deck no longer exists.');
+    if (!updatedDeck)
+      deckError(409, 'The deck changed. Review the latest edits before refreshing the import.');
 
     await tx.delete(deckCardTable).where(eq(deckCardTable.deckId, deckId));
     if (parsedDeck.cards.length > 0) {

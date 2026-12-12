@@ -1,5 +1,6 @@
 import { afterEach, expect, mock, spyOn, test } from 'bun:test';
 import { db } from '../../db';
+import { nextDeckTimestamp } from './deckEditing.ts';
 import { deck as deckTable } from '../../db/schema/deck.ts';
 import { deckImportSource } from '../../db/schema/deck_import_source.ts';
 import { importDeckForUser, insertImportedDeck, refreshImportedDeckForUser } from './importDeck.ts';
@@ -65,6 +66,7 @@ test.each([
   const result = await refreshImportedDeckForUser({
     deckId: 'my-deck',
     userId: 'owner',
+    expectedUpdatedAt: new Date().toISOString(),
     parsedDeck: {
       name: 'Changed upstream title',
       leaderCardId1: 'new-leader',
@@ -84,7 +86,7 @@ test.each([
   expect(updates).toMatchObject({
     leaderCardId1: 'new-leader',
     baseCardId: 'new-base',
-    updatedAt: expect.any(Date),
+    updatedAt: nextDeckTimestamp,
   });
   expect(deleteCards).toHaveBeenCalledTimes(1);
   expect(insertCards).toHaveBeenCalledWith([
