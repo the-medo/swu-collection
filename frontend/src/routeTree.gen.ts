@@ -114,6 +114,7 @@ import { Route as AuthenticatedTournamentsCalendarIndexRouteImport } from './rou
 import { Route as TeamsTeamIdStatisticsStatisticsLayoutRouteImport } from './routes/teams/$teamId/statistics/_statisticsLayout'
 import { Route as AuthenticatedCrossfireReportsReportIdRouteImport } from './routes/_authenticated/crossfire/reports/$reportId'
 import { Route as AuthenticatedCrossfireReplayLobbyIdRouteImport } from './routes/_authenticated/crossfire/replay/$lobbyId'
+import { Route as AuthenticatedCrossfireKarabastResultIdRouteImport } from './routes/_authenticated/crossfire/karabast/$resultId'
 import { Route as LimitedPoolPoolIdDetailIndexRouteImport } from './routes/limited/pool/$poolId/detail/index'
 import { Route as AuthenticatedSettingsLinkKarabastIndexRouteImport } from './routes/_authenticated/settings/link/karabast/index'
 import { Route as AuthenticatedSettingsLinkAppIndexRouteImport } from './routes/_authenticated/settings/link/app/index'
@@ -682,6 +683,12 @@ const AuthenticatedCrossfireReplayLobbyIdRoute =
     path: '/crossfire/replay/$lobbyId',
     getParentRoute: () => AuthenticatedRoute,
   } as any)
+const AuthenticatedCrossfireKarabastResultIdRoute =
+  AuthenticatedCrossfireKarabastResultIdRouteImport.update({
+    id: '/crossfire/karabast/$resultId',
+    path: '/crossfire/karabast/$resultId',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
 const LimitedPoolPoolIdDetailIndexRoute =
   LimitedPoolPoolIdDetailIndexRouteImport.update({
     id: '/limited/pool/$poolId/detail/',
@@ -839,6 +846,7 @@ export interface FileRoutesByFullPath {
   '/tournaments/planetary-qualifiers': typeof TournamentsPlanetaryQualifiersIndexRoute
   '/users/$userId': typeof UsersUserIdIndexRoute
   '/wantlists/$wantlistId': typeof WantlistsWantlistIdIndexRoute
+  '/crossfire/karabast/$resultId': typeof AuthenticatedCrossfireKarabastResultIdRoute
   '/crossfire/replay/$lobbyId': typeof AuthenticatedCrossfireReplayLobbyIdRoute
   '/crossfire/reports/$reportId': typeof AuthenticatedCrossfireReportsReportIdRoute
   '/teams/$teamId/statistics': typeof TeamsTeamIdStatisticsStatisticsLayoutRouteWithChildren
@@ -949,6 +957,7 @@ export interface FileRoutesByTo {
   '/tournaments/planetary-qualifiers': typeof TournamentsPlanetaryQualifiersIndexRoute
   '/users/$userId': typeof UsersUserIdIndexRoute
   '/wantlists/$wantlistId': typeof WantlistsWantlistIdIndexRoute
+  '/crossfire/karabast/$resultId': typeof AuthenticatedCrossfireKarabastResultIdRoute
   '/crossfire/replay/$lobbyId': typeof AuthenticatedCrossfireReplayLobbyIdRoute
   '/crossfire/reports/$reportId': typeof AuthenticatedCrossfireReportsReportIdRoute
   '/teams/$teamId/statistics': typeof TeamsTeamIdStatisticsIndexRoute
@@ -1065,6 +1074,7 @@ export interface FileRoutesById {
   '/tournaments/planetary-qualifiers/': typeof TournamentsPlanetaryQualifiersIndexRoute
   '/users/$userId/': typeof UsersUserIdIndexRoute
   '/wantlists/$wantlistId/': typeof WantlistsWantlistIdIndexRoute
+  '/_authenticated/crossfire/karabast/$resultId': typeof AuthenticatedCrossfireKarabastResultIdRoute
   '/_authenticated/crossfire/replay/$lobbyId': typeof AuthenticatedCrossfireReplayLobbyIdRoute
   '/_authenticated/crossfire/reports/$reportId': typeof AuthenticatedCrossfireReportsReportIdRoute
   '/teams/$teamId/statistics': typeof TeamsTeamIdStatisticsRouteWithChildren
@@ -1182,6 +1192,7 @@ export interface FileRouteTypes {
     | '/tournaments/planetary-qualifiers'
     | '/users/$userId'
     | '/wantlists/$wantlistId'
+    | '/crossfire/karabast/$resultId'
     | '/crossfire/replay/$lobbyId'
     | '/crossfire/reports/$reportId'
     | '/teams/$teamId/statistics'
@@ -1292,6 +1303,7 @@ export interface FileRouteTypes {
     | '/tournaments/planetary-qualifiers'
     | '/users/$userId'
     | '/wantlists/$wantlistId'
+    | '/crossfire/karabast/$resultId'
     | '/crossfire/replay/$lobbyId'
     | '/crossfire/reports/$reportId'
     | '/teams/$teamId/statistics'
@@ -1407,6 +1419,7 @@ export interface FileRouteTypes {
     | '/tournaments/planetary-qualifiers/'
     | '/users/$userId/'
     | '/wantlists/$wantlistId/'
+    | '/_authenticated/crossfire/karabast/$resultId'
     | '/_authenticated/crossfire/replay/$lobbyId'
     | '/_authenticated/crossfire/reports/$reportId'
     | '/teams/$teamId/statistics'
@@ -2237,6 +2250,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedCrossfireReplayLobbyIdRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
+    '/_authenticated/crossfire/karabast/$resultId': {
+      id: '/_authenticated/crossfire/karabast/$resultId'
+      path: '/crossfire/karabast/$resultId'
+      fullPath: '/crossfire/karabast/$resultId'
+      preLoaderRoute: typeof AuthenticatedCrossfireKarabastResultIdRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
     '/limited/pool/$poolId/detail/': {
       id: '/limited/pool/$poolId/detail/'
       path: '/limited/pool/$poolId/detail'
@@ -2350,6 +2370,7 @@ interface AuthenticatedRouteChildren {
   AuthenticatedMcpConsentRoute: typeof AuthenticatedMcpConsentRoute
   AuthenticatedCrossfireIndexRoute: typeof AuthenticatedCrossfireIndexRoute
   AuthenticatedSettingsIndexRoute: typeof AuthenticatedSettingsIndexRoute
+  AuthenticatedCrossfireKarabastResultIdRoute: typeof AuthenticatedCrossfireKarabastResultIdRoute
   AuthenticatedCrossfireReplayLobbyIdRoute: typeof AuthenticatedCrossfireReplayLobbyIdRoute
   AuthenticatedCrossfireReportsReportIdRoute: typeof AuthenticatedCrossfireReportsReportIdRoute
   AuthenticatedTournamentsCalendarIndexRoute: typeof AuthenticatedTournamentsCalendarIndexRoute
@@ -2371,6 +2392,8 @@ const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedMcpConsentRoute: AuthenticatedMcpConsentRoute,
   AuthenticatedCrossfireIndexRoute: AuthenticatedCrossfireIndexRoute,
   AuthenticatedSettingsIndexRoute: AuthenticatedSettingsIndexRoute,
+  AuthenticatedCrossfireKarabastResultIdRoute:
+    AuthenticatedCrossfireKarabastResultIdRoute,
   AuthenticatedCrossfireReplayLobbyIdRoute:
     AuthenticatedCrossfireReplayLobbyIdRoute,
   AuthenticatedCrossfireReportsReportIdRoute:

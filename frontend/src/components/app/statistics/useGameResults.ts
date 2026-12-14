@@ -1,3 +1,4 @@
+import { hasRole } from '../../../../../shared/lib/auth/roles.ts';
 import { summarizeMatch } from './lib/summarizeMatch.ts';
 import { isPracticeResult } from '../../../../../shared/lib/statisticsScope.ts';
 import { useSession } from '@/lib/auth-client.ts';
@@ -60,6 +61,7 @@ export const useGameResults = (
   const selectedMatchType = sMatchType as MatchType | undefined;
 
   const session = useSession();
+  const canViewRecordings = !teamId && hasRole(session.data?.user.role, 'admin');
 
   const {
     data: gameResultData,
@@ -123,7 +125,11 @@ export const useGameResults = (
         if (sKarabastFormat && game.format !== sKarabastFormat) return;
         if (teamId && game.deckId && !teamDataMap.decks[game.deckId]) return;
 
-        gamesObject[game.id] = game;
+        // Previously cached replay links must disappear when admin access is removed.
+        gamesObject[game.id] =
+          !canViewRecordings && game.otherData?.karabastReplay
+            ? { ...game, otherData: { ...game.otherData, karabastReplay: undefined } }
+            : game;
       }
     });
 
@@ -162,7 +168,8 @@ export const useGameResults = (
     const matchesObject: Record<string, MatchResult> = {};
 
     gamesArray.forEach(game => {
-      let matchId = game.matchId || `manual-${game.id}`;
+      const series = game.otherData?.karabastReplay?.seriesId;
+      let matchId = series ? `karabast-browser:${series}` : game.matchId || `manual-${game.id}`;
       if (!matchesObject[matchId]) {
         matchesObject[matchId] = createMatchResultBasedOnGameResult(
           matchId,
@@ -338,6 +345,7 @@ export const useGameResults = (
       },
     };
   }, [
+    canViewRecordings,
     gameResultData,
     isLoading,
     isError,

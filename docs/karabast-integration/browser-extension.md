@@ -1,0 +1,379 @@
+# SWUBASE Companion development build
+
+The Chromium extension records the player's view of a two-player Karabast
+game. Completed games appear in personal Statistics history, with playback
+on the Crossfire board. The recording contains a sequence of positions.
+Crossfire does not execute the game or allow play from a position.
+
+For a store build, see the [Chrome Web Store submission guide](chrome-store.md).
+The release archive uses the production origin and is separate from the worktree build.
+
+## Private production test
+
+Only SWUBASE admins can use the recording API, deck picker, replay viewer
+and detailed statistics during this test. Each admin can access only their
+own recordings. The normal Karabast integration remains available to other
+players. The extension includes the help and privacy guide in the popup.
+There is no public `/companion` page or link on the website during this test.
+
+After the PR is merged and the main app has deployed, check that a signed-out
+request to `https://swubase.com/api/karabast-recordings/account` returns JSON
+and HTTP 401. A signed-in, non-admin account must get HTTP 403. The server
+applies migrations on startup. Keep PostgreSQL replay storage for this pilot.
+
+To build an unpacked production copy from the repository root with root and
+frontend dependencies installed, run the following command.
+
+```bash
+bun run extension:build https://swubase.com .swubase/companion-production
+```
+
+Disable any development copy first. In `chrome://extensions`, enable
+**Developer mode**, choose **Load unpacked** and select the folder containing
+`manifest.json`. If using the production ZIP from `bun run extension:store`,
+extract the inner extension ZIP first and choose its extracted folder.
+Keep that folder in place. Sign in at `https://swubase.com` as an admin in the
+same browser profile, reopen the popup and follow the recording steps below.
+Reload open Karabast tabs. Finish pending uploads before updating the files and
+clicking **Reload** in Chrome. This installation requires no store submission.
+
+## Try it in a worktree
+
+Start the [worktree app and database](../../scripts/worktree-dev/README.md)
+with development sign-in configured. From the repository root, build for
+that app's exact frontend origin.
+
+```bash
+set -a
+source .env.worktree
+set +a
+bun run extension:build "$BETTER_AUTH_URL"
+```
+
+1. On the Chrome extensions page, enable Developer mode, select **Load
+   unpacked** and choose `extension/dist`. Reload the extension after rebuilding.
+2. Open the extension and choose **Sign in to SWUBASE**. Sign in to this development
+   instance as an admin in the same browser profile. Open the popup again, verify the
+   avatar and name, then turn on **Game recording**. The switch is
+   independent of the deck picker.
+3. Open a deck in SWUBASE and click **Play on Karabast**, or reload Karabast and start a fresh game. The extension expects the lobby
+   and game to appear in the same tab. Look for **Recording this game…** in
+   the popup, **REC** on the pinned toolbar icon and the indicator above chat.
+   Type a **Game note** there or in **Preferences → Current Game**. Check for
+   **Saved locally**. Use **Bookmark position** separately to mark a replay
+   position. On supported dialog layouts, the game or series result appears
+   above Karabast’s controls. The note stays editable after upload, alongside
+   the session totals and **Watch replay** link.
+4. After the game, choose **Watch latest replay** or open **Statistics →
+   History** and select a replay. Use the arrow buttons to step, the slider
+   to seek, or jump to a round or bookmark. Open **Private note** to review your text. Holding Shift with an arrow key
+   moves five positions when the board has focus. For v2 games, turn on
+   **Recorded timing** to replay the actual intervals at your chosen speed.
+   The default advances one position per second at 1×.
+5. If an upload failed, restore the original account and choose **Retry
+   uploads** before closing the browser. Disabling recording clears local
+   drafts and pending uploads after confirmation. It leaves already saved
+   games on SWUBASE.
+
+The popup links to Karabast, your decks, history and deck statistics.
+**Today** counts individual, included standard Karabast games since local midnight,
+including each game in a set. **This deck** covers all dates and saved versions
+of the linked parent. The popup uses the last selection and the game summary
+uses the recorded deck. The API counts result rows once across both sources.
+**Last deck** opens the most recent picker selection in SWUBASE if you still
+have access. Only that deck summary is requested. Expand **Privacy & deck
+sharing** for details about automatic deck loading and saved games.
+
+## Deck picker
+
+Sign in to the configured SWUBASE instance and open a Karabast deck form.
+**Play on Karabast** on a deck detail page reserves a new tab and passes
+the account and deck reference through extension session storage for up
+to a minute. A saved version page loads that exact snapshot. It uses the
+same last-choice setting as the picker. No list or token goes into the URL.
+The **Deck version** dropdown appears for decks with saved versions.
+**Current** follows the editable deck. A numbered choice stays pinned until
+you change it. Accessible saved versions are loaded on demand.
+The picker works independently of game recording. On the Karabast home
+page, Quick Match and Create Lobby share a picker. A recent deck can be
+preselected in the dialog. After the sharing disclosure and a manual selection,
+Companion fills the native New Deck input on future visits with that account's
+last selection in this browser. If the selection becomes inaccessible, a
+fallback or a choice from an older version requires manual confirmation.
+**Karabast can read the selected list automatically**, including its name,
+ID, main deck and sideboard, even for private decks. Loading the deck does
+not join a queue or start a game. The automatic loading notice is
+informational. Dismissing it only hides the notice on future visits.
+
+**Library** is the default layout. Open **Recent** to see up to 12 distinct
+decks linked to Karabast results in the past 30 days, newest first. The picker
+opens here automatically when there are recent decks. Otherwise it opens
+**All decks**, which includes the player's own private and public decks.
+Choosing a deck alone does not count as a game. Selecting a folder includes
+its descendants. Use the chevron to collapse a branch. **No folder** shows
+decks outside folders and links to SWUBASE for setup when there are no folders.
+
+The picker starts with counts, folders and up to 12 linked deck summaries.
+It fetches a saved selection separately if necessary and keeps that deck first
+when it matches the filters. **All decks**, folders
+and **Favorites** load 24 results at a time as you scroll. **Load more**
+also works from the keyboard. Search and format filters apply across the
+selected group, including decks beyond the loaded pages.
+
+**Favorites** includes starred decks from other players while the signed-in
+account has access. Stars use the same favorite action as the SWUBASE website.
+**Tournaments** shows the current Premier meta and its imported events with
+public Top 4, Top 8 or Top 16 lists and country flags where available. A partial
+cut shows how many lists are available. Events without a recorded cut or any
+usable public lists are omitted.
+Pick an event, search its cut by player or deck, then star a deck or use it
+directly. **View list** shows the main deck and sideboard as card images
+with copy counts and separate totals. If artwork fails, the name stays visible.
+Choose **Bracket** beside the event name to load that event's elimination
+matches. The bracket shares its winner and round ordering with SWUBASE
+tournament detail. Hover over or focus a player to follow their path.
+On small screens, swipe across the bracket or jump to a round by name.
+Select a player with a public list to inspect their cards. Close the list
+to star or select that deck, or choose **Back to decks** to return to the
+standings. Browsing and starring leave Karabast's active deck unchanged.
+Missing scores leave the standings available without guessing any pairings.
+
+**Gallery** shows a grid of decks. **Spotlight** groups **View list**, **Cancel**
+and **Select deck** under the deck preview in the right column. On narrow
+screens these controls sit below the results. Use the arrow keys in the search
+field to highlight a deck and press Enter to confirm it.
+
+All layouts support search, format filters and **Karabast controls** to
+restore the original form. Choose **Select deck** to change the selection.
+The native JSON parser may reject long decks or unsupported card IDs. The
+original form stays available on unfamiliar layouts and when signed out of SWUBASE.
+
+**Private Bo3** refreshes the selected deck and switches to Create Lobby.
+The shortcut uses Karabast's current format and checks the Private and
+Best-of-Three radio buttons before submitting the native Create Game form.
+Karabast sign-in and format restrictions apply. Complete any native prompts,
+then use **Copy Invite Link** in the lobby. The extension does not store or
+share the invite link.
+
+**Change lobby deck** opens the same library when Karabast enables deck
+changes. Use **Import deck** or Enter in search to send the selection
+through Karabast's own import button. Karabast handles deck validation and
+sideboarding rules. Reopening the lobby, becoming unready or returning
+after a game never imports a deck automatically.
+
+Run `bun run extension:preview` and open `/.swubase/deck-picker.html` on
+the worktree frontend to compare the layouts with sample data. Use
+`?page=tournaments`, `?page=favorites` or `?page=all` for direct previews. Add
+`?page=all&large` for 604 sample decks without folders, `?inline` for the home
+selector or `?inline&lobby` for the lobby selector. Use `?first-use` to see the initial sharing notice.
+Use `?page=bracket` to open a sample Top 8 directly. Use the URL fragments
+`#Library`, `#Gallery` and `#Spotlight` to open a specific layout.
+
+## Recording format v2
+
+The worker timestamps observations on receipt, before asynchronous network and
+storage work. Each distinct board, recognized action batch or result gets an
+ISO timestamp and sequence number. The elapsed time includes network delays
+and pauses. It measures the interval between visible updates. It cannot
+separate actual thinking time from disconnections or other delays.
+
+- The **deck snapshot** supplies the leader, optional
+  second leader, base, main deck and sideboard with set codes, UIDs and copy
+  counts. The extension matches the tab's SWUBASE selection against this list.
+  The server independently checks deck access, version and contents. In later
+  games of a best of three it compares the combined card pool. A complete
+  browser-only result for your own deck automatically saves a version if
+  the playable list differs from the last saved one or has never been saved.
+  Card-pool decks and shared lists without matching history can have a deck
+  ID without a version. The recorded list stays fixed if the deck is edited.
+- **Sideboarding changes** include additions and removals by quantity when
+  consecutive games share a series, leaders, base and total card pool. Empty arrays mean no changes. A null value means no reliable
+  comparison was available.
+- The **mulligan record** includes the player's original and replacement
+  hands with one UID per visible copy. A game announcement determines keep or redraw.
+  An unseen hand or decision stays null.
+- The observer recognizes **game actions** from typed messages for plays,
+  attacks, ability uses and explicit resource costs. It uses visible card
+  references for sources and targets. Damage and defeat animations provide
+  actual amounts, sources and batches where available. Resource exhaustion
+  is recorded independently. Effects can exhaust cards without paying costs.
+- **Round announcements** take priority over phase-based
+  estimates. The recorded source distinguishes explicit, inferred and
+  unknown rounds.
+- An **undo** alert or animation epoch change triggers a
+  search for a matching earlier board. Playback retains the original
+  moves and the undo. Statistics follow only the surviving branch. Missing
+  or ambiguous restore points and dropped batches mark the game partial.
+- Up to 40 **bookmarks** refer to recorded sequence numbers, including
+  positions later undone. The worker preserves marked positions when
+  thinning frames. A **private note** of up to 2,000 characters is editable
+  above chat or in the game dialog. During play the extension saves edits
+  in browser session storage for the recording account, tab and game. A page
+  reload keeps the draft. The final position moves it into the upload together
+  with the game. Later edits autosave to the owner-only note endpoint.
+  An unsuccessful edit shows **Unsaved** and a **Retry** action.
+  The text stays in private recording metadata
+  so editing it after upload does not rewrite an archived replay. History
+  exposes the count and presence flag only. The owner replay endpoint
+  joins the note back into the response.
+- The API accepts **v1 and v2**. An older client cannot
+  overwrite an existing v2 replay. Existing v1 games retain fixed timing
+  and phase-based round navigation.
+
+The parser follows the upstream [game state](https://github.com/SWU-Karabast/forceteki/blob/e596ffc6b036d7ef7afbafa601367f42abc0dc67/server/game/core/Game.ts#L1877)
+and [animation payload](https://github.com/SWU-Karabast/forceteki/blob/e596ffc6b036d7ef7afbafa601367f42abc0dc67/server/game/core/animation/AnimationTypes.ts).
+Capture depends on which updates the running server makes available.
+
+## Data and limits
+
+- The extension uses the signed-in SWUBASE session. It stores the enabled recorder
+  account ID and, per account, the layout, last chosen deck ID
+  and whether the automatic loading notice has been dismissed.
+  The worker rechecks that account at game start and periodically during play.
+  Every upload requires the matching session.
+  No password or session token is stored by the extension.
+  The popup loads your avatar from SWUBASE, Google or GitHub over HTTPS
+  without sending a referrer. The image host receives your IP address.
+  If the image is unavailable, the popup displays your initials.
+- The observer projects inbound lobby and board updates on Karabast. The
+  recording includes public boards, the owner's deck snapshot, hand and
+  resources, counts, recognized events, game identifiers and score. It
+  excludes chat, player names, credentials, deck order and private opponent
+  hand and resource faces. A spectator does not receive the player's deck validation fields.
+- The worker keeps the selected deck per tab, active games and failed
+  uploads in browser session storage. Closing the game tab discards unfinished games. Browser restart,
+  extension reload or disabling recording can discard unsent games. Long
+  games may lose intermediate positions or hit storage limits. Both formats
+  accept up to 1,500 positions and 6 MiB of JSON per game.
+- The API initially stores compressed positions in `karabast_recording`. Only the
+  result owner can fetch them. Deleting the underlying game result removes
+  the recording. Personal history includes only replay metadata. Team views
+  omit replay links. Existing sharing rules still apply to game statistics.
+- The [server integration](integration-workflow.md) takes precedence for
+  game results and card counters on the same account and Karabast game ID.
+  Browser-only results combine observed moves with recognized play messages.
+  The card stats page excludes these counts unless the viewer opts in. A partial recording
+  supplies no estimated counts. Moving a card from hand to discard alone
+  does not establish whether the card was played or discarded.
+- This is a development build. Validate with consenting live games before
+  distribution. Reconnects, changed packet formats, incomplete series and
+  undo can cause gaps. The page can forge observations, so treat browser
+  results as personal data and avoid using them for competitive verification.
+
+## Private deck statistics
+
+Open **Statistics → Decks**, select a deck and expand **Karabast recording
+statistics** under **Card stats**. Only your complete, included, standard
+Karabast games with a linked deck ID and the current calculation version
+qualify. The panel combines versions. The existing pre/post-sideboard control
+applies. Other history filters and the estimate checkbox affect the existing
+tables separately. A shared deck never grants access to another player's
+recording statistics.
+
+**Current meta** starts on the latest effective meta date for the result's
+format. **Current set** includes earlier metas for that set, such as games
+from before a ban. Both use UTC game start time, so delayed uploads land in
+the original period. **All time** also includes formats without a configured
+meta. Changing the calendar requires no replay reprocessing.
+
+The authenticated endpoint
+`GET /api/karabast-recordings/decks/:id/statistics` accepts
+`period=meta|set|all`, `stage=all|pre|post` and an optional `versionId`.
+It selects by account and deck on the current game result, so reassigning
+or excluding games takes effect on the next query. It aggregates small
+per-game card and round rows without opening replay files.
+
+- Card rows include observed draws, resources, plays, first play round,
+  attacks, abilities, explicitly paid resources, single-source damage and
+  sideboarding quantities. A missing payment or transition is unknown.
+- Round rows use the last observed board for each round. Duration excludes
+  gaps leading into an undo. Action counts cover recognized plays, attacks
+  and abilities for each seat. Only the surviving line of play contributes.
+- v1 can supply observed movements and inferred rounds. Fields requiring
+  v2 evidence remain unknown. Partial recordings remain available for
+  playback and contribute to the quality report. Result-only games keep
+  their existing statistics.
+
+## Storage, measurement and recalculation
+
+Apply migration `0101_karabast_recordings` before deploying the API. During testing leave
+`KARABAST_REPLAY_STORAGE=postgres` (the default). The worker sends gzip when
+smaller. The API accepts older JSON clients and limits both upload and
+uncompressed JSON to 6 MiB. It records both lengths, position count, compressed
+storage size and the partial flag. Stored gzip includes SWUBASE card mappings
+and can differ from the upload.
+
+Run the following from the server with the intended database configured.
+For a local worktree, load the worktree environment as above and check the
+database target first.
+
+```bash
+bun run server/crons/karabast-recordings.ts --report
+bun run server/crons/karabast-recordings.ts --limit 50
+bun run server/crons/karabast-recordings.ts --rebuild "$RESULT_UUID"
+```
+
+The report counts one latest accepted recording per retained player result.
+It gives averages, p95 stored size, the partial percentage, the ratio of
+total raw bytes to transferred bytes, and archive and rebuild counts.
+Historical uploads lack wire measurements. The partial rate excludes
+recordings that never reached SWUBASE. To estimate monthly replay storage,
+multiply average stored bytes by expected player recordings per month.
+Allow additional space for PostgreSQL rows, indexes and backups.
+
+Increment `calculationVersion` in
+`server/lib/karabast-recordings/statistics.ts` when interpretation changes.
+New uploads use that version immediately. Run the bounded maintenance command
+until pending rebuilds reach zero. Each recalculation replaces derived rows
+atomically from the saved replay. Older calculations stay out of the panel
+during the rebuild. Use `--rebuild` with a result UUID to redo one recording.
+Game results and server-provided card counters are preserved.
+
+## Private R2 rollout before general release
+
+1. Provision a dedicated private bucket for the environment. Disable public
+   access and avoid expiration rules for active objects. Plan backups and
+   recovery for both the database and objects. Keep credentials server-side.
+2. Configure `KARABAST_REPLAY_R2_ACCOUNT_ID`, `KARABAST_REPLAY_R2_BUCKET`,
+   `KARABAST_REPLAY_R2_ACCESS_KEY_ID` and
+   `KARABAST_REPLAY_R2_SECRET_ACCESS_KEY`. Give the API read access and
+   the maintenance job read, write and delete access to the same bucket.
+   Deploy archive-aware readers everywhere before moving any payloads.
+3. Set `KARABAST_REPLAY_STORAGE=r2` for the job. Test with `--limit 1` in
+   staging. Verify owner playback, other-account denial, recalculation and
+   object removal after deleting a game. Schedule the bounded command in
+   Coolify, for example every five minutes with `--limit 50` per operation.
+   Monitor the `karabast-recordings` Sentry check-in, exit status, pending
+   deletes and pending rebuilds. Failed items wait 15 minutes before
+   becoming eligible again. Check `recording_retries` and `delete_retries`
+   for persistent failures. The standalone job uses its own database pool.
+4. Each upload first commits to PostgreSQL. The job writes the compressed
+   file under an opaque key, reads it back and verifies SHA-256 before
+   clearing the database payload. The API authenticates every replay read.
+   Deleting a game immediately removes access, derived rows and local bytes.
+   Deletion or replacement detaches the old key for asynchronous removal
+   by the job. Keep the job running until the queue drains.
+5. To pause new transfers after cutover, use `KARABAST_REPLAY_STORAGE=cleanup`
+   on the job. Keep both sets of credentials and the schedule so archived
+   games remain readable and deletions continue. Switching modes does not
+   restore moved files to PostgreSQL. The scheduled job refuses plain
+   `postgres` mode while any replay object keys remain.
+
+## Run checks
+
+```bash
+bun run extension:check
+bun run test:browser:extension
+```
+
+The browser check requires the running isolated worktree above, a matching
+unpacked build and Playwright's full Chromium. Set `CHROMIUM_PATH` to the
+browser executable if necessary. It uses synthetic Karabast traffic, creates
+temporary local users and sessions, and removes them after the run. It covers
+admin access, role revocation, hidden controls, launching saved versions from deck detail, switching between versions,
+expired launch requests, recording status, end-game summaries, session counts,
+private notes, bookmarks, score corrections and retries after closing the tab.
+It also covers owner-only access, result reconciliation and playback from
+history on desktop and a mobile viewport. It checks private
+deck aggregates and exercises R2 transfers, retries, integrity checks and
+deletion against a loopback S3 fixture with disposable data.

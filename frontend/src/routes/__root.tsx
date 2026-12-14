@@ -140,6 +140,7 @@ function RootShell() {
   const teamStatistics = !!matchRoute({ to: '/teams/$teamId/statistics', fuzzy: true });
   const immersive =
     !!matchRoute({ to: '/crossfire/$lobbyId', fuzzy: false }) ||
+    !!matchRoute({ to: '/crossfire/karabast/$resultId', fuzzy: false }) ||
     !!matchRoute({ to: '/crossfire/replay/$lobbyId', fuzzy: false }) ||
     !!matchRoute({ to: '/crossfire/reports/$reportId', fuzzy: false });
   const { streamId } = Route.useSearch();

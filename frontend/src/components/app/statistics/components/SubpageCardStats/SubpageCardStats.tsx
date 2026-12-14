@@ -1,22 +1,24 @@
+import { useRole } from '@/hooks/useRole.ts';
+import RecordingStatistics from './RecordingStatistics.tsx';
 import * as React from 'react';
 import { MatchResult } from '@/components/app/statistics/lib/MatchResult.ts';
 import { useMemo, useState } from 'react';
 import CardStatsTable from './CardStatsTable/CardStatsTable.tsx';
-import IniSelector from './components/IniSelector.tsx';
 import GameNumberSelector from './components/GameNumberSelector.tsx';
-import { Separator } from '@/components/ui/separator.tsx';
+import { Checkbox } from '@/components/ui/checkbox.tsx';
 
 interface SubpageCardStatsProps {
   matches: MatchResult[];
+  recordedDeckId?: string;
 }
 
-const SubpageCardStats: React.FC<SubpageCardStatsProps> = ({ matches }) => {
-  const [hasIni, setHasIni] = useState<boolean>();
+const SubpageCardStats: React.FC<SubpageCardStatsProps> = ({ matches, recordedDeckId }) => {
+  const canViewRecordings = useRole()('admin');
+  const [includeEstimates, setIncludeEstimates] = useState(false);
   const [gameNumber, setGameNumber] = useState<1 | 2>(); // undefined = all games, 1 = pre-sideboard, 2 = post-sideboard
 
-  const games = useMemo(() => {
+  const filtered = useMemo(() => {
     let result = (matches ?? []).flatMap(m => m.games);
-    if (hasIni !== undefined) result = result.filter(g => g.hasInitiative === hasIni);
     if (gameNumber !== undefined)
       result = result.filter(
         g =>
@@ -25,16 +27,43 @@ const SubpageCardStats: React.FC<SubpageCardStatsProps> = ({ matches }) => {
             : (g.gameNumber ?? 0) > 1, //only post-sideboard games
       );
     return result;
-  }, [matches, hasIni, gameNumber]);
+  }, [matches, gameNumber]);
+  const confirmed = useMemo(
+    () => filtered.filter(g => !g.otherData?.fromKarabastBrowser),
+    [filtered],
+  );
+  const estimateCount = filtered.length - confirmed.length;
 
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-8">
-        {/*<IniSelector value={hasIni} onChange={setHasIni} />
-        <Separator orientation="vertical" />*/}
         <GameNumberSelector value={gameNumber} onChange={setGameNumber} />
+        {estimateCount > 0 && (
+          <label className="flex items-center gap-2 text-sm">
+            <Checkbox
+              checked={includeEstimates}
+              onCheckedChange={v => setIncludeEstimates(v === true)}
+            />
+            Include estimated card counts from {estimateCount}{' '}
+            {estimateCount === 1 ? 'game' : 'games'}
+          </label>
+        )}
       </div>
-      <CardStatsTable games={games} />
+      {canViewRecordings && recordedDeckId && (
+        <RecordingStatistics
+          deckId={recordedDeckId}
+          gameNumber={gameNumber}
+          revision={
+            filtered.length +
+            '-' +
+            filtered.reduce(
+              (last, g) => (g.updatedAt && g.updatedAt > last ? g.updatedAt : last),
+              '',
+            )
+          }
+        />
+      )}
+      <CardStatsTable games={includeEstimates ? filtered : confirmed} />
     </div>
   );
 };

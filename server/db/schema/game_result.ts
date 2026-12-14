@@ -115,6 +115,8 @@ export type GameResultOtherData = {
   integrationApp?: { clientId: string; name: string };
   crossfire?: CrossfireGameStatistics;
   karabastLobbyId?: string;
+  fromKarabastBrowser?: boolean;
+  karabastReplay?: import('../../../shared/karabast/recording.ts').ReplayMetadata;
   roundNumber?: number;
   startedAt?: string;
   finishedAt?: string;

@@ -51,6 +51,7 @@ import { cardPricesRoute } from './routes/card-prices.ts';
 import { cardPoolsRoute } from './routes/card-pools.ts';
 import { dailySnapshotRoute } from './routes/daily-snapshot.ts';
 import { integrationRoute } from './routes/integration.ts';
+import { karabastRecordingsRoute } from './routes/karabast-recordings.ts';
 import { gameResultRoute } from './routes/game-results.ts';
 import { teamsRoute } from './routes/teams.ts';
 import { userSetupRoute } from './routes/user-setup.ts';
@@ -96,6 +97,7 @@ Sentry.init({
     }
     if (isSensitiveAuthUrl(event.request?.url)) return null;
     if (
+      event.request?.url?.includes('/api/karabast-recordings') ||
       event.request?.url?.includes('/api/creator-hub') ||
       event.request?.url?.includes('/api/admin/creator-imports') ||
       isCalendarFeedRequest(event.request?.url) ||
@@ -118,6 +120,7 @@ Sentry.init({
   },
   beforeSendTransaction(event) {
     return isSensitiveAuthUrl(event.request?.url) ||
+      event.request?.url?.includes('/api/karabast-recordings') ||
       event.request?.url?.includes('/api/creator-hub') ||
       event.request?.url?.includes('/api/admin/creator-imports') ||
       isCalendarFeedRequest(event.request?.url) ||
@@ -186,6 +189,7 @@ const logRequest = requestLogger();
 app.use('*', async (c, next) => {
   if (
     /\/(?:api\/auth|api\/mcp|mcp)(?:\/|$)/.test(c.req.path) ||
+    c.req.path.startsWith('/api/karabast-recordings') ||
     c.req.path.startsWith('/api/integration-apps') ||
     c.req.path.startsWith('/settings/link/app') ||
     c.req.path.startsWith('/api/creator-hub') ||
@@ -309,6 +313,7 @@ const apiRoutes = app
   .route('/card-pools', cardPoolsRoute)
   .route('/daily-snapshot', dailySnapshotRoute)
   .route('/integration', integrationRoute)
+  .route('/karabast-recordings', karabastRecordingsRoute)
   .route('/game-results', gameResultRoute)
   .route('/teams', teamsRoute)
   .route('/user-setup', userSetupRoute)

@@ -1,6 +1,8 @@
 import DeckVersions from '../DeckVersions/DeckVersions.tsx';
 import { useGetDeck } from '@/api/decks/useGetDeck.ts';
 import { useSidebar } from '@/components/ui/sidebar.tsx';
+import { useRole } from '@/hooks/useRole.ts';
+import KarabastPlayButton from './KarabastPlayButton.tsx';
 import DeckPlayButton from './DeckPlayButton.tsx';
 import DeckLeaderBase from '@/components/app/decks/DeckContents/DeckLeaderBase.tsx';
 import DeckCards from '@/components/app/decks/DeckContents/DeckCards/DeckCards.tsx';
@@ -92,6 +94,7 @@ const DeckContents: React.FC<DeckContentsProps> = ({
   const [localTab, setLocalTab] = useState<DeckDetailTab>('decklist');
   const subpages = useRef<HTMLDivElement>(null);
   const user = useUser();
+  const canLaunchKarabast = useRole()('admin');
   const { data: collectionInfoInDecks } = useGetUserSetting('collectionInfoInDecks');
   const requestedTab = tab ?? localTab;
   const tabsValue =
@@ -321,6 +324,16 @@ const DeckContents: React.FC<DeckContentsProps> = ({
                             </div>
                           </NavigationMenuItem>
                         )}
+                        {!articleTab &&
+                          !embedded &&
+                          !deckbuilder &&
+                          user &&
+                          detail &&
+                          canLaunchKarabast && (
+                            <NavigationMenuItem>
+                              <KarabastPlayButton key={deckId} deckId={deckId} owner={user.id} />
+                            </NavigationMenuItem>
+                          )}
                         {!articleTab && !reference?.versionId && (
                           <NavigationMenuItem>
                             <div className="w-full flex justify-center bg-background rounded-md">

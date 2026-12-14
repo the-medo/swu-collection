@@ -1,0 +1,124 @@
+// Adapt only Karabast controls the player could use directly. Quick Match and
+// Create Lobby are mounted together and share a single controlled deck value.
+const source = 'fieldset input[type=radio][name=deckSource][value="New Deck"]';
+const submit = 'button[type=submit]';
+const bo3 = 'input[type=radio][name=gamesToWinMode][value=bestOfThree]';
+const privateGame = 'input[type=radio][name=lobbyVisibility][value=Private]';
+
+export function controls(field: HTMLFieldSetElement) {
+  const section = field.nextElementSibling;
+  if (!(section instanceof HTMLElement)) return;
+  if (/deck link|paste deck json/i.test(section.textContent ?? '')) {
+    const input = section.querySelector<HTMLInputElement>('input[type=text]');
+    if (!input) return;
+    const checkbox = [
+      section.nextElementSibling,
+      section.nextElementSibling?.nextElementSibling,
+    ].find(
+      node =>
+        node instanceof HTMLLabelElement &&
+        node.querySelector('input[type=checkbox]') &&
+        /save deck list|JSON format cannot be saved/i.test(node.textContent ?? ''),
+    );
+    return { section, input, checkbox };
+  }
+  if (
+    section.querySelector('[role=combobox],select') ||
+    /manage\s*decks/i.test(section.textContent ?? '')
+  )
+    return { section };
+}
+
+export function importButton(scope: HTMLElement) {
+  return Array.from(scope.querySelectorAll<HTMLButtonElement>('button[type=button]')).find(b =>
+    /^(Load|Import) Deck$/i.test(b.textContent?.trim() ?? ''),
+  );
+}
+
+export type DeckField = {
+  field: HTMLFieldSetElement;
+  radio: HTMLInputElement;
+  form: HTMLFormElement | null;
+  panel: HTMLElement | null;
+};
+export type DeckSurface = {
+  root: HTMLElement;
+  fields: DeckField[];
+  create?: HTMLFormElement;
+  lobby: boolean;
+};
+
+export function surfaces() {
+  const groups = new Map<HTMLElement, DeckSurface>();
+  for (const radio of document.querySelectorAll<HTMLInputElement>(source)) {
+    const field = radio.closest('fieldset')!;
+    const form = field.closest('form');
+    // Automatic deck sharing belongs only on the two known home forms.
+    if (form ? location.pathname !== '/' : !/^\/lobby\/?$/i.test(location.pathname)) continue;
+    const panel = form?.closest<HTMLElement>('[role=tabpanel]') ?? null;
+    const root = panel?.parentElement ?? form ?? field.parentElement;
+    if (!root || !controls(field)) continue;
+    const action = form?.querySelector<HTMLButtonElement>(submit)?.textContent?.trim();
+    if (form ? !/^(Join Queue|Create Game)$/i.test(action ?? '') : !importButton(root)) continue;
+    const surface: DeckSurface = groups.get(root) ?? { root, fields: [], lobby: !form };
+    surface.fields.push({ field, radio, form, panel });
+    if (
+      form &&
+      action === 'Create Game' &&
+      form.querySelector(bo3) &&
+      form.querySelector(privateGame)
+    )
+      surface.create = form;
+    groups.set(root, surface);
+  }
+  return groups;
+}
+
+export function available(surface: DeckSurface) {
+  if (surface.lobby && !importButton(surface.root)?.matches(':enabled')) return false;
+  return surface.fields.every(({ field, radio }) => {
+    const current = controls(field);
+    return field.isConnected && radio.matches(':enabled') && current && !current.input?.disabled;
+  });
+}
+
+export const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+
+export async function createPrivateBo3(surface: DeckSurface, current: () => boolean) {
+  const { create: form, root } = surface;
+  const unavailable = 'Could not verify a private Bo3. Check Karabast’s Create Lobby settings.';
+  if (!form || !current()) throw Error(unavailable);
+  if (form.querySelector(bo3)?.matches(':disabled'))
+    throw Error('Karabast requires you to log in and choose a format that supports best-of-three.');
+  const panel = form.closest<HTMLElement>('[role=tabpanel]');
+  if (panel?.hidden) {
+    const tab = Array.from(root.querySelectorAll<HTMLButtonElement>('button[role=tab]')).find(
+      node => node.textContent?.trim() === 'Create Lobby',
+    );
+    if (!tab || tab.disabled) throw Error(unavailable);
+    tab.click();
+    await frame();
+  }
+  for (const selector of [privateGame, bo3]) {
+    const radio = form.querySelector<HTMLInputElement>(selector);
+    if (!current() || panel?.hidden || !radio?.matches(':enabled')) throw Error(unavailable);
+    if (!radio.checked) {
+      radio.click();
+      await frame();
+    }
+  }
+  const button = form.querySelector<HTMLButtonElement>(submit);
+  // Check the post-render values on the creation form itself. Never fall
+  // through to a public game, a Bo1, or the matchmaking submit button.
+  if (
+    !current() ||
+    !root.contains(form) ||
+    panel?.hidden ||
+    !form.querySelector(privateGame + ':enabled:checked') ||
+    !form.querySelector(bo3 + ':enabled:checked') ||
+    !button?.matches(':enabled') ||
+    button.textContent?.trim() !== 'Create Game'
+  )
+    throw Error(unavailable);
+  button.click();
+}

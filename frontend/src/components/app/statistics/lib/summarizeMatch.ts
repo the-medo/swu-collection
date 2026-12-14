@@ -10,11 +10,18 @@ export function summarizeMatch(
   MatchResult,
   'type' | 'result' | 'finalWins' | 'finalLosses' | 'status' | 'completionReason'
 > {
-  const authoritative = games
-    .filter(game => game.gameSource === 'crossfire' && game.otherData?.crossfire)
+  const recorded = games
+    .filter(game => game.gameSource === 'karabast' && game.otherData?.karabastReplay)
     .sort(
-      (a, b) => getStatisticsTimestampMs(b.updatedAt) - getStatisticsTimestampMs(a.updatedAt),
-    )[0]?.otherData.crossfire?.match;
+      (a, b) => b.otherData.karabastReplay!.gameNumber - a.otherData.karabastReplay!.gameNumber,
+    )[0];
+  const browserMatch = recorded?.otherData.karabastReplay?.match;
+  const authoritative =
+    games
+      .filter(game => game.gameSource === 'crossfire' && game.otherData?.crossfire)
+      .sort(
+        (a, b) => getStatisticsTimestampMs(b.updatedAt) - getStatisticsTimestampMs(a.updatedAt),
+      )[0]?.otherData.crossfire?.match ?? (browserMatch?.bestOf === 3 ? browserMatch : undefined);
   if (authoritative)
     return {
       type: authoritative.bestOf === 3 ? 'Bo3' : 'Bo1',

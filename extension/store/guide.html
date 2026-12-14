@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SWUBASE Companion · Chrome Web Store kit</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        color: #d7e4dc;
+        background: #0c110f;
+        font:
+          16px/1.6 system-ui,
+          sans-serif;
+      }
+      main,
+      nav {
+        width: min(100% - 36px, 1040px);
+        margin: auto;
+      }
+      nav,
+      .brand,
+      .actions,
+      .code {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 12px;
+      }
+      nav {
+        padding: 18px 0;
+        justify-content: space-between;
+      }
+      .brand {
+        font-size: 19px;
+        letter-spacing: -0.4px;
+        font-weight: 400;
+        gap: 6px;
+      }
+      .brand img {
+        width: 52px;
+      }
+      .version {
+        color: #b9d4a8;
+        font: 14px monospace;
+        margin-left: 6px;
+      }
+      nav a {
+        font-size: 14px;
+        text-decoration: none;
+      }
+      a,
+      strong {
+        color: #c3e6ab;
+      }
+      a {
+        text-underline-offset: 0.21em;
+        overflow-wrap: anywhere;
+      }
+      a:hover {
+        color: white;
+      }
+      .hero {
+        display: grid;
+        grid-template-columns: 1fr 1.1fr;
+        align-items: center;
+        gap: 32px;
+        padding: 8px 0 32px;
+      }
+      h1,
+      h2,
+      h3 {
+        line-height: 1.15;
+        color: #f4f9f4;
+        text-wrap: balance;
+      }
+      h1 {
+        font-size: clamp(36px, 5vw, 56px);
+        letter-spacing: -0.045em;
+        margin: 0 0 16px;
+      }
+      h2 {
+        font-size: 30px;
+        letter-spacing: -0.03em;
+        border-top: 1px solid #334039;
+        margin: 46px 0 22px;
+        padding-top: 32px;
+      }
+      h3 {
+        font-size: 20px;
+        margin: 30px 0 12px;
+      }
+      .hero p {
+        max-width: 46ch;
+        margin: 0 0 22px;
+      }
+      .hero img,
+      .tiles img {
+        width: 100%;
+        display: block;
+        border-radius: 12px;
+        outline: 1px solid #34463d;
+      }
+      .hero a {
+        font-size: 14px;
+      }
+      .button,
+      button {
+        background: #bcdaa9;
+        color: #14281c;
+        border-radius: 8px;
+        padding: 10px 15px;
+        font: 650 14px system-ui;
+        border: 0;
+        cursor: pointer;
+        text-decoration: none;
+      }
+      .button:hover,
+      button:hover {
+        color: #122219;
+        background: #d6efc8;
+      }
+      .tiles {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 14px;
+      }
+      .tiles a {
+        font-size: 14px;
+        text-decoration: none;
+      }
+      .tiles img {
+        margin-bottom: 6px;
+      }
+      .art {
+        grid-template-columns: 1fr 2fr 3.2fr;
+        margin-top: 20px;
+      }
+      .art img {
+        height: 128px;
+        object-fit: contain;
+        background: #14221b;
+      }
+      .code {
+        justify-content: space-between;
+        padding: 9px 16px;
+        background: #223128;
+        color: #c8d6cc;
+        font-size: 13px;
+        border-radius: 10px 10px 0 0;
+      }
+      button {
+        font-size: 13px;
+        padding: 6px 12px;
+      }
+      pre {
+        margin: 0;
+        padding: 18px;
+        border-radius: 0 0 10px 10px;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        background: #141d18;
+        border: 1px solid #304038;
+      }
+      pre code {
+        font:
+          15px/1.6 system-ui,
+          sans-serif;
+        color: #ecf2ea;
+      }
+      code {
+        color: #d1e4c9;
+        overflow-wrap: anywhere;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        text-align: left;
+        font-size: 15px;
+        overflow-wrap: anywhere;
+      }
+      th,
+      td {
+        padding: 10px;
+        border-bottom: 1px solid #2b3a31;
+        vertical-align: top;
+      }
+      th {
+        background: #1d2821;
+      }
+      td:first-child {
+        width: 25%;
+      }
+      tr:nth-child(even) {
+        background: #111a14;
+      }
+      li {
+        padding-left: 5px;
+        margin: 14px 0;
+      }
+      details {
+        padding: 16px 0 42px;
+      }
+      summary {
+        cursor: pointer;
+        color: #c3e6ab;
+      }
+      @media (max-width: 790px) {
+        .hero {
+          grid-template-columns: 1fr;
+          gap: 18px;
+        }
+        .tiles {
+          grid-template-columns: repeat(2, 1fr);
+        }
+        .art {
+          grid-template-columns: 1fr 2fr;
+        }
+        .art a:last-child {
+          grid-column: span 2;
+        }
+        th,
+        td {
+          padding: 7px;
+          font-size: 13px;
+        }
+        table {
+          table-layout: fixed;
+        }
+        nav {
+          margin-bottom: 10px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <nav aria-label="Submission">
+      <div class="brand">
+        <img src="artwork/icon-128.png" alt="" />
+        <span>SWU<b>BASE</b> Companion</span><span class="version">v{{version}}</span>
+      </div>
+      <div class="actions">
+        <a href="#listing">Listing</a>
+        <a href="#privacy">Privacy</a>
+        <a href="#access">Reviewer access</a>
+        <a href="#checks">Launch checks</a>
+      </div>
+    </nav>
+    <main>
+      <header class="hero">
+        <div>
+          <h1>Chrome Web Store kit</h1>
+          <p>
+            Deploy the SWUBASE recording API and help page, check the privacy declarations and
+            prepare a reviewer account before submission.
+          </p>
+          <div class="actions">
+            <a class="button" download href="{{upload}}">Download upload ZIP</a>
+            <a id="policy" href="https://swubase.com/companion#privacy">Companion privacy policy</a>
+          </div>
+        </div>
+        <img src="artwork/marquee-1400x560.png" alt="SWUBASE Companion" />
+      </header>
+      <div class="tiles">{{screenshots}}</div>
+      <div class="tiles art">{{artwork}}</div>
+      <article>{{instructions}}</article>
+      <details id="operations">
+        <summary>Deck picker and private storage notes</summary>
+        {{operations}}
+      </details>
+    </main>
+    <script>
+      // A kit preview on the SWUBASE dev server uses that checkout's public route.
+      if (location.pathname.startsWith('/.swubase/') && location.protocol !== 'file:') {
+        document.querySelector('#policy').href = '/companion#privacy';
+      }
+      for (const pre of document.querySelectorAll('pre')) {
+        const value = pre.textContent.trim();
+        const bar = document.createElement('div');
+        bar.className = 'code';
+        const label = document.createElement('span');
+        label.textContent = value.length + ' characters';
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = 'Copy';
+        button.addEventListener('click', async () => {
+          try {
+            await navigator.clipboard.writeText(value);
+            button.textContent = 'Copied';
+          } catch {
+            const range = document.createRange();
+            range.selectNodeContents(pre);
+            window.getSelection().removeAllRanges();
+            window.getSelection().addRange(range);
+            button.textContent = 'Selected for copying';
+          }
+          setTimeout(() => (button.textContent = 'Copy'), 2300);
+        });
+        bar.append(label, button);
+        pre.before(bar);
+      }
+      const notes = document.querySelector('#operations');
+      function showNotes() {
+        if (location.hash === '#operations') notes.open = true;
+      }
+      window.addEventListener('hashchange', showNotes);
+      showNotes();
+    </script>
+  </body>
+</html>

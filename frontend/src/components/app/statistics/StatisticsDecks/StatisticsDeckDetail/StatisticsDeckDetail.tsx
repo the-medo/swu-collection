@@ -34,7 +34,9 @@ const StatisticsDeckDetail: React.FC<StatisticsDeckDetailProps> = ({ teamId, mat
       <StatisticsSubpageTabs className="mt-4" type="deck" />
       <div className="mt-4">
         {sSubpage === 'matches' && <SubpageMatches matches={matches} />}
-        {sSubpage === 'card-stats' && <SubpageCardStats matches={matches} />}
+        {sSubpage === 'card-stats' && (
+          <SubpageCardStats matches={matches} recordedDeckId={teamId ? undefined : deck.deckId} />
+        )}
         {sSubpage === 'matchups' && (
           <SubpageMatchups matches={matches} matrixKey={getDeckKeyFromDeckStatistics(deck)} />
         )}

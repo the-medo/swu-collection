@@ -4,15 +4,21 @@ import { Button } from '@/components/ui/button.tsx';
 
 export function ReplayButton({
   lobbyId,
+  recordingId,
   label = 'Replay',
   compact = false,
   iconOnly = false,
 }: {
-  lobbyId: string;
+  lobbyId?: string;
+  recordingId?: string;
   label?: string;
   compact?: boolean;
   iconOnly?: boolean;
 }) {
+  const destination = recordingId
+    ? { to: '/crossfire/karabast/$resultId' as const, params: { resultId: recordingId } }
+    : { to: '/crossfire/replay/$lobbyId' as const, params: { lobbyId: lobbyId! } };
+  if (!recordingId && !lobbyId) return null;
   return (
     <Button
       size={iconOnly ? 'iconSmall' : 'xs'}
@@ -21,8 +27,7 @@ export function ReplayButton({
       className={!iconOnly && compact ? '@max-[440px]:size-8 @max-[440px]:p-0' : undefined}
     >
       <Link
-        to="/crossfire/replay/$lobbyId"
-        params={{ lobbyId }}
+        {...destination}
         title={iconOnly ? label : undefined}
         aria-label={iconOnly ? label : undefined}
       >

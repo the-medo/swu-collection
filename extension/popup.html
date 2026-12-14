@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>SWUBASE Companion</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header>
+      <div class="top">
+        <a id="home" aria-label="SWUBASE home" target="_blank" rel="noopener">
+          <span>SWU<strong>BASE</strong><span class="edition">Companion</span></span>
+        </a>
+        <a class="play" href="https://karabast.net/" target="_blank" rel="noopener">Karabast</a>
+      </div>
+      <div class="identity">
+        <span id="avatar" aria-hidden="true" hidden></span>
+        <div class="copy">
+          <h1 id="account">Connecting…</h1>
+          <p id="handle"></p>
+        </div>
+      </div>
+    </header>
+    <main>
+      <section id="recorder" hidden>
+        <div class="line">
+          <span id="indicator" aria-hidden="true"></span>
+          <div class="copy">
+            <h2>Game recording</h2>
+            <p id="state" role="status"></p>
+          </div>
+          <button
+            id="action"
+            role="switch"
+            aria-checked="false"
+            aria-label="Automatic game recording"
+            aria-describedby="state"
+            hidden
+          ></button>
+        </div>
+        <div id="confirm" hidden>
+          <p>Turning off recording will discard unfinished games and pending uploads.</p>
+          <div class="choices">
+            <button id="cancel">Cancel</button>
+            <button id="discard">Discard and turn off</button>
+          </div>
+        </div>
+        <button id="retry" class="primary" hidden>Retry uploads</button>
+        <a id="latest" target="_blank" rel="noopener" hidden>Watch latest replay</a>
+      </section>
+      <div id="welcome" hidden>
+        <p id="intro"></p>
+        <button id="connect" class="primary"></button>
+      </div>
+      <a id="deck" target="_blank" rel="noopener" hidden>
+        <div class="copy"><small>Last deck</small><strong id="deckName"></strong></div>
+      </a>
+      <section id="tracker" aria-label="Karabast games" hidden></section>
+      <nav aria-label="SWUBASE shortcuts" hidden>
+        <a id="decks" target="_blank" rel="noopener">My decks</a>
+        <a id="history" target="_blank" rel="noopener">History</a>
+        <a id="stats" target="_blank" rel="noopener">Statistics</a>
+      </nav>
+    </main>
+    <footer>
+      <details>
+        <summary>Privacy &amp; deck sharing</summary>
+        <p>
+          Karabast can read the deck you choose, even if it’s private. Your last choice loads
+          automatically on future visits. Use <strong>Import deck</strong> in a lobby to change
+          decks.
+        </p>
+        <p>
+          Recording saves your board, deck, hand, resources, notes and bookmarks privately on
+          SWUBASE. Chat stays out. Turning recording off clears unsent games.
+        </p>
+        <p><a id="policy" target="_blank" rel="noopener">Privacy policy and support ↗</a></p>
+      </details>
+      <span id="version"></span>
+    </footer>
+    <script src="popup.js"></script>
+  </body>
+</html>
