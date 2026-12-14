@@ -11,6 +11,7 @@ import { DatabaseProvider } from '@/providers/DatabaseProvider.tsx';
 import { HelmetProvider } from 'react-helmet-async';
 import { TooltipProvider } from '@/components/ui/tooltip.tsx';
 import * as Sentry from '@sentry/react';
+import { initAmplitude } from '@/lib/amplitude.ts';
 import { isSensitiveMcpUrl } from '@/lib/mcpPrivacy.ts';
 import { isSensitiveAuthUrl } from '../../shared/auth.ts';
 
@@ -21,6 +22,12 @@ declare module '@tanstack/react-router' {
     router: typeof router;
   }
 }
+
+initAmplitude(window, {
+  prod: import.meta.env.PROD,
+  mode: import.meta.env.MODE,
+  environment: import.meta.env.VITE_ENVIRONMENT,
+});
 
 Sentry.init({
   enabled: import.meta.env.VITE_ENVIRONMENT !== 'local',

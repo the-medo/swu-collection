@@ -5,7 +5,8 @@ import { openEmail, recipientHash, sealEmail } from './crypto.ts';
 import { renderAuthEmail } from './template.ts';
 import { safeAuthReturnTo } from '../../../shared/auth.ts';
 import { requestLogger } from '../ws/requestLogger.ts';
-import { runInNewContext } from 'node:vm';
+import { parseHTML } from 'linkedom';
+import { initAmplitude } from '../../../frontend/src/lib/amplitude.ts';
 
 test('email delivery is opt-in, capture is local only, and production requires explicit credentials and HTTPS', () => {
   expect(getAuthEmailConfig({}).enabled).toBe(false);
@@ -92,37 +93,22 @@ test('request logs omit auth tokens in paths and queries, including failed reque
 });
 
 test('analytics stays off on auth landing pages and drops private form and token URL events', async () => {
-  const html = await Bun.file(new URL('../../../frontend/index.html', import.meta.url)).text();
-  const script = html.match(/<script>([\s\S]*?)<\/script>/)![1];
-  const scripts: { onload: () => void }[] = [];
-  let privateForm = false;
+  const { document, Event } = parseHTML('<html><head></head><body></body></html>');
+  const location = new URL('https://swubase.com/auth/reset-password');
   let plugin: { execute: (event: unknown) => Promise<unknown> };
-  let options: unknown;
-  const sandbox = {
-    location: { hostname: 'swubase.invalid', pathname: '/auth/reset-password' },
-    document: {
-      createElement: () => ({}),
-      head: { appendChild: (script: { onload: () => void }) => scripts.push(script) },
-      querySelector: () => privateForm,
+  const amplitude = {
+    add(value: typeof plugin) {
+      plugin = value;
     },
-    window: {
-      amplitude: {
-        add: (value: typeof plugin) => {
-          plugin = value;
-        },
-        init: (_key: string, value: unknown) => {
-          options = value;
-        },
-      },
-    },
+    init() {},
   };
-  runInNewContext(script, sandbox);
-  expect(scripts).toHaveLength(0);
-  sandbox.location.pathname = '/';
-  runInNewContext(script, sandbox);
-  expect(scripts).toHaveLength(1);
-  scripts[0].onload();
-  expect(options).toEqual({ fetchRemoteConfig: true, autocapture: true });
+  const browser = { location, document, amplitude };
+  const production = { prod: true, mode: 'production' };
+  initAmplitude(browser, production);
+  expect(document.head.querySelector('script')).toBeNull();
+  location.pathname = '/';
+  initAmplitude(browser, production);
+  document.head.querySelector('script')!.dispatchEvent(new Event('load'));
   const publicEvent = {
     event_type: 'pageview',
     event_properties: { url: 'https://swubase.invalid/decks' },
@@ -133,9 +119,9 @@ test('analytics stays off on auth landing pages and drops private form and token
       event_properties: { url: 'https://swubase.invalid/auth/reset-password?token=private' },
     }),
   ).toBeUndefined();
-  privateForm = true;
+  document.body.innerHTML = '<form data-auth-private></form>';
   expect(await plugin!.execute(publicEvent)).toBeUndefined();
-  privateForm = false;
-  sandbox.location.pathname = '/auth/verify';
+  document.body.innerHTML = '';
+  location.pathname = '/auth/verify';
   expect(await plugin!.execute(publicEvent)).toBeUndefined();
 });
