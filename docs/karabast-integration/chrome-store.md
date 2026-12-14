@@ -176,7 +176,7 @@ steps to match the live test account before submitting.
    [account setup](https://developer.chrome.com/docs/webstore/set-up-account), two-step verification,
    contact verification and the publisher's [trader declaration](https://developer.chrome.com/docs/webstore/program-policies/trader-verification-faq).
    Confirm use of the SWUBASE mark, card art, game names and Karabast integration is permitted.
-2. **Deploy.** Apply the recording migrations through 0104 and deploy the API,
+2. **Deploy.** Apply the recording migration `0101_karabast_recordings` and deploy the API,
    history, statistics, Crossfire player and public help/privacy page together.
    Open the three URLs above while signed out. Confirm real policy text is visible.
    Check the API responses below on the actual production origin. A successful

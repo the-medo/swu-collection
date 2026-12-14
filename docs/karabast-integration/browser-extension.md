@@ -296,7 +296,7 @@ per-game card and round rows without opening replay files.
 
 ## Storage, measurement and recalculation
 
-Apply migrations through 0104 before deploying the API. During testing leave
+Apply migration `0101_karabast_recordings` before deploying the API. During testing leave
 `KARABAST_REPLAY_STORAGE=postgres` (the default). The worker sends gzip when
 smaller. The API accepts older JSON clients and limits both upload and
 uncompressed JSON to 6 MiB. It records both lengths, position count, compressed
