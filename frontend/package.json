@@ -1,7 +1,7 @@
 {
   "name": "frontend",
   "private": true,
-  "version": "9.23.1",
+  "version": "9.23.2",
   "type": "module",
   "scripts": {
     "dev": "bunx --bun vite",
