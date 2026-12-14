@@ -17,6 +17,7 @@ import type {
   LiveTournamentStatus,
 } from './types.ts';
 import { parseMeleeDecklistLeaderBase } from './meleeDecklists.ts';
+import { completedRoundsForStandings } from './liveStandings.ts';
 import { tournamentExpectsMeleeDecklists } from './tournamentFormat.ts';
 import { detectMeleeBracketInfo } from '../imports/tournamentBracket.ts';
 
@@ -308,10 +309,38 @@ export async function fetchLiveTournamentProgressFromMelee(params: {
     throw new MeleeRoundsUnavailableError(params.meleeId);
   }
 
-  const rawStandings = await fetchRoundStandings(currentRound.id);
-  const standings = rawStandings
-    .map(parseStanding)
-    .filter((standing): standing is LiveMeleeStanding => standing !== null);
+  let standingsRound: TournamentViewRound | null = null;
+  let standings: LiveMeleeStanding[] = [];
+  const standingCandidates = completedRoundsForStandings(rounds);
+
+  for (const [index, candidateRound] of standingCandidates.entries()) {
+    let rawStandings: any[];
+    try {
+      rawStandings = await fetchRoundStandings(candidateRound.id);
+    } catch (error) {
+      console.warn(
+        `[liveTournamentProgress] Failed to fetch standings for ${candidateRound.name} (${candidateRound.id}) of Melee tournament ${params.meleeId}:`,
+        error,
+      );
+      continue;
+    }
+
+    const parsedStandings = rawStandings
+      .map(parseStanding)
+      .filter((standing): standing is LiveMeleeStanding => standing !== null);
+
+    if (parsedStandings.length > 0) {
+      if (index > 0) {
+        const latestCompleted = standingCandidates[0];
+        console.warn(
+          `[liveTournamentProgress] No standings for ${latestCompleted?.name} (${latestCompleted?.id}); falling back to ${candidateRound.name} (${candidateRound.id}) for Melee tournament ${params.meleeId}.`,
+        );
+      }
+      standingsRound = candidateRound;
+      standings = parsedStandings;
+      break;
+    }
+  }
 
   const matchRounds = roundsForMatchFetch(rounds, params.importedRoundMatchStates);
   const skippedCompletedMatchRounds = rounds.filter(round =>
@@ -351,6 +380,7 @@ export async function fetchLiveTournamentProgressFromMelee(params: {
     roundName: currentRound.name,
     matchesTotal: currentRoundMatchesTotal,
     matchesRemaining: currentRoundMatchesRemaining,
+    standingsRoundNumber: standingsRound?.number ?? null,
     standings,
     matches,
     additionalData: {
@@ -358,7 +388,7 @@ export async function fetchLiveTournamentProgressFromMelee(params: {
       liveFinalRoundId: tournamentView?.finalRoundId ?? null,
       liveAllRoundIds: tournamentView?.allRoundIds ?? [],
       liveCurrentRoundId: currentRound.id,
-      liveStandingRoundId: currentRound.id,
+      liveStandingRoundId: standingsRound?.id ?? null,
       liveMatchRoundIds: matchRounds.map(round => round.id),
       liveSkippedCompletedMatchRoundIds: skippedCompletedMatchRounds.map(round => round.id),
     },

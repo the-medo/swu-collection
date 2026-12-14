@@ -30,6 +30,7 @@ import type {
   LiveTournamentWinningDeck,
 } from '../../../types/TournamentWeekend.ts';
 
+import { canDeriveUndefeatedPlayers } from './liveStandings.ts';
 import { compareWatchedMatches, summarizeWatchedMatch } from './watchedPlayerResults.ts';
 
 const topEightBracketRoundOrder = ['Quarterfinals', 'Semifinals', 'Finals'] as const;
@@ -140,11 +141,11 @@ const normalizeDisplayName = (value: string | null | undefined) =>
   value?.trim().toLowerCase() ?? '';
 
 const selectCurrentStandings = async (
-  displayRoundByTournament: Map<string, number | null>,
+  standingRoundByTournament: Map<string, number | null>,
 ): Promise<LiveTournamentHomeStandingSummary[]> => {
   const filters: SQL[] = [];
 
-  displayRoundByTournament.forEach((roundNumber, tournamentId) => {
+  standingRoundByTournament.forEach((roundNumber, tournamentId) => {
     if (roundNumber === null) return;
 
     const filter = and(
@@ -509,16 +510,7 @@ export async function getLiveTournamentHome(
       row.roundNumber === null ? null : Number(row.roundNumber),
     ]),
   );
-  const displayRoundByTournament = new Map(
-    tournaments.map(row => [
-      row.tournament.id,
-      row.weekendTournament.roundNumber ??
-        maxStandingRoundByTournament.get(row.tournament.id) ??
-        null,
-    ]),
-  );
-
-  const currentStandings = await selectCurrentStandings(displayRoundByTournament);
+  const currentStandings = await selectCurrentStandings(maxStandingRoundByTournament);
   const currentStandingsByTournamentId = groupBy(currentStandings, row => row.tournamentId);
   const bracketMatchCountByTournamentId = await selectBracketMatchCounts(tournaments);
   const watchedData = await selectWatchedPlayers(userId, tournamentIds);
@@ -531,12 +523,20 @@ export async function getLiveTournamentHome(
     })),
     tournaments: tournaments.map(row => {
       const standings = currentStandingsByTournamentId.get(row.tournament.id) ?? [];
-      const displayRound = displayRoundByTournament.get(row.tournament.id) ?? null;
-      const championStanding = standings.find(standing => standing.rank === 1) ?? null;
-      const undefeatedPlayers =
-        displayRound !== null && displayRound >= 4
-          ? standings.filter(standing => getMatchLosses(standing.matchRecord) === 0)
-          : [];
+      const standingRound = maxStandingRoundByTournament.get(row.tournament.id) ?? null;
+      const hasFinalRoundStandings =
+        row.weekendTournament.roundNumber === null ||
+        standingRound === row.weekendTournament.roundNumber;
+      const championStanding = hasFinalRoundStandings
+        ? (standings.find(standing => standing.rank === 1) ?? null)
+        : null;
+      const undefeatedPlayers = canDeriveUndefeatedPlayers({
+        standingsRoundNumber: standingRound,
+        currentRoundNumber: row.weekendTournament.roundNumber,
+        currentRoundName: row.weekendTournament.roundName,
+      })
+        ? standings.filter(standing => getMatchLosses(standing.matchRecord) === 0)
+        : [];
 
       return {
         weekendTournament: {
@@ -633,12 +633,10 @@ export async function getLiveTournamentBracket(
       .from(tournamentStandingTable)
       .where(eq(tournamentStandingTable.tournamentId, tournamentId))
   )[0]?.roundNumber;
-  const displayRound =
-    row.weekendTournament.roundNumber ??
-    (maxStandingRound == null ? null : Number(maxStandingRound));
+  const standingRound = maxStandingRound == null ? null : Number(maxStandingRound);
 
   const topStandingsRows =
-    displayRound === null
+    standingRound === null
       ? []
       : await db
           .select({
@@ -655,7 +653,7 @@ export async function getLiveTournamentBracket(
           .where(
             and(
               eq(tournamentStandingTable.tournamentId, tournamentId),
-              eq(tournamentStandingTable.roundNumber, displayRound),
+              eq(tournamentStandingTable.roundNumber, standingRound),
             ),
           )
           .orderBy(

@@ -8,6 +8,7 @@ import {
   tournamentWeekendTournament,
 } from '../../db/schema/tournament_weekend.ts';
 import { mergeLiveTournamentAdditionalData } from './additionalData.ts';
+import { canDeriveUndefeatedPlayers } from './liveStandings.ts';
 import { publishLiveTournamentProgressChecked } from './liveTournamentEvents.ts';
 import { MeleeRoundsUnavailableError, fetchLiveTournamentProgressFromMelee } from './melee.ts';
 import { recomputeTournamentWeekendPlayerScores } from './tournamentWeekendPlayerScores.ts';
@@ -121,10 +122,20 @@ const getImportedRoundMatchStates = async (tournamentId: string) => {
 };
 
 export function deriveUndefeatedPlayers(
-  roundNumber: number,
+  roundNumber: number | null,
   standings: LiveMeleeStanding[],
+  context?: {
+    currentRoundNumber?: number | null;
+    currentRoundName?: string | null;
+  },
 ): LiveMeleeStanding[] {
-  if (roundNumber < 4) {
+  if (
+    !canDeriveUndefeatedPlayers({
+      standingsRoundNumber: roundNumber,
+      currentRoundNumber: context?.currentRoundNumber ?? roundNumber,
+      currentRoundName: context?.currentRoundName ?? null,
+    })
+  ) {
     return [];
   }
 
@@ -244,14 +255,15 @@ export async function liveTournamentProgressCheck(
       });
   }
 
-  if (progress.standings.length > 0) {
+  const standingsRoundNumber = progress.standingsRoundNumber;
+  if (progress.standings.length > 0 && standingsRoundNumber !== null) {
     await db
       .insert(tournamentStanding)
       .values(
         progress.standings.map(standing => ({
           tournamentId: input.tournamentId,
           playerDisplayName: standing.displayName,
-          roundNumber: progress.roundNumber,
+          roundNumber: standingsRoundNumber,
           rank: standing.rank,
           points: standing.points,
           gameRecord: standing.gameRecord,
@@ -307,7 +319,10 @@ export async function liveTournamentProgressCheck(
 
   await recomputeTournamentWeekendPlayerScores(input.tournamentId);
 
-  const undefeatedPlayers = deriveUndefeatedPlayers(progress.roundNumber, progress.standings);
+  const undefeatedPlayers = deriveUndefeatedPlayers(standingsRoundNumber, progress.standings, {
+    currentRoundNumber: progress.roundNumber,
+    currentRoundName: progress.roundName,
+  });
   const bracket = deriveBracket(progress.matches);
   const additionalData = mergeLiveTournamentAdditionalData(
     row.weekendTournament.additionalData,

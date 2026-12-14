@@ -53,6 +53,7 @@ export type LiveMeleeTournamentProgress = {
   roundName: string;
   matchesTotal: number;
   matchesRemaining: number;
+  standingsRoundNumber: number | null;
   standings: LiveMeleeStanding[];
   matches: LiveMeleeMatch[];
   additionalData?: Record<string, unknown>;

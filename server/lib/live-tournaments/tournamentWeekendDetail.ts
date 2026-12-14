@@ -156,19 +156,9 @@ export async function getTournamentWeekendDetail(
     }
   }
 
-  const displayRoundByTournament = new Map(
-    tournaments.map(row => [
-      row.tournament.id,
-      row.weekendTournament.roundNumber ??
-        maxStandingRoundByTournament.get(row.tournament.id) ??
-        null,
-    ]),
+  const standings = allStandings.filter(
+    row => row.standing.roundNumber === maxStandingRoundByTournament.get(row.standing.tournamentId),
   );
-
-  const standings = allStandings.filter(row => {
-    const displayRound = displayRoundByTournament.get(row.standing.tournamentId);
-    return displayRound === null || row.standing.roundNumber === displayRound;
-  });
 
   const matches =
     tournamentIds.length > 0
