@@ -108,7 +108,9 @@ export async function resolvePlayedDecks(record: IntegrationGameData, tx: DeckTr
     const saved = previous.find(row => row.userId === userId);
     const info = saved?.otherData as GameResultOtherData | undefined;
     if (
+      // Browser estimates have no authoritative deckInfo or version binding.
       saved?.deckId &&
+      !info?.fromKarabastBrowser &&
       info?.karabastLobbyId === record.lobbyId &&
       (saved.deckId === id || saved.deckVersionId === id)
     ) {

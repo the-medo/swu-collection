@@ -3,12 +3,14 @@ import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
 import type { AuthExtension } from '../../auth/auth.ts';
 import { db } from '../../db';
+import { karabastRecording } from '../../db/schema/karabast_recording.ts';
 import { gameResult } from '../../db/schema/game_result.ts';
 import { teamMember } from '../../db/schema/team_member.ts';
-import { eq, and, lte, desc, gt, inArray, getTableColumns } from 'drizzle-orm';
+import { sql, eq, and, lte, desc, gt, inArray, getTableColumns } from 'drizzle-orm';
 import { team as teamTable } from '../../db/schema/team.ts';
 import { getTeamMembership } from '../../lib/getTeamMembership.ts';
 import { teamDeck } from '../../db/schema/team_deck.ts';
+import { hasRole } from '../../../shared/lib/auth/roles.ts';
 import { isUuid } from '../../../shared/lib/zod/uuid.ts';
 
 const schema = z.object({
@@ -99,12 +101,39 @@ export const gameResultGetRoute = new Hono<AuthExtension>().get(
       whereClause = eq(gameResult.userId, user.id);
     }
 
+    // Keep ordinary accounts on the original query during the private rollout.
+    if (!hasRole(user.role, 'admin')) {
+      const results = await db
+        .select(gameResultColumns)
+        .from(gameResult)
+        .where(whereClause)
+        .orderBy(desc(gameResult.createdAt));
+      return c.json(results);
+    }
+
+    // Only the personal view gets a replay link. Never cache the private frames
+    // with statistics or expose them through shared team decks.
     const results = await db
-      .select()
+      .select({
+        game: gameResult,
+        replay: sql<
+          typeof karabastRecording.$inferSelect.metadata | null
+        >`${karabastRecording.metadata} - 'note'`,
+      })
       .from(gameResult)
+      .leftJoin(karabastRecording, eq(karabastRecording.resultId, gameResult.id))
       .where(whereClause)
       .orderBy(desc(gameResult.createdAt));
 
-    return c.json(results);
+    return c.json(
+      results.map(({ game, replay }) =>
+        replay
+          ? {
+              ...game,
+              otherData: { ...(game.otherData as object), karabastReplay: replay },
+            }
+          : game,
+      ),
+    );
   },
 );

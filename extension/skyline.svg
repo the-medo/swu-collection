@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="376" height="144" viewBox="0 0 376 144">
+  <defs>
+    <linearGradient id="sky" x2="0.32" y2="1">
+      <stop stop-color="#102621"/><stop offset=".58" stop-color="#245744"/><stop offset=".89" stop-color="#87aa73"/><stop offset="1" stop-color="#ead48c"/>
+    </linearGradient>
+    <linearGradient id="shade">
+      <stop stop-color="#10251f"/><stop offset=".52" stop-color="#10251fd9"/><stop offset=".86" stop-color="#142d230a"/>
+    </linearGradient>
+    <radialGradient id="planet" cx=".23" cy=".03" r="1">
+      <stop stop-color="#f2efb9"/><stop offset=".36" stop-color="#bad293"/><stop offset=".8" stop-color="#799865"/><stop offset="1" stop-color="#6b915f"/>
+    </radialGradient>
+    <radialGradient id="shadow" cx=".77" cy=".92" r=".96">
+      <stop stop-color="#34604b"/><stop offset=".82" stop-color="#38674c"/><stop offset="1" stop-color="#38674c00"/>
+    </radialGradient>
+    <clipPath id="disc"><circle cx="314" cy="93" r="37"/></clipPath>
+    <pattern id="stars" width="119" height="85" patternUnits="userSpaceOnUse" fill="#ffffcd">
+      <circle cx="7" cy="48" r=".9"/><circle cx="18" cy="4" r=".45"/><circle cx="29" cy="35" r=".45"/>
+      <circle cx="28" cy="62" r=".45"/><circle cx="45" cy="16" r=".8"/><circle cx="64" cy="49" r=".5"/>
+      <circle cx="76" cy="27" r=".6"/><circle cx="84" cy="73" r=".6"/><circle cx="98" cy="31" r=".4"/>
+      <circle cx="112" cy="77" r=".85"/><circle cx="106" cy="5" r=".5"/><circle cx="17" cy="23" r=".4"/>
+    </pattern>
+  </defs>
+  <path fill="url(#sky)" d="M0 0H376V144H0z"/>
+  <path opacity=".75" fill="url(#stars)" d="M0 0H376V111H0z"/>
+  <path fill="#f3edc6" d="m240 31 .8 3.2 3.2.8-3.2.8-.8 3.2-.8-3.2-3.2-.8 3.2-.8zM352 57l.6 2.4 2.4.6-2.4.6-.6 2.4-.6-2.4-2.4-.6 2.4-.6z"/>
+  <circle cx="265" cy="63" r="6" fill="url(#planet)"/>
+  <circle cx="266.4" cy="64.2" r="5.6" fill="#3c654f"/>
+  <circle cx="314" cy="93" r="37" fill="url(#planet)"/>
+  <g clip-path="url(#disc)">
+    <path d="M266 93q43 12 95-33M265 98q43 12 95-33M265 108q43 12 95-33" stroke="#fdf6cf" fill="none" stroke-width="2" opacity=".21"/>
+    <circle cx="314" cy="93" r="37" fill="url(#shadow)"/>
+  </g>
+  <path d="M0 113h168l30-6 14 2 44-18 15 6 9-2 17 10 18 2 20-10 14-1 27-16v64H0Z" fill="#618667"/>
+  <path d="m182 123 31-10 10-1 22-10 4 1 12-4 19 9 18 8 27-9 5-4 12-2 18-11 16-2v56H0v-15z" fill="#3c644e"/>
+  <path d="m270 123 13-7 11 1 18-9 18 3 25-7 21-10v50H0v-32l180-4 33-4 35 13Z" fill="#254b3b"/>
+  <path d="M0 119h214l16 2 30 9 20-3 19-4 20-10 6 3 29-8 22-8v44H0Z" fill="#15352d"/>
+  <path fill="url(#shade)" d="M0 0H376V144H0z"/>
+  <path d="M0 144v-15l29-5 59 12 64-5 32 4 15-3 64 7 28-5 28 1 19-8 5-1 33-13v31Z" fill="#0c100f"/>
+</svg>

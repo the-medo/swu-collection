@@ -4,6 +4,11 @@
   "type": "module",
   "scripts": {
     "prices:backfill": "bun scripts/backfill-batch-prices.ts",
+    "extension:store": "python3 extension/store/package.py",
+    "extension:preview": "bun extension/testing/preview-build.ts",
+    "extension:build": "bun extension/build.ts",
+    "extension:check": "bunx tsgo -p extension/tsconfig.json && bun test extension/testing/recording.test.ts extension/testing/picker.test.ts server/lib/karabast-recordings/statistics.test.ts",
+    "test:browser:extension": "COMPANION_BROWSER_TEST=1 bun --env-file=.env --env-file=.env.worktree extension/testing/browser.ts",
     "test:collection-import": "COLLECTION_IMPORT_DB_TEST=1 bun --env-file=.env.worktree test server/lib/collections server/routes/collection/import/import.db.test.ts",
     "test:browser:collection-import": "COLLECTION_IMPORT_BROWSER_TEST=1 bun --env-file=.env --env-file=.env.worktree frontend/tests/collection-import.browser.ts",
     "test:integration-apps": "INTEGRATION_APPS_DB_TEST=1 bun --env-file=.env.worktree test server/lib/integration-apps",
@@ -52,6 +57,7 @@
   "devDependencies": {
     "@modelcontextprotocol/client": "2.3.1",
     "@types/bun": "^1.3.1",
+    "@types/chrome": "^0.3.10",
     "auth": "1.7.7",
     "drizzle-kit": "^0.31.6",
     "prettier": "^3.4.2",

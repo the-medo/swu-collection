@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>SWUBASE · Deck picker preview</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        background: radial-gradient(ellipse at 30% 20%, #1d2720, transparent 58%), #0c0c0e;
+        font: 15px/1.5 system-ui;
+        color: #fafaf9;
+        display: grid;
+        place-items: center;
+      }
+      article {
+        width: min(94vw, 610px);
+        padding: 30px 0;
+      }
+      h1 {
+        font-size: 30px;
+        letter-spacing: -0.7px;
+        margin: 6px 0;
+      }
+      p,
+      output {
+        color: #a8a29e;
+        font-size: 14px;
+      }
+      small {
+        color: #b9d4a8;
+        font-weight: 700;
+        letter-spacing: 2px;
+      }
+      nav {
+        display: flex;
+        gap: 8px;
+        margin: 24px 0;
+      }
+      button {
+        color: #d6d3d1;
+        border: 1px solid #364437;
+        background: #131915;
+        border-radius: 8px;
+        padding: 12px;
+        cursor: pointer;
+        font: 550 14px system-ui;
+        flex: 1;
+      }
+      button:hover,
+      button[aria-pressed='true'] {
+        color: white;
+        border-color: #b9d4a8;
+        background: #243228;
+      }
+      main {
+        background: #02070d;
+        padding: 25px;
+        border: 1px solid #29374a;
+        border-radius: 14px;
+        min-height: 182px;
+      }
+      main > .native {
+        display: flex;
+        background: #1b2b38;
+        justify-content: space-around;
+        padding: 12px;
+        border-radius: 4px;
+      }
+      main > input {
+        display: block;
+        width: 100%;
+        background: #394452;
+        border: none;
+        padding: 14px;
+        margin: 16px 0;
+      }
+      main > button {
+        margin-top: 20px;
+        display: block;
+      }
+      output {
+        display: block;
+        text-align: center;
+        margin-top: 14px;
+      }
+      @media (max-width: 500px) {
+        main {
+          padding: 10px;
+        }
+        button {
+          font-size: 12px;
+          padding: 10px 4px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <article>
+      <small>SWUBASE COMPANION</small>
+      <h1>Karabast deck picker</h1>
+      <p>Browse example decks, star a tournament list or try a different layout.</p>
+      <nav aria-label="Layouts"></nav>
+      <main></main>
+      <output>Sample data · Changes stay in this preview</output>
+    </article>
+    <template>
+      <div class="native">
+        <span>SWU Stats Deck</span><span>Saved Deck</span><span>New Deck</span>
+      </div>
+      <p>Deck link or deck JSON</p>
+      <input aria-label="Deck link" /><label><input type="checkbox" /> Save Deck List</label>
+    </template>
+    <!--preview-->
+  </body>
+</html>

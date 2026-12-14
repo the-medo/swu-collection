@@ -7,9 +7,7 @@ import { bracketInfoToNumber, buildBracket as buildTournamentBracket } from './b
 export const bracketSize = bracketInfoToNumber;
 export type BracketMatch = MatchData;
 export const winnerUsername = (entry: BracketMatch) => entry.winnerUsername;
-export const roundName = (index: number, roundCount: number) =>
-  ['Final', 'Semifinals', 'Quarterfinals', 'Round of 16'][roundCount - index - 1] ??
-  `Round ${index + 1}`;
+export { roundName } from '../../../../../../shared/lib/tournamentBracket.ts';
 export const placementLabel = (placement: number | null) => {
   if (placement === 1) return 'Champion';
   if (placement === 2) return 'Finalist';

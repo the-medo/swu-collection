@@ -26,6 +26,10 @@ export const deckIdFavoritePostRoute = new Hono<AuthExtension>().post(
 
     if (!user) return c.json({ message: 'Unauthorized' }, 401);
 
+    const account = c.req.header('X-Swubase-Account');
+    if (account !== undefined && account !== user.id)
+      return c.json({ message: 'Account changed.' }, 403);
+
     const paramDeckId = await parentDeckId(id);
     try {
       if (isFavorite) {

@@ -79,6 +79,24 @@ export default function HistoryMatchDetails({ match }: { match: MatchResult }) {
                 <div className="flex flex-wrap items-center gap-2 text-xs">
                   <span className="font-medium">Game {game.gameNumber ?? index + 1}</span>
                   <span className={resultClass}>{result}</span>
+                  {game.otherData?.fromKarabastBrowser && <span>Estimated card counts</span>}
+                  {game.otherData?.karabastReplay && (
+                    <span className="ml-auto inline-flex flex-wrap items-center gap-2">
+                      {game.otherData.karabastReplay.hasNote && <span>Private note</span>}
+                      {!!game.otherData.karabastReplay.bookmarkCount && (
+                        <span>
+                          {game.otherData.karabastReplay.bookmarkCount}{' '}
+                          {game.otherData.karabastReplay.bookmarkCount === 1
+                            ? 'bookmark'
+                            : 'bookmarks'}
+                        </span>
+                      )}
+                      <ReplayButton
+                        recordingId={game.id}
+                        label={`Replay game ${game.gameNumber ?? index + 1}`}
+                      />
+                    </span>
+                  )}
                   {game.gameSource === 'crossfire' && game.otherData?.crossfire?.lobbyId && (
                     <span className="ml-auto">
                       <ReplayButton

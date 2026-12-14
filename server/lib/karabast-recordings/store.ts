@@ -1,0 +1,131 @@
+import { and, eq, sql } from 'drizzle-orm';
+import { promisify } from 'node:util';
+import { gzip } from 'node:zlib';
+import type { Recording } from '../../../shared/karabast/recording.ts';
+import { db } from '../../db';
+import { karabastRecording, replayObject } from '../../db/schema/karabast_recording.ts';
+import { gameResult, type GameResultOtherData } from '../../db/schema/game_result.ts';
+import { createKarabastCardIdResolver } from '../game-results/resolveKarabastCardId.ts';
+import { invalidateGameResultSockets } from '../ws/gameResultsRealtime.ts';
+import { getMergedCardList } from '../cards/cardListProvider.ts';
+import { prepareSelection } from './selection.ts';
+import { browserResult, resolveRecording } from './results.ts';
+
+import { decodePayload, digest, type Archive } from './archive.ts';
+import { extractStatistics, calculationVersion } from './statistics.ts';
+import { replaceStatistics } from './derived.ts';
+import type { UploadSizes } from './upload.ts';
+
+export async function saveRecording(userId: string, recording: Recording, sizes: UploadSizes) {
+  const resolve = await createKarabastCardIdResolver();
+  const replay = resolveRecording(recording, resolve);
+  const catalog = replay.version === 2 && replay.selection ? await getMergedCardList() : null;
+  const { seriesId, gameNumber, partial, match } = recording;
+  const metadata = {
+    version: recording.version,
+    seriesId,
+    gameNumber,
+    partial,
+    match,
+    bookmarkCount: replay.version === 2 ? (replay.bookmarks?.length ?? 0) : 0,
+  };
+  const fallback = browserResult(userId, replay, resolve);
+  const stats = extractStatistics(replay, fallback.cardMetrics);
+  const result = await db.transaction(async tx => {
+    // Take the deck lock before the result lock, as in processKarabastGame.
+    const finalize =
+      replay.version === 2 && catalog ? await prepareSelection(tx, userId, replay, catalog) : null;
+    // The existing unique key arbitrates races with the server integration.
+    // The server can replace our provisional stats without touching the replay.
+    await tx
+      .insert(gameResult)
+      .values(fallback)
+      .onConflictDoNothing({
+        target: [gameResult.userId, gameResult.gameId],
+      });
+    const [existing] = await tx
+      .select()
+      .from(gameResult)
+      .where(and(eq(gameResult.userId, userId), eq(gameResult.gameId, recording.gameId)))
+      .for('update');
+    const info = existing?.otherData as GameResultOtherData | undefined;
+    if (existing?.gameSource !== 'karabast' || info?.karabastLobbyId !== recording.lobbyId)
+      return null;
+    // All writers serialize on the result. Inspect the latest metadata after
+    // acquiring that lock so a stale retry cannot downgrade a recording.
+    const [prior] = await tx
+      .select({
+        metadata: karabastRecording.metadata,
+        note: sql<string | null>`${karabastRecording.metadata}->>'note'`,
+      })
+      .from(karabastRecording)
+      .where(eq(karabastRecording.resultId, existing.id))
+      .for('update');
+    if (
+      prior &&
+      ((!prior.metadata.partial && partial) || (prior.metadata.version ?? 1) > recording.version)
+    )
+      return { id: existing.id, selection: null };
+    const browserOwned = !!info.fromKarabastBrowser && !existing.manuallyEdited;
+    const selection = finalize ? await finalize(browserOwned) : null;
+    if (replay.version === 2) replay.selection = selection;
+    // Keep the editable private note separate from the immutable, potentially
+    // archived replay. A late score correction must not revert a post-game edit.
+    const note = prior?.note ?? (replay.version === 2 ? replay.note : undefined);
+    if (replay.version === 2) delete replay.note;
+    const payload = await promisify(gzip)(JSON.stringify(replay));
+    const values = {
+      metadata: { ...metadata, note, hasNote: !!note },
+      payload,
+      ...sizes,
+      digest: digest(payload),
+      storedBytes: payload.length,
+      positions: replay.frames.length,
+      playedAt: new Date(replay.startedAt),
+      statsVersion: calculationVersion,
+      retryAt: null,
+    };
+    if (prior)
+      await tx
+        .update(replayObject)
+        .set({ resultId: null })
+        .where(eq(replayObject.resultId, existing.id));
+    await tx
+      .insert(karabastRecording)
+      .values({ resultId: existing.id, ...values })
+      .onConflictDoUpdate({ target: karabastRecording.resultId, set: values });
+    await replaceStatistics(tx, existing.id, stats);
+    const [updated] = await tx
+      .update(gameResult)
+      .set({
+        ...(browserOwned ? fallback : {}),
+        ...(browserOwned && replay.version === 2
+          ? (selection ?? { deckId: null, deckVersionId: null })
+          : {}),
+        updatedAt: sql`clock_timestamp() AT TIME ZONE 'UTC'`,
+      })
+      .where(eq(gameResult.id, existing.id))
+      .returning();
+    return { id: updated.id, selection };
+  });
+  if (result) invalidateGameResultSockets({ userId });
+  return result;
+}
+
+export async function readRecording(userId: string, id: string, archive?: Archive) {
+  const [row] = await db
+    .select({
+      note: sql<string | null>`${karabastRecording.metadata}->>'note'`,
+      payload: karabastRecording.payload,
+      digest: karabastRecording.digest,
+      objectId: replayObject.id,
+    })
+    .from(karabastRecording)
+    .leftJoin(replayObject, eq(replayObject.resultId, karabastRecording.resultId))
+    .innerJoin(gameResult, eq(karabastRecording.resultId, gameResult.id))
+    .where(and(eq(gameResult.id, id), eq(gameResult.userId, userId)));
+  if (!row) return null;
+  const { replay } = await decodePayload(row, archive);
+  if (replay.version === 2 && row.note) replay.note = row.note;
+  return replay;
+}

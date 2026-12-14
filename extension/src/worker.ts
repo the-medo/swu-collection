@@ -1,0 +1,430 @@
+import { deckMessage } from './decks/service.ts';
+import { advanceRecording, observationSchema, type Draft } from './session.ts';
+import { matchView, panelView } from './panel.ts';
+import { bookmarkLimit, noteSchema, maxRecordingBytes } from '../../shared/karabast/recording.ts';
+
+declare const SWUBASE_ORIGIN: string;
+const endpoint = SWUBASE_ORIGIN + '/api/karabast-recordings';
+const storage = chrome.storage.session;
+const options: RequestInit = { credentials: 'include', cache: 'no-store', redirect: 'error' };
+type Session = {
+  owner: string;
+  draft: Draft;
+  pending: boolean;
+  checked: number;
+  resultId?: string;
+};
+function isKarabast(url?: string) {
+  if (!url) return false;
+  try {
+    return ['https://karabast.net', 'https://www.karabast.net'].includes(new URL(url).origin);
+  } catch {
+    return false;
+  }
+}
+export type CompanionUser = { id: string; name: string; displayName: string; image: string | null };
+class AccessDenied extends Error {}
+async function account(): Promise<CompanionUser | null> {
+  const response = await fetch(endpoint + '/account', {
+    ...options,
+    signal: AbortSignal.timeout(6000),
+  });
+  if (response.status === 401) return null;
+  if (response.status === 403) throw new AccessDenied();
+  if (!response.ok) throw new Error();
+  return (await response.json()).data;
+}
+// The tab badge remains visible when the player collapses Karabast chat.
+async function recordingBadge(tabId: number, recording: boolean) {
+  try {
+    if (recording) await chrome.action.setBadgeBackgroundColor({ tabId, color: '#b6d5a5' });
+    await chrome.action.setBadgeText({ tabId, text: recording ? 'REC' : '' });
+  } catch {
+    // The tab may have closed while its final frame was in the upload queue.
+  }
+}
+async function status(message: string, id?: string) {
+  await storage.set({ message, ...(id ? { last: id } : {}) });
+}
+async function upload(key: string, session: Session) {
+  const raw = new TextEncoder().encode(
+    JSON.stringify({ ...session.draft, note: session.draft.note?.trim() }),
+  );
+  if (raw.length > maxRecordingBytes) {
+    await status('Game exceeds the upload limit.');
+    return;
+  }
+  // Keep the draft in session storage until the server confirms the upload.
+  const compressed = await new Response(
+    new Blob([raw]).stream().pipeThrough(new CompressionStream('gzip')),
+  ).arrayBuffer();
+  const useGzip = compressed.byteLength < raw.length;
+  const response = await fetch(endpoint, {
+    ...options,
+    method: 'POST',
+    signal: AbortSignal.timeout(15000),
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Swubase-Account': session.owner,
+      ...(useGzip ? { 'Content-Encoding': 'gzip' } : {}),
+    },
+    body: useGzip ? compressed : raw,
+  });
+  if (!response.ok) {
+    await status(
+      response.status === 401 || response.status === 403
+        ? 'Sign back in to the recording account to retry.'
+        : 'Upload failed. Retry from the popup.',
+    );
+    return;
+  }
+  const { data } = await response.json();
+  // The first complete game may have initialized the deck's version history.
+  // Pin that exact version for score corrections and the next game of a Bo3.
+  if (
+    session.draft.selection &&
+    data.selection?.deckId === session.draft.selection.deckId &&
+    data.selection.deckVersionId
+  )
+    session.draft.selection.deckVersionId = data.selection.deckVersionId;
+  if (!data.selection) session.draft.selection = null;
+  if (key.startsWith('queued:')) await storage.remove(key);
+  else await storage.set({ [key]: { ...session, pending: false, resultId: data.id } });
+  await status('Game saved privately.', data.id);
+}
+type LocalNote = { owner: string; gameId: string; note: string };
+
+type Command = {
+  type: string;
+  raw?: string;
+  owner?: string;
+  id?: string;
+  gameId?: string;
+  sequence?: number;
+  note?: string;
+  verify?: boolean;
+};
+
+async function panel(message: Command, tabId: number, owner: unknown) {
+  const key = 'tab:' + tabId;
+  const noteKey = 'note:' + tabId;
+  // Keep the live editor small. Rewriting the whole recording on every
+  // keystroke can move several MiB and notify both frames on every input.
+  if (message.type === 'panel-note') {
+    const value = noteSchema.safeParse(message.note);
+    if (!value.success || !owner || message.owner !== owner) return;
+    const local = await storage.get([noteKey, 'paused:' + tabId]);
+    const entry = local[noteKey] as LocalNote | undefined;
+    if (local['paused:' + tabId]) return;
+    if (entry && entry.owner === owner && entry.gameId === message.gameId) {
+      await storage.set({ [noteKey]: { ...entry, note: value.data } });
+      return { saved: true, local: true };
+    }
+  }
+  const stored = await storage.get([key, noteKey, 'paused:' + tabId]);
+  const session = stored[key] as Session | undefined;
+  if (!owner) return { tabId, state: 'Off' };
+  if (stored['paused:' + tabId]) return { tabId, state: 'Paused' };
+  if (!session || session.owner !== owner) return { tabId, state: 'Waiting' };
+  if (message.type === 'match-view') return matchView(session.draft);
+  const localNote = message.type === 'panel-note' && !session.resultId;
+  if (
+    (message.verify || (message.type !== 'panel-read' && !localNote)) &&
+    (await account().catch(() => null))?.id !== owner
+  )
+    return { tabId, state: 'Paused' };
+  const { draft } = session;
+  if (message.type === 'panel-read') {
+    const view = panelView(session.owner, draft, session.resultId, session.pending);
+    const local = stored[noteKey] as LocalNote | undefined;
+    if (local && local.owner === owner && local.gameId === draft.gameId) view.note = local.note;
+    return { tabId, view };
+  }
+  if (message.gameId !== draft.gameId) return;
+  if (message.type === 'panel-bookmark') {
+    const frame = draft.frames.find(f => f.sequence === message.sequence);
+    const marks = draft.bookmarks ?? [];
+    if (
+      !frame ||
+      draft.outcome ||
+      marks.length >= bookmarkLimit ||
+      marks.some(m => m.sequence === frame.sequence)
+    )
+      return;
+    draft.bookmarks = [
+      ...marks,
+      { sequence: frame.sequence, label: frame.round ? 'Round ' + frame.round : 'Opening' },
+    ];
+  } else if (message.type === 'panel-note') {
+    const note = message.note!;
+    if (session.resultId) {
+      const response = await fetch(endpoint + '/' + session.resultId + '/note', {
+        ...options,
+        method: 'PUT',
+        signal: AbortSignal.timeout(8000),
+        headers: { 'Content-Type': 'application/json', 'X-Swubase-Account': session.owner },
+        body: JSON.stringify({ note: note.trim() }),
+      });
+      if (!response.ok) return;
+    }
+    draft.note = note;
+  } else return;
+  await storage.set({ [key]: session });
+  return { saved: true };
+}
+
+async function receive(message: Command, sender: chrome.runtime.MessageSender, receivedAt: string) {
+  const { owner } = await chrome.storage.local.get('owner');
+  if (
+    message.type === 'board-left' &&
+    sender.frameId === 0 &&
+    sender.tab?.id &&
+    isKarabast(sender.url)
+  ) {
+    await recordingBadge(sender.tab.id, false);
+    return;
+  }
+  if (message.type === 'play-request' && sender.frameId === 0 && sender.url) {
+    const url = new URL(sender.url);
+    if (
+      url.origin !== SWUBASE_ORIGIN ||
+      !message.id ||
+      !/^[a-f0-9-]{36}$/i.test(message.id) ||
+      url.pathname.replace(/\/$/, '') !== '/decks/' + message.id ||
+      !message.owner ||
+      (await account())?.id !== message.owner
+    )
+      return;
+    // Reserve the destination before navigating so concurrent launches cannot
+    // pick up one another's deck. The URL carries no deck or account data.
+    const tab = await chrome.tabs.create({ url: 'about:blank', active: false });
+    if (!tab.id) return;
+    await storage.set({
+      ['launch:' + tab.id]: { id: message.id, owner: message.owner, expires: Date.now() + 60000 },
+    });
+    await chrome.tabs.update(tab.id, { url: 'https://karabast.net/', active: true });
+    return { opened: true };
+  }
+  if (
+    message.type === 'match-view' &&
+    sender.frameId === 0 &&
+    sender.tab?.id &&
+    isKarabast(sender.url)
+  ) {
+    return panel(message, sender.tab.id, owner);
+  }
+  if (
+    message.type?.startsWith('panel-') &&
+    sender.url?.split('?')[0] === chrome.runtime.getURL('game.html') &&
+    sender.tab?.id &&
+    sender.frameId !== 0 &&
+    isKarabast(sender.tab.url)
+  )
+    return panel(message, sender.tab.id, owner);
+  if (sender.url === chrome.runtime.getURL('popup.html')) {
+    if (message.type === 'disable' || message.type === 'discard') {
+      // Check inside the serialized worker queue. A new game can start
+      // between opening the popup and switching recording off.
+      if (message.type === 'disable') {
+        const games = Object.entries(await storage.get(null));
+        if (
+          games.some(
+            ([key, value]) =>
+              key.startsWith('queued:') ||
+              (key.startsWith('tab:') &&
+                ((value as Session).pending || !(value as Session).draft.outcome)),
+          )
+        )
+          return { confirm: true };
+      }
+      for (const key of Object.keys(await storage.get(null))) {
+        if (key.startsWith('tab:')) await recordingBadge(Number(key.slice(4)), false);
+      }
+      await chrome.storage.local.remove('owner');
+      await storage.clear();
+      return;
+    }
+    let user: CompanionUser | null;
+    try {
+      user = await account();
+    } catch (error) {
+      return error instanceof AccessDenied
+        ? { denied: true, enabled: !!owner }
+        : { error: true, enabled: !!owner };
+    }
+    if (message.type === 'enable' && !owner && user && user.id === message.owner) {
+      // A deck may already be loaded in a Karabast tab when recording is enabled.
+      const current = await storage.get(null);
+      const reset = Object.keys(current).filter(
+        key =>
+          (!key.startsWith('selected:') && !key.startsWith('launch:')) ||
+          (current[key] as { owner?: string })?.owner !== user.id,
+      );
+      if (reset.length) await storage.remove(reset);
+      await chrome.storage.local.set({ owner: user.id });
+      await status('Ready for your next game.');
+      return;
+    }
+    if (message.type === 'retry' && user && owner === user.id) {
+      for (const [key, session] of Object.entries(await storage.get(null))) {
+        if (
+          (key.startsWith('tab:') || key.startsWith('queued:')) &&
+          (session as Session).pending &&
+          (session as Session).owner === owner
+        )
+          await upload(key, session as Session);
+      }
+    }
+    const stored = await storage.get(null);
+    const { last, message: notice } = stored;
+    const pending = Object.entries(stored).some(
+      ([key, value]) =>
+        (key.startsWith('tab:') || key.startsWith('queued:')) &&
+        (value as Session).owner === owner &&
+        (value as Session).pending,
+    );
+    const connected = !!user && user.id === owner;
+    return {
+      user,
+      enabled: !!owner,
+      connected,
+      last: connected ? last : null,
+      notice: connected ? notice : null,
+      pending: connected && pending,
+    };
+  }
+  if (
+    typeof owner !== 'string' ||
+    !owner ||
+    message.type !== 'observation' ||
+    !message.raw ||
+    !sender.tab?.id ||
+    !isKarabast(sender.url)
+  )
+    return;
+  let observation: unknown;
+  try {
+    observation = JSON.parse(message.raw);
+  } catch {
+    // The page can emit unrelated or malformed events. Leave upload status alone.
+    return;
+  }
+  const parsed = observationSchema.safeParse(observation);
+  if (!parsed.success) return;
+  const key = 'tab:' + sender.tab.id;
+  const pickerKey = 'selected:' + sender.tab.id;
+  const pauseKey = 'paused:' + sender.tab.id;
+  const noteKey = 'note:' + sender.tab.id;
+  const stored = await storage.get([key, pickerKey, pauseKey, noteKey]);
+  const session = stored[key] as Session | undefined;
+  const selected = stored[pickerKey] as
+    | (Parameters<typeof advanceRecording>[3] & { owner: string })
+    | undefined;
+  const prior = session?.owner === owner ? session : undefined;
+  const draft = advanceRecording(
+    prior?.draft,
+    parsed.data,
+    receivedAt,
+    selected?.owner === owner ? selected : undefined,
+  );
+  if (!draft || prior?.draft === draft) return;
+  let checked = prior?.checked ?? 0;
+  // A completed game already in progress is persisted before uploading, even
+  // if the network went away. The endpoint also checks the pinned account.
+  if (
+    stored[pauseKey] ||
+    !prior ||
+    prior.draft.gameId !== draft.gameId ||
+    (!draft.outcome && Date.now() - checked > 60000)
+  ) {
+    if ((await account().catch(() => null))?.id !== owner) {
+      await recordingBadge(sender.tab.id, false);
+      await storage.set({ [pauseKey]: true });
+      await status('Recording paused. Sign in to the connected account.');
+      return;
+    }
+    checked = Date.now();
+  }
+  // Drop intermediate frames only when a game exceeds the server's hard
+  // limit. Preserve the final board and flag gaps instead of losing the result.
+  if (stored[pauseKey] && prior?.draft.gameId === draft.gameId) draft.partial = true;
+  const marked = new Set(draft.bookmarks?.map(mark => mark.sequence));
+  while (
+    new TextEncoder().encode(JSON.stringify(draft)).length > maxRecordingBytes - 16384 &&
+    draft.frames.length > 2
+  ) {
+    draft.partial = true;
+    let removable = 0;
+    const frames = draft.frames.filter(
+      (f, i) =>
+        i === 0 || i === draft.frames.length - 1 || marked.has(f.sequence) || ++removable % 2 === 0,
+    );
+    if (frames.length === draft.frames.length) break;
+    draft.frames = frames;
+  }
+  // A later score correction can fail even though the game is already saved.
+  // Keep the private note target and replay link while retrying that update.
+  const next: Session = {
+    owner,
+    draft,
+    checked,
+    pending: !!draft.outcome,
+    resultId: prior?.draft.gameId === draft.gameId ? prior.resultId : undefined,
+  };
+  const queued =
+    prior?.pending && prior.draft.gameId !== draft.gameId
+      ? { ['queued:' + prior.draft.gameId]: prior }
+      : {};
+  // The worker serializes note edits, terminal positions and retries.
+  // Move the note into the pending payload atomically before uploading.
+  const local = stored[noteKey] as LocalNote | undefined;
+  const same = local && local.owner === owner && local.gameId === draft.gameId;
+  if (draft.outcome && same) draft.note = local.note;
+  const noteUpdate: Record<string, LocalNote | null> =
+    draft.outcome || next.resultId
+      ? { [noteKey]: null }
+      : same
+        ? {}
+        : { [noteKey]: { owner, gameId: draft.gameId, note: draft.note ?? '' } };
+  await storage.set({ ...queued, ...noteUpdate, [key]: next, [pauseKey]: false });
+  await recordingBadge(sender.tab.id, !next.pending);
+  if (next.pending) await upload(key, next);
+  else if (prior?.draft.gameId !== draft.gameId) await status('Recording this game…');
+}
+
+// Serialize frame updates and account changes across asynchronous storage and
+// uploads. Browser-session storage survives page reloads and worker suspension.
+let queue = Promise.resolve();
+chrome.runtime.onMessage.addListener((message, sender, respond) => {
+  if (message.type === 'decks' || message.type?.startsWith('deck-')) {
+    if (sender.tab?.id && sender.frameId === 0 && isKarabast(sender.url)) {
+      void deckMessage(message, sender.tab.id)
+        .then(respond)
+        .catch(() => respond({ error: 503 }));
+      return true;
+    }
+    return false;
+  }
+  const receivedAt = new Date().toISOString();
+  queue = queue.then(async () => {
+    try {
+      respond(await receive(message, sender, receivedAt));
+    } catch {
+      await status('Connection interrupted. Check SWUBASE and retry.').catch(() => {});
+      respond({ error: true });
+    }
+  });
+  return true;
+});
+chrome.tabs.onRemoved.addListener(id => {
+  queue = queue
+    .then(async () => {
+      const key = 'tab:' + id;
+      const session = (await storage.get(key))[key] as Session | undefined;
+      if (session?.pending) {
+        await storage.set({ ['queued:' + session.draft.gameId]: session });
+      }
+      await storage.remove([key, 'note:' + id, 'selected:' + id, 'launch:' + id, 'paused:' + id]);
+    })
+    .catch(() => {});
+});

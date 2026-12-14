@@ -1,0 +1,2 @@
+DROP INDEX "game_result_user_deck_idx";--> statement-breakpoint
+CREATE INDEX "karabast_recording_local_idx" ON "karabast_recording" USING btree ("result_id") WHERE "karabast_recording"."payload" IS NOT NULL;

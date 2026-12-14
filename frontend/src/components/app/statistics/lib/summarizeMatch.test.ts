@@ -137,3 +137,24 @@ test('latest match metadata replaces a cached intermediate outcome; unrelated so
   expect(summarizeMatch([game(true), game(false)])).toMatchObject({ type: 'Bo3', result: 1 });
   expect(summarizeMatch([game(null)])).toMatchObject({ type: 'Bo1', result: 1 });
 });
+
+test('Karabast replay series use the last game number, including a forfeit while ahead', () => {
+  const early = game(true);
+  early.gameSource = 'karabast';
+  early.otherData.karabastReplay = {
+    gameNumber: 1,
+    seriesId: 'series',
+    partial: false,
+    match: { bestOf: 3, status: 'in-progress', outcome: null, reason: null, wins: 1, losses: 0 },
+  };
+  expect(summarizeMatch([early])).toMatchObject({ type: 'Bo3', result: undefined });
+  const last = structuredClone(early);
+  last.otherData.karabastReplay!.gameNumber = 2;
+  last.otherData.karabastReplay!.match = {
+    ...early.otherData.karabastReplay.match,
+    status: 'complete',
+    reason: 'forfeit',
+    outcome: 'loss',
+  };
+  expect(summarizeMatch([last, early])).toMatchObject({ result: 0, completionReason: 'forfeit' });
+});

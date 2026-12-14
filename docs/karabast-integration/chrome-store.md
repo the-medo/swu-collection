@@ -1,0 +1,229 @@
+# SWUBASE Companion for the Chrome Web Store
+
+**Release candidate.** The current build is for [private admin testing](browser-extension.md#private-production-test).
+Before submission, enable access for the intended audience on the server and
+website, publish the bundled guide at `/companion` with its help, privacy and
+contact anchors, and restore the link from `/privacy`. Use a non-admin reviewer
+account. Never share an administrator account. Complete the launch checks below.
+The publisher owns the declarations and the decision to release. This guide
+contains no passwords. The text blocks are ready to copy into the dashboard.
+
+## Prepare the listing
+
+Use one [dashboard item](https://chrome.google.com/webstore/devconsole) for testing and
+later public distribution. Choose **Extension**, **English**, **Games**. Use
+SWUBASE as the publisher name if authorized. The package supplies the name
+**SWUBASE Companion** and the summary below.
+
+~~~text
+Choose SWUBASE decks on Karabast and record Star Wars: Unlimited games for private replays and deck statistics.
+~~~
+
+### Detailed description
+
+~~~text
+Play Star Wars: Unlimited on Karabast with the decks in your SWUBASE account. Choose a list before you queue, then come back to SWUBASE to see how it played.
+
+Choose your deck
+• Search by deck, leader or base. Browse recent decks, folders and favorites.
+• Inspect the main deck and sideboard with card images and copy counts.
+• Explore available tournament brackets and top-cut lists from the current Premier meta. Favorite a list or play it directly.
+• Use Play on Karabast on a SWUBASE deck page to open a new tab with that list ready. Choose Current or a saved version in the picker.
+• Start a private best-of-three lobby when Karabast allows it. Change decks in the lobby when deck changes are available.
+
+Review your games
+• Game recording starts off. Turn it on in the popup before a two-player game to save the result and a private visual replay.
+• Check recording status above chat. Save a private note or bookmark a position during play.
+• Review the game summary in the end-game dialog. See today’s results and your all-time record with this deck.
+• Open History in SWUBASE to step through the Crossfire board, read your note, jump to a bookmark or round and replay with recorded timing.
+• See card and round statistics for complete recordings linked to your deck, including observed plays, resources and base health.
+
+How it works
+Sign in to SWUBASE in the same Chrome profile and open or reload karabast.net. Companion uses your SWUBASE profile and deck library. Choosing a deck shares its name, ID, cards and quantities with Karabast, even for private decks. Your last choice loads automatically on future visits. Deck selection works with recording off.
+
+With recording on, Companion reads incoming game updates on Karabast and sends completed games to SWUBASE. These include the visible board, your deck, hand, resources, actions, timing, result and any private notes and bookmarks you save. Saved replays exclude chat and hidden opponent cards. Existing team sharing settings can apply to results and card totals.
+
+Replays show observed positions. Reconnects or changes to Karabast can leave gaps. Karabast account and format restrictions apply. Screenshots use sample data.
+
+SWUBASE Companion is an independent fan project with no affiliation to Karabast, Fantasy Flight Games or Lucasfilm.
+~~~
+
+### Homepage
+
+~~~text
+https://swubase.com/companion
+~~~
+
+### Support URL
+
+~~~text
+https://swubase.com/companion#help
+~~~
+
+### Privacy policy URL
+
+~~~text
+https://swubase.com/companion#privacy
+~~~
+
+Use the verified swubase.com property for the official site when available.
+Confirm **info@swubase.com** is monitored and handles support and deletion requests.
+Leave optional video and analytics fields empty.
+
+### Store images
+
+Use the packaged icon, then screenshots 01–04 in order. Upload the small and
+marquee tiles separately. See [listing fields](https://developer.chrome.com/docs/webstore/cws-dashboard-listing)
+and [image rules](https://developer.chrome.com/docs/webstore/images).
+
+| File | Size | What it shows |
+| --- | --- | --- |
+| icon-128.png | 128 × 128 | Manifest icon with transparent margins |
+| 01-companion.png | 1280 × 800 | Signed-in popup after recording a game |
+| 02-karabast.png | 1280 × 800 | Karabast home screen with the SWUBASE deck selector and Private Bo3 shortcut |
+| 03-decks.png | 1280 × 800 | Gallery with recent decks, favorites and folders |
+| 04-replay.png | 1280 × 800 | Private Crossfire playback on SWUBASE |
+| small-440x280.png | 440 × 280 | Small promotional tile |
+| marquee-1400x560.png | 1400 × 560 | Marquee promotional tile |
+
+The screenshots show Companion on Karabast and the SWUBASE replay
+player with a sample account, deck and game. For the home screen, use a
+clean browser profile, select a sample deck on Quick Match and capture
+the selector in context without joining a queue. For updates, run
+`bun run extension:preview` and use the [sample picker](browser-extension.md#deck-picker).
+Recapture changed views using disposable profiles and sample games. Check
+image rights, labels, legibility, version, lack of identifying data and
+the absence of private URLs. Store final PNGs in `extension/store`.
+
+## Privacy practices
+
+### Single purpose
+
+~~~text
+Connect a player’s SWUBASE deck to their Karabast games so they can play that list and optionally review its results, recorded positions and deck statistics in SWUBASE.
+~~~
+
+### Storage permission
+
+~~~text
+Local extension storage remembers the recording account ID and per-account deck and version choice, automatic loading preference, layout and dismissed notices. Session storage keeps the selected deck, in-progress recording, pending uploads and latest replay reference across page reloads and service worker restarts. This avoids losing a game on a reconnect. Recording can be turned off in the popup.
+~~~
+
+### Host permissions and content scripts
+
+~~~text
+https://swubase.com/* lets Companion use the existing signed-in session to get the profile, decks, tournament lists and favorites, update favorites, retrieve personal game totals and save completed games, private notes and bookmarks over HTTPS. Chrome manages the session cookie. A content script on this origin enables Play on Karabast after in-app navigation. It handles a click on the deck page and opens a new Karabast tab for that deck.
+
+Content scripts on https://karabast.net/* and https://www.karabast.net/* integrate a deck picker into supported forms and insert the selected deck. They position an extension page above chat and inside the end-game dialog for status, private notes, bookmarks and game summaries. With recording enabled, a packaged main-world script observes inbound game updates on the game WebSocket or polling connection. It must load at document start to see the connection. It extracts structured observations for the player’s replay and statistics. It does not send raw network traffic, chat or credentials to SWUBASE.
+~~~
+
+### Remote code
+
+Select **No**. If an explanation is requested, use the following.
+
+~~~text
+All executable extension code ships in the Manifest V3 package. Companion fetches data and images over HTTPS. It does not load external scripts, evaluate server-provided code or download executable modules.
+~~~
+
+### Data usage and certification
+
+Review the [dashboard categories](https://developer.chrome.com/docs/webstore/cws-dashboard-privacy)
+against the final deployment. Proposed answers for this build follow.
+
+| Category | Selection and reason |
+| --- | --- |
+| Personally identifiable information | Yes. Account ID, name, handle and avatar URL. Tournament lists can include player names. |
+| User activity | Yes. Deck selections, favorites, visible game actions, timing, bookmarks and results. |
+| Website content | Yes. Deck lists, tournament data, supported form contents, private note text and structured game observations. |
+| Authentication information | Declare session-based sign-in conservatively. Chrome attaches an existing cookie to SWUBASE requests. Companion never reads the cookie value, passwords or tokens. |
+| Location | Review IP handling by the production API, image providers and access logs. Declare IP addresses under Location if collected. No location permission or GPS lookup. |
+| Web history | No browsing history is requested or logged by Companion. It checks the SWUBASE deck page when launching and the current Karabast connection to identify supported games. Verify production logs do not retain browsing activity. |
+| Personal communications | Private notes are visible only to the recording account. Game messages may contain chat in transit. It is filtered locally and excluded from recordings. Confirm against the final data flow. |
+| Health, financial and payment data | No. Base health refers to game points. |
+
+Check the certifications only after the publisher confirms there is no
+sale or transfer outside permitted uses, no unrelated use and no credit
+or lending use. Verify providers, support access, log and backup retention,
+and removal procedures against the public policy. Restrict human access
+to allowed cases. Check [Limited Use](https://developer.chrome.com/docs/webstore/program-policies/limited-use)
+and [disclosure requirements](https://developer.chrome.com/docs/webstore/program-policies/disclosure-requirements).
+Any change to data use requires another disclosure review.
+
+## Reviewer access
+
+Provide a separate, verified, ordinary SWUBASE account. Give it a playable
+Premier deck, a favorite and one complete, consented recording linked to that
+deck in History. Avoid staff roles, real player data and payment information.
+Verify sign-in from a fresh Chrome profile without access to the owner's inbox.
+Enter credentials only in the dashboard’s private
+[test instructions](https://developer.chrome.com/docs/webstore/cws-dashboard-test-instructions)
+fields. Keep them valid during review and rotate them afterward. Adjust the
+steps to match the live test account before submitting.
+
+### Instructions for reviewers
+
+~~~text
+1. Open SWUBASE Companion. Click Sign in to SWUBASE and use the supplied test account in the same Chrome profile. Reopen the popup. Recording is off by default.
+2. Open https://karabast.net/ and go to Quick Match. Open the deck picker. Review the sharing notice, choose a deck, open View list, close the list and click Select deck. Reload to see the selection restored. No need to join a queue.
+3. In My decks, open the test deck and click Play on Karabast. Check the preselection in the new tab. If versions are available, switch between Current and a saved version.
+4. In the popup, open History. Choose the saved replay. Step forward, seek and jump to a round. Open Statistics, the linked deck and Card stats. This works without an opponent.
+5. To test capture, enable Game recording before a new two-player game. Look above chat for Recording. Save a note and bookmark a position. Play to completion with a consenting partner in the same tab. Check the summary and totals in the end-game dialog. Open the saved replay, review your note and jump to the bookmark. Karabast may require its own login for private lobbies. Reopen Companion and click Watch latest replay. Turn recording off when finished.
+~~~
+
+## Launch checks
+
+1. **Publisher.** Complete [registration and the one-time fee](https://developer.chrome.com/docs/webstore/register),
+   [account setup](https://developer.chrome.com/docs/webstore/set-up-account), two-step verification,
+   contact verification and the publisher's [trader declaration](https://developer.chrome.com/docs/webstore/program-policies/trader-verification-faq).
+   Confirm use of the SWUBASE mark, card art, game names and Karabast integration is permitted.
+2. **Deploy.** Apply the recording migrations through 0104 and deploy the API,
+   history, statistics, Crossfire player and public help/privacy page together.
+   Open the three URLs above while signed out. Confirm real policy text is visible.
+   Check the API responses below on the actual production origin. A successful
+   HTML fallback indicates the recordings API is missing.
+3. **Live check.** Load the unpacked contents of the exact production ZIP in
+   a fresh profile. Verify signed-out behavior, first selection disclosure,
+   automatic reload, native fallback and no upload with recording off. Play
+   a consenting game with recording on. Compare result, hand, actions,
+   sideboard and playback with the game. Check History and deck statistics.
+   Verify a second account cannot read the replay. Test deletion on a separate
+   disposable game. Keep the reviewer example available.
+4. **Distribution.** Suggested first release is **Unlisted**. Anyone with
+   the link can install. Use **Private** with trusted testers for restricted
+   access. Both go through [review](https://developer.chrome.com/docs/webstore/review-process).
+   Confirm countries and payment disclosures with the publisher. Use free
+   distribution if all advertised functionality is free. See
+   [distribution settings](https://developer.chrome.com/docs/webstore/cws-dashboard-distribution).
+5. **Upload.** Use only the inner extension ZIP. Review the listing preview,
+   disclosures and private test account. Choose deferred publication to
+   control launch after [submission](https://developer.chrome.com/docs/webstore/publish).
+   Save the assigned item ID and monitor publisher email for decisions.
+6. **Expand.** Keep compressed PostgreSQL storage for the pilot. Review upload
+   size, partial games and failed retries. Complete the [private R2 rollout](browser-extension.md#private-r2-rollout-before-general-release)
+   and verify archive deletion before public distribution. For updates, bump
+   the version in `extension/build.ts`, rebuild, recapture affected images and
+   submit a new package to the existing item.
+
+### Signed-out production check
+
+Expect HTTP 401 and JSON from each endpoint. Check the content type as well as status.
+
+~~~bash
+curl -sS -o /dev/null -w '%{http_code} %{content_type}\n' https://swubase.com/api/karabast-recordings/account
+curl -sS -o /dev/null -w '%{http_code} %{content_type}\n' 'https://swubase.com/api/karabast-recordings/decks?paged=1'
+~~~
+
+### Build from a checkout
+
+From the repository root with Python 3, Bun and project dependencies installed,
+run the following. The commands leave the local unpacked extension untouched.
+
+~~~bash
+bun run extension:check
+bun run extension:store
+~~~
+
+The upload ZIP and the larger operator kit are written to `.swubase/chrome-store/`.
+Open the kit’s `index.html` after extraction. Only the smaller ZIP, with
+`manifest.json` at its root, goes to the store. Keep development builds,
+test credentials, raw game data and worktree configuration out of the submission.

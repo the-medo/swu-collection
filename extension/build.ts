@@ -1,0 +1,105 @@
+import { renderCompanionGuide } from '../frontend/scripts/renderCompanionGuide.tsx';
+import { cardsByUid } from '../server/db/lists.ts';
+import { selectDefaultVariant } from '../server/lib/cards/selectDefaultVariant.ts';
+import sharp from 'sharp';
+import { mkdir, copyFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
+if (!process.argv[2]) throw new Error('Provide the SWUBASE origin as the first argument.');
+const origin = new URL(process.argv[2]);
+if (
+  origin.pathname !== '/' ||
+  origin.search ||
+  origin.hash ||
+  origin.username ||
+  origin.password ||
+  (origin.protocol !== 'https:' &&
+    !(origin.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(origin.hostname)))
+)
+  throw new Error('Provide an HTTPS or local development origin.');
+// The store command builds in an isolated directory and leaves the unpacked
+// development extension (and its configured origin) untouched.
+const outdir = process.argv[3] ?? join(import.meta.dir, 'dist');
+await mkdir(outdir, { recursive: true });
+await Bun.write(join(outdir, 'guide.html'), renderCompanionGuide(origin.origin));
+// Ship just the public leader captions and portrait filenames. New or
+// preview leaders can still use the player's initials until the next build.
+const leaders = Object.fromEntries(
+  Object.entries(cardsByUid).flatMap(([uid, card]) => {
+    if (!card || card.type !== 'Leader') return [];
+    const variant = card.variants[selectDefaultVariant(card, 'Showcase') ?? ''];
+    return [[uid, { title: card.title, art: variant?.image.back }]];
+  }),
+);
+const result = await Bun.build({
+  entrypoints: ['worker', 'main', 'bridge', 'popup', 'picker', 'launch', 'game'].map(name =>
+    join(import.meta.dir, 'src', name + '.ts'),
+  ),
+  outdir,
+  target: 'browser',
+  format: 'iife',
+  define: {
+    SWUBASE_LEADERS: JSON.stringify(leaders),
+    SWUBASE_ORIGIN: JSON.stringify(origin.origin),
+  },
+});
+if (!result.success) throw new AggregateError(result.logs, 'Extension build failed');
+for (const file of ['popup.html', 'popup.css', 'skyline.svg', 'game.html', 'game.css'])
+  await copyFile(join(import.meta.dir, file), join(outdir, file));
+// Chromium requires raster toolbar icons. Reuse the site's vector mark.
+const icons: Record<number, string> = {};
+const mark = await Bun.file(
+  join(import.meta.dir, '../frontend/src/assets/logo-dark-theme.svg'),
+).arrayBuffer();
+for (const size of [16, 32, 48, 128]) {
+  icons[size] = 'icon-' + size + '.png';
+  // The store uses a 96px square mark with 16px transparent margins.
+  const side = size === 128 ? 96 : size;
+  const logo = await sharp(Buffer.from(mark))
+    .resize(Math.round(side * 0.9))
+    .png()
+    .toBuffer();
+  const tile = Buffer.from(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${side}" height="${side}"><rect width="100%" height="100%" rx="${side * 0.14}" fill="#17352e"/></svg>`,
+  );
+  await sharp({ create: { width: size, height: size, channels: 4, background: '#00000000' } })
+    .composite([{ input: tile }, { input: logo }])
+    .png()
+    .toFile(join(outdir, icons[size]));
+}
+const matches = ['https://karabast.net/*', 'https://www.karabast.net/*'];
+await Bun.write(
+  join(outdir, 'manifest.json'),
+  JSON.stringify(
+    {
+      manifest_version: 3,
+      name: 'SWUBASE Companion',
+      version: '0.10.0',
+      icons,
+      description:
+        'Choose SWUBASE decks on Karabast and record Star Wars: Unlimited games for private replays and deck statistics.',
+      permissions: ['storage'],
+      host_permissions: [origin.protocol + '//' + origin.hostname + '/*'],
+      action: {
+        default_popup: 'popup.html',
+        default_icon: icons,
+        default_title: 'SWUBASE Companion',
+      },
+      background: { service_worker: 'worker.js' },
+      web_accessible_resources: [{ resources: ['game.html'], matches }],
+      content_scripts: [
+        {
+          matches: [origin.protocol + '//' + origin.hostname + '/*'],
+          js: ['launch.js'],
+          run_at: 'document_idle',
+        },
+        { matches, js: ['picker.js'], run_at: 'document_idle' },
+        { matches, js: ['bridge.js'], run_at: 'document_start' },
+        { matches, js: ['main.js'], world: 'MAIN', run_at: 'document_start' },
+      ],
+    },
+    null,
+    2,
+  ),
+);
+console.log('Load unpacked from', outdir, 'for', origin.origin);

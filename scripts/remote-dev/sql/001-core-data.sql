@@ -378,6 +378,19 @@ SET
 
 TRUNCATE TABLE integration_game_data;
 
+-- Browser recordings contain private game positions even for shared decks.
+DO $karabast_recordings$
+BEGIN
+  IF to_regclass('public.karabast_recording') IS NOT NULL THEN
+    IF to_regclass('public.karabast_replay_object') IS NOT NULL THEN
+      TRUNCATE TABLE karabast_recording, karabast_replay_object, karabast_card_stat, karabast_round_stat;
+    ELSE
+      TRUNCATE TABLE karabast_recording;
+    END IF;
+  END IF;
+END
+$karabast_recordings$;
+
 -- App registrations, callback URLs, consent and credentials are private even
 -- when their owner opts into sharing development data. Support older backups.
 DO $integration_apps$
@@ -647,6 +660,18 @@ DROP TABLE development_card_pools_to_delete;
 
 DO $$
 BEGIN
+  IF to_regclass('public.karabast_recording') IS NOT NULL THEN
+    IF EXISTS (SELECT 1 FROM karabast_recording) THEN
+      RAISE EXCEPTION 'Private Karabast recordings survived sanitization';
+    END IF;
+  END IF;
+  IF to_regclass('public.karabast_replay_object') IS NOT NULL THEN
+    IF EXISTS (SELECT 1 FROM karabast_replay_object)
+      OR EXISTS (SELECT 1 FROM karabast_card_stat)
+      OR EXISTS (SELECT 1 FROM karabast_round_stat) THEN
+      RAISE EXCEPTION 'Private replay storage or statistics survived sanitization';
+    END IF;
+  END IF;
   IF to_regclass('public.integration_app_refresh_use') IS NOT NULL THEN
     IF EXISTS (SELECT 1 FROM integration_app_refresh_use) THEN
       RAISE EXCEPTION 'Third-party refresh token history remains after sanitization.';

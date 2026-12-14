@@ -708,6 +708,34 @@
       "when": 1797088306356,
       "tag": "0100_dapper_stark_industries",
       "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1797285533575,
+      "tag": "0101_karabast_recordings",
+      "breakpoints": true
+    },
+    {
+      "idx": 102,
+      "version": "7",
+      "when": 1797285535131,
+      "tag": "0102_recording_stats_and_archive",
+      "breakpoints": true
+    },
+    {
+      "idx": 103,
+      "version": "7",
+      "when": 1797285536662,
+      "tag": "0103_replay_archive_index",
+      "breakpoints": true
+    },
+    {
+      "idx": 104,
+      "version": "7",
+      "when": 1797285538205,
+      "tag": "0104_replay_maintenance_retry",
+      "breakpoints": true
     }
   ]
 }

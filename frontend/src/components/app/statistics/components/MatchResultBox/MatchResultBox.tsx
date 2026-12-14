@@ -62,7 +62,9 @@ const MatchResultBox: React.FC<MatchResultBoxProps> = ({
   }, [match, cardListData]);
 
   const replayGames = match.games.filter(
-    game => game.gameSource === 'crossfire' && game.otherData?.crossfire?.lobbyId,
+    game =>
+      (game.gameSource === 'crossfire' && game.otherData?.crossfire?.lobbyId) ||
+      game.otherData?.karabastReplay,
   );
   const compact = artworkVariant === 'portrait';
   const metadata = (showMetadata ||
@@ -99,7 +101,8 @@ const MatchResultBox: React.FC<MatchResultBoxProps> = ({
           {replayGames.map((game, index) => (
             <ReplayButton
               key={game.gameId}
-              lobbyId={game.otherData.crossfire!.lobbyId}
+              lobbyId={game.otherData.crossfire?.lobbyId}
+              recordingId={game.otherData.karabastReplay ? game.id : undefined}
               iconOnly
               label={
                 replayGames.length > 1 ? `Replay game ${game.gameNumber ?? index + 1}` : 'Replay'
