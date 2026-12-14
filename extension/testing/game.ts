@@ -1,5 +1,5 @@
 // Fabricated client observations. No saved user sessions or game packets.
-export function gamePackets(gameId: string, lobbyId: string) {
+export function gamePackets(gameId: string, lobbyId: string, finalRound = 1) {
   const marine = { uuid: 'marine', id: '4317911650', type: 'basicUnit', hp: 3, power: 3 };
   const players = {
     away: {
@@ -68,6 +68,7 @@ export function gamePackets(gameId: string, lobbyId: string) {
   };
   const end = {
     ...action,
+    roundNumber: finalRound,
     winners: ['Test player'],
     messageOffset: 4,
     totalMessages: 5,

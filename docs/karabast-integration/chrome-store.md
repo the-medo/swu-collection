@@ -32,7 +32,7 @@ Choose your deck
 • Start a private best-of-three lobby when Karabast allows it. Change decks in the lobby when deck changes are available.
 
 Review your games
-• Game recording starts off. Turn it on in the popup before a two-player game to save the result and a private visual replay.
+• Game recording starts off. Turn it on before a two-player game. Games that reach round 2 can be saved with a private visual replay.
 • Check recording status above chat. Save a private note or bookmark a position during play.
 • Review the game summary in the end-game dialog. See today’s results and your all-time record with this deck.
 • Open History in SWUBASE to step through the Crossfire board, read your note, jump to a bookmark or round and replay with recorded timing.
@@ -41,7 +41,7 @@ Review your games
 How it works
 Sign in to SWUBASE in the same Chrome profile and open or reload karabast.net. Companion uses your SWUBASE profile and deck library. Choosing a deck shares its name, ID, cards and quantities with Karabast, even for private decks. Your last choice loads automatically on future visits. Deck selection works with recording off.
 
-With recording on, Companion reads incoming game updates on Karabast and sends completed games to SWUBASE. These include the visible board, your deck, hand, resources, actions, timing, result and any private notes and bookmarks you save. Saved replays exclude chat and hidden opponent cards. Existing team sharing settings can apply to results and card totals.
+With recording on, Companion reads incoming game updates on Karabast and sends completed games to SWUBASE only when it can confirm they reached round 2. These include the visible board, your deck, hand, resources, actions, timing, result and any private notes and bookmarks you save. Saved replays exclude chat and hidden opponent cards. Existing team sharing settings can apply to results and card totals.
 
 Replays show observed positions. Reconnects or changes to Karabast can leave gaps. Karabast account and format restrictions apply. Screenshots use sample data.
 
@@ -167,7 +167,7 @@ steps to match the live test account before submitting.
 2. Open https://karabast.net/ and go to Quick Match. Open the deck picker. Review the sharing notice, choose a deck, open View list, close the list and click Select deck. Reload to see the selection restored. No need to join a queue.
 3. In My decks, open the test deck and click Play on Karabast. Check the preselection in the new tab. If versions are available, switch between Current and a saved version.
 4. In the popup, open History. Choose the saved replay. Step forward, seek and jump to a round. Open Statistics, the linked deck and Card stats. This works without an opponent.
-5. To test capture, enable Game recording before a new two-player game. Look above chat for Recording. Save a note and bookmark a position. Play to completion with a consenting partner in the same tab. Check the summary and totals in the end-game dialog. Open the saved replay, review your note and jump to the bookmark. Karabast may require its own login for private lobbies. Reopen Companion and click Watch latest replay. Turn recording off when finished.
+5. To test capture, enable Game recording before a new two-player game. Look above chat for Recording. Save a note and bookmark a position. Reach round 2 and play to completion with a consenting partner in the same tab. Check the summary and totals in the end-game dialog. Open the saved replay, review your note and jump to the bookmark. Karabast may require its own login for private lobbies. Reopen Companion and click Watch latest replay. Turn recording off when finished.
 ~~~
 
 ## Launch checks

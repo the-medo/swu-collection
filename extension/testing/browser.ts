@@ -1,3 +1,4 @@
+import { testShortGame } from './short-game-browser.ts';
 import { testArchive } from './archive.ts';
 import { gzipSync } from 'node:zlib';
 import { testDeckPicker } from './picker-browser.ts';
@@ -126,7 +127,7 @@ try {
   await toggle.click();
   await expect(toggle).toBeChecked();
   let page = await context.newPage();
-  const packets = gamePackets(gameId, lobbyId);
+  const packets = gamePackets(gameId, lobbyId, 2);
   // No external game, login, or Karabast server is used.
   await page.route('https://karabast.net/**', route =>
     route.fulfill({
@@ -135,7 +136,7 @@ try {
     <div class="MuiDrawer-paper"><div><button aria-label="game menu">Game menu</button></div><div><input placeholder="Chat"></div></div>
     <header><h1>Preferences</h1></header>
     <section role="tabpanel" hidden id="vertical-tabpanel-0">
-      <div><h3>Actions</h3><div><button>Concede Game</button></div><div><button>Report Bug</button></div><div><button>Report opponent</button></div></div>
+      <div><h3>Actions</h3><div><button>Concede Game</button></div><div><button>Return Home</button></div><div><button>Request Rematch</button></div><div><button>Convert to Best of 3</button></div><div><button>Report Bug</button></div><div><button>Report opponent</button></div></div>
       <div><h3>Thanks for playing</h3><a href="#">Discord</a></div>
     </section>`,
     }),
@@ -181,6 +182,7 @@ try {
   await expect(page.locator('input[type=text]')).toHaveValue(/Recording fixture/);
   expect(await sql`select id from deck_version where deck_id=${played}`).toHaveLength(0);
   await page.goto('https://karabast.net/GameBoard');
+  const skipped = await testShortGame(page, popup, api);
   const chat = page.frameLocator('iframe[title="SWUBASE recording"]');
   await page.evaluate(
     () =>
@@ -286,6 +288,7 @@ try {
   await expect(popup.locator('#retry')).toBeHidden();
   await expect(summary.locator('.outcome')).toContainText('Victory');
   await expect(summary.locator('.tracker')).toContainText('1W');
+  await expect(summary.locator('.status')).toHaveText('Replay saved');
   await expect(summary.getByRole('link', { name: 'Watch replay' })).toBeVisible();
   await page.screenshot({ path: '.swubase/game-companion.png' });
   // A late Bo3 conversion may need another upload. Even if that upload
@@ -366,7 +369,10 @@ try {
   expect(
     measured.cards.find((c: { cardId: string }) => c.cardId === 'battlefield-marine'),
   ).toMatchObject({ drawn: 2, resourced: 1, played: 1, damage: 30, firstPlayed: 1, attacks: 1 });
-  expect(measured.rounds).toMatchObject([{ round: 1, games: 1, resources: 1, opponentHp: 0 }]);
+  expect(measured.rounds).toMatchObject([
+    { round: 1, games: 1, resources: 1, opponentHp: 30 },
+    { round: 2, games: 1, resources: 1, opponentHp: 0 },
+  ]);
   expect((await recorded('?stage=post')).games).toBe(0);
   expect((await recorded('?period=set&stage=pre')).games).toBe(1);
   expect((await recorded('?versionId=' + crypto.randomUUID())).games).toBe(0);
@@ -398,6 +404,11 @@ try {
   expect(cardIds['4317911650']).toBe('battlefield-marine');
   const upload = (body: unknown) =>
     context.request.post(api, { headers: { 'X-Swubase-Account': ids[0] }, data: body as object });
+  const tooShort = structuredClone(recording);
+  tooShort.gameId = crypto.randomUUID();
+  tooShort.frames.at(-1).round = 1;
+  expect((await upload(tooShort)).status()).toBe(422);
+  expect(await sql`select id from game_result where game_id=${tooShort.gameId}`).toHaveLength(0);
   expect((await upload({ ...recording, chat: 'private' })).status()).toBe(400);
   expect(
     (await upload({ ...recording, bookmarks: [{ sequence: 999, label: 'missing' }] })).status(),
@@ -632,29 +643,78 @@ try {
     true,
   );
   expect(errors).toEqual([]);
-  // Exercise the real results writer with the server payload arriving second and first.
-  const { upsertGameResults } = await import('../../server/lib/game-results/upsertGameResults.ts');
-  const another = crypto.randomUUID();
-  await upsertGameResults(
-    [gameId, another].map(gameId => ({
-      gameId,
-      userId: ids[0],
-      gameSource: 'karabast',
-      matchId: crypto.randomUUID(),
-      isWinner: false,
-      cardMetrics: { 'battlefield-marine': { drawn: 5 } },
-      otherData: { karabastLobbyId: lobbyId },
-    })),
+  // Simulate the calculated round rows of a 0.10.0 concession. Replays
+  // remain readable, but even a setup-only game contributes no totals.
+  const totals = async () =>
+    (await (await context.request.get(api + '/tracker?' + params, { headers })).json()).data;
+  const empty = { wins: 0, losses: 0, draws: 0 };
+  expect(stats[0].otherData.roundNumber).toBe(2);
+  await sql`update game_result set other_data=other_data - 'roundNumber' where id=${id}`;
+  expect((await totals()).today.wins).toBe(1);
+  await sql`delete from karabast_round_stat where result_id=${id} and round >= 2`;
+  expect(await totals()).toEqual({ today: empty, deck: empty });
+  expect((await recorded('?period=all')).games).toBe(0);
+  await sql`delete from karabast_round_stat where result_id=${id}`;
+  expect(await totals()).toEqual({ today: empty, deck: empty });
+  expect((await context.request.get(api + '/' + id)).status()).toBe(200);
+  // The linked account plays a SWUBASE deck. Exercise actual integration
+  // processing before and after the matching recording, including a retry.
+  const { processKarabastGame } = await import(
+    '../../server/lib/game-results/processKarabastGame.ts'
   );
+  const another = crypto.randomUUID();
+  const linked = (key: string, roundNumber: number, lobby = lobbyId) =>
+    processKarabastGame({
+      id: crypto.randomUUID(),
+      integrationId: 1,
+      gameId: key,
+      lobbyId: lobby,
+      userId1: ids[0],
+      userId2: null,
+      createdAt: new Date().toISOString(),
+      data: {
+        format: 'premier',
+        sequenceNumber: key === gameId ? 1 : 2,
+        roundNumber,
+        players: [
+          {
+            data: {
+              leader: '4841169874',
+              base: '8327910265',
+              deck: { id: played },
+              isWinner: false,
+            },
+            cardMetrics: { '4317911650': { drawn: 5 } },
+          },
+          { data: { leader: '8660874785', base: '1055085019', isWinner: true } },
+        ],
+      },
+    });
+  // Deliberately disagree with the browser's round 2. Karabast wins in either order.
+  await linked(gameId, 3);
+  await linked(another, 3);
+  await linked(another, 3);
   expect((await upload({ ...recording, gameId: another, seriesId: another })).status()).toBe(200);
   expect((await upload(recording)).status()).toBe(200);
   const refreshed = await (await context.request.get(origin + '/api/game-results')).json();
   expect(refreshed.length).toBe(2);
   for (const row of refreshed) {
+    expect(row.deckId).toBe(played);
     expect(row.isWinner).toBe(false);
+    expect(row.otherData.roundNumber).toBe(3);
     expect(row.cardMetrics['battlefield-marine'].drawn).toBe(5);
     expect(row.otherData.karabastReplay).toBeTruthy();
   }
+  const twoLosses = { wins: 0, losses: 2, draws: 0 };
+  expect(await totals()).toEqual({ today: twoLosses, deck: twoLosses });
+  expect((await recorded('?period=all')).games).toBe(2);
+  // Even if Karabast sends the excluded game separately, its explicit
+  // round takes precedence and no browser recording is needed to filter it.
+  await linked(skipped.gameId, 1, skipped.lobbyId);
+  expect(await totals()).toEqual({ today: twoLosses, deck: twoLosses });
+  expect((await recorded('?period=all')).games).toBe(2);
+  await sql`delete from game_result where user_id=${ids[0]} and game_id=${skipped.gameId}`;
+  console.log('Round-one exclusion, tracker totals and linked results in both orders passed');
   // Revoke the recording owner's role without replacing their session or browser cache.
   await sql`update "user" set role='user' where id=${ids[0]}`;
   for (const suffix of [

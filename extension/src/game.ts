@@ -36,11 +36,12 @@ function mount() {
     count,
   );
   const actions = el('div', 'actions', mark, replay);
+  const skipped = el('span', 'skipped', 'Only games reaching round 2 count.');
   const heading = el('div', 'row heading', brand(), ...(dialog ? [metrics] : []), status);
   root.append(
     heading,
     ...(dialog
-      ? [result, el('div', 'summary', tracker, actions), note.editor]
+      ? [result, el('div', 'summary', tracker, actions, skipped), note.editor]
       : [note.editor, actions]),
     feedback,
   );
@@ -76,22 +77,19 @@ function mount() {
     note.render(view);
     root.hidden = dialog && (!view || (mode === 'end') !== !!view.summary);
     actions.hidden = !view || (!!view.summary && !view.resultId);
+    skipped.hidden = !view?.skipped;
     status.className =
-      'status' + (!view ? ' idle' : view.pending || view.partial ? ' pending' : '');
+      'status' + (!view || view.skipped ? ' idle' : view.pending || view.partial ? ' pending' : '');
     if (!view) {
       status.textContent = state ?? 'Unavailable';
       return;
     }
     const { summary } = view;
-    status.textContent =
-      (summary
-        ? view.pending
-          ? view.resultId
-            ? 'Update pending'
-            : 'Upload pending'
-          : 'Saved'
-        : 'Recording' + (!dialog && view.round ? ' · R' + view.round : '')) +
-      (view.partial ? ' · Partial' : '');
+    let label = 'Recording' + (!dialog && view.round ? ' · R' + view.round : '');
+    if (view.skipped) label = 'Not saved';
+    else if (view.pending) label = view.resultId ? 'Update pending' : 'Upload pending';
+    else if (summary) label = 'Replay saved';
+    status.textContent = label + (view.partial ? ' · Partial' : '');
     mark.hidden = !!summary;
     mark.disabled = busy || view.marked || view.full;
     mark.classList.toggle('marked', view.marked);
@@ -135,13 +133,16 @@ function mount() {
     if (
       !trackerRequest ||
       previous?.resultId !== view.resultId ||
+      previous?.skipped !== view.skipped ||
       previous?.deckId !== view.deckId
     ) {
       trackerRequest?.abort();
       trackerRequest = new AbortController();
       tracker.textContent =
-        summary && !view.resultId ? 'Replay available after upload.' : 'Session totals unavailable';
-      if (!summary || view.resultId)
+        summary && view.pending && !view.resultId
+          ? 'Replay available after upload.'
+          : 'Session totals unavailable';
+      if (!summary || view.resultId || view.skipped)
         void showTracker(tracker, view.owner, view.deckId, trackerRequest.signal).catch(() => {});
     }
   }

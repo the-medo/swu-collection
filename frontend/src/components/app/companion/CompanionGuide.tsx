@@ -41,12 +41,14 @@ export function CompanionGuide({ origin }: { origin: string }) {
           <li>
             For private replays and statistics, turn on <strong>Game recording</strong> in the popup
             before starting a new two-player game. Keep the lobby and game in the same tab.
+            Companion saves a game only if it can confirm that you reached round 2.
           </li>
           <li>
             Look above chat for the recording status or pin Companion to see REC in the toolbar.
             Save a private note or bookmark the current position. The game-over dialog shows your
             summary and lets you update your note. Today counts individual Karabast games since
-            local midnight. This deck counts games across its versions, including previous days.
+            local midnight. This deck counts games across its versions, including previous days. A
+            game reported by both Companion and your linked Karabast account counts once.
           </li>
           <li>
             After the game, choose <strong>Watch latest replay</strong> or open{' '}
@@ -99,11 +101,12 @@ export function CompanionGuide({ origin }: { origin: string }) {
         <h3>Optional game recording</h3>
         <p>
           Recording starts off. If you enable it, Companion processes incoming game updates and
-          sends completed games to your SWUBASE account. These include game, lobby and series
-          identifiers, timestamps, format, results, visible board positions, your deck and
-          sideboard, hand, resources, mulligan, and observed actions and undo events. Opponent
-          information includes public cards and visible counts. The saved replay excludes chat,
-          player names, credentials, invite links and hidden opponent hand and resource card faces.
+          sends completed games to your SWUBASE account once it can confirm they reached round 2.
+          These include game, lobby and series identifiers, timestamps, format, results, visible
+          board positions, your deck and sideboard, hand, resources, mulligan, and observed actions
+          and undo events. Opponent information includes public cards and visible counts. The saved
+          replay excludes chat, player names, credentials, invite links and hidden opponent hand and
+          resource card faces.
         </p>
         <p>
           If you save a note or mark a position, SWUBASE stores your text and bookmarks with your

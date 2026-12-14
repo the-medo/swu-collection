@@ -10,7 +10,12 @@ import {
   sessionTracker,
   trackerQuery,
 } from '../lib/karabast-recordings/tracker.ts';
-import { maxRecordingBytes, recordingSchema, noteSchema } from '../../shared/karabast/recording.ts';
+import {
+  maxRecordingBytes,
+  recordingSchema,
+  noteSchema,
+  reachedRoundTwo,
+} from '../../shared/karabast/recording.ts';
 import { requireAdmin } from '../auth/requireAdmin.ts';
 import type { AuthExtension } from '../auth/auth.ts';
 import { deckStatistics, statisticsQuery } from '../lib/karabast-recordings/deckStatistics.ts';
@@ -163,11 +168,10 @@ export const karabastRecordingsRoute = new Hono<AuthExtension>()
       if (!result.success) return c.json({ message: 'Invalid recording.' }, 400);
     }),
     async c => {
-      const data = await saveRecording(
-        c.get('user')!.id,
-        c.req.valid('json'),
-        c.get('recordingSizes'),
-      );
+      const recording = c.req.valid('json');
+      if (!reachedRoundTwo(recording))
+        return c.json({ message: 'A recording must reach round 2.' }, 422);
+      const data = await saveRecording(c.get('user')!.id, recording, c.get('recordingSizes'));
       return data ? c.json({ data }) : c.json({ message: 'Conflicting game identity.' }, 409);
     },
   );

@@ -64,7 +64,7 @@ bun run extension:build "$BETTER_AUTH_URL"
    position. On supported dialog layouts, the game or series result appears
    above Karabast’s controls. The note stays editable after upload, alongside
    the session totals and **Watch replay** link.
-4. After the game, choose **Watch latest replay** or open **Statistics →
+4. After a game that reached round 2, choose **Watch latest replay** or open **Statistics →
    History** and select a replay. Use the arrow buttons to step, the slider
    to seek, or jump to a round or bookmark. Open **Private note** to review your text. Holding Shift with an arrow key
    moves five positions when the board has focus. For v2 games, turn on
@@ -75,11 +75,22 @@ bun run extension:build "$BETTER_AUTH_URL"
    drafts and pending uploads after confirmation. It leaves already saved
    games on SWUBASE.
 
+Companion uploads a completed game only when its final position confirms round 2
+or later. A game ending in setup, round 1 or an unknown round shows **Not saved**.
+The note stays in the tab until the next game or tab closure. The game, note and
+bookmarks stay out of the upload queue, including after a best-of-three score
+change. The API rejects ineligible uploads with HTTP 422. Legacy v1 recordings lack
+round and undo data, so the API looks for a regroup-to-action transition
+anywhere in their history. Existing replays stay readable.
+
 The popup links to Karabast, your decks, history and deck statistics.
 **Today** counts individual, included standard Karabast games since local midnight,
 including each game in a set. **This deck** covers all dates and saved versions
 of the linked parent. The popup uses the last selection and the game summary
 uses the recorded deck. The API counts result rows once across both sources.
+The tracker and private deck statistics exclude earlier short games using the
+reported round or the calculated rounds of complete browser recordings. An old
+partial recording with no known round keeps its original result.
 **Last deck** opens the most recent picker selection in SWUBASE if you still
 have access. Only that deck summary is requested. Expand **Privacy & deck
 sharing** for details about automatic deck loading and saved games.
@@ -371,7 +382,8 @@ unpacked build and Playwright's full Chromium. Set `CHROMIUM_PATH` to the
 browser executable if necessary. It uses synthetic Karabast traffic, creates
 temporary local users and sessions, and removes them after the run. It covers
 admin access, role revocation, hidden controls, launching saved versions from deck detail, switching between versions,
-expired launch requests, recording status, end-game summaries, session counts,
+expired launch requests, recording status, end-game summaries, early concessions,
+Deck Stats provider messages, session counts,
 private notes, bookmarks, score corrections and retries after closing the tab.
 It also covers owner-only access, result reconciliation and playback from
 history on desktop and a mobile viewport. It checks private

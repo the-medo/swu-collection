@@ -1,7 +1,12 @@
 import { deckMessage } from './decks/service.ts';
 import { advanceRecording, observationSchema, type Draft } from './session.ts';
 import { matchView, panelView } from './panel.ts';
-import { bookmarkLimit, noteSchema, maxRecordingBytes } from '../../shared/karabast/recording.ts';
+import {
+  bookmarkLimit,
+  noteSchema,
+  maxRecordingBytes,
+  reachedRoundTwo,
+} from '../../shared/karabast/recording.ts';
 
 declare const SWUBASE_ORIGIN: string;
 const endpoint = SWUBASE_ORIGIN + '/api/karabast-recordings';
@@ -11,6 +16,7 @@ type Session = {
   owner: string;
   draft: Draft;
   pending: boolean;
+  rejected?: boolean;
   checked: number;
   resultId?: string;
 };
@@ -46,7 +52,15 @@ async function recordingBadge(tabId: number, recording: boolean) {
 async function status(message: string, id?: string) {
   await storage.set({ message, ...(id ? { last: id } : {}) });
 }
+const shortGameNotice = 'Game not saved. Recording requires round 2.';
+async function skipUpload(key: string, session: Session) {
+  if (key.startsWith('queued:')) await storage.remove(key);
+  else await storage.set({ [key]: { ...session, pending: false } });
+  await status(shortGameNotice);
+}
 async function upload(key: string, session: Session) {
+  // A retry can come from an older recording queue.
+  if (!reachedRoundTwo(session.draft)) return skipUpload(key, session);
   const raw = new TextEncoder().encode(
     JSON.stringify({ ...session.draft, note: session.draft.note?.trim() }),
   );
@@ -70,6 +84,7 @@ async function upload(key: string, session: Session) {
     },
     body: useGzip ? compressed : raw,
   });
+  if (response.status === 422) return skipUpload(key, { ...session, rejected: true });
   if (!response.ok) {
     await status(
       response.status === 401 || response.status === 403
@@ -364,12 +379,17 @@ async function receive(message: Command, sender: chrome.runtime.MessageSender, r
   }
   // A later score correction can fail even though the game is already saved.
   // Keep the private note target and replay link while retrying that update.
+  // A server rejection is final for this finished game, including later
+  // score-only updates. An undo that resumes play starts a fresh attempt.
+  const sameGame = prior?.draft.gameId === draft.gameId;
+  const rejected = sameGame && !!draft.outcome && !!prior.rejected;
   const next: Session = {
     owner,
     draft,
     checked,
-    pending: !!draft.outcome,
-    resultId: prior?.draft.gameId === draft.gameId ? prior.resultId : undefined,
+    rejected,
+    pending: !!draft.outcome && !rejected && reachedRoundTwo(draft),
+    resultId: sameGame ? prior.resultId : undefined,
   };
   const queued =
     prior?.pending && prior.draft.gameId !== draft.gameId
@@ -387,8 +407,9 @@ async function receive(message: Command, sender: chrome.runtime.MessageSender, r
         ? {}
         : { [noteKey]: { owner, gameId: draft.gameId, note: draft.note ?? '' } };
   await storage.set({ ...queued, ...noteUpdate, [key]: next, [pauseKey]: false });
-  await recordingBadge(sender.tab.id, !next.pending);
+  await recordingBadge(sender.tab.id, !draft.outcome);
   if (next.pending) await upload(key, next);
+  else if (draft.outcome) await status(shortGameNotice);
   else if (prior?.draft.gameId !== draft.gameId) await status('Recording this game…');
 }
 

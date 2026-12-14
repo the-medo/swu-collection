@@ -84,7 +84,12 @@ export function gameDialog(panel: HTMLElement, frame: HTMLIFrameElement, view: M
   const groups = [...panel.children].filter(e => e !== frame);
   const table = groups.find(e => e.querySelector('table'));
   const invite = groups.find(e => e.querySelector('input'));
-  const thanks = groups.find(e => e.querySelector('a'));
+  const findStats = () =>
+    [...panel.querySelectorAll(':scope > div > h3')].find(h =>
+      /^deck stats$/i.test(h.textContent.trim()),
+    )?.parentElement;
+  const stats = findStats();
+  const thanks = groups.find(e => e !== stats && e.querySelector('a'));
   const title = [...document.querySelectorAll('h1')].find(e =>
     /preferences|ended|game over/i.test(e.textContent),
   );
@@ -126,6 +131,7 @@ export function gameDialog(panel: HTMLElement, frame: HTMLIFrameElement, view: M
   if (table) tag(table, 'swb-table');
   if (invite) tag(invite, 'swb-invite');
   if (thanks) tag(thanks, 'swb-thanks');
+  if (stats) tag(stats, 'swb-deck-stats');
   for (const b of actions) {
     const row = b.parentElement!;
     const container = row.parentElement!;
@@ -165,6 +171,7 @@ export function gameDialog(panel: HTMLElement, frame: HTMLIFrameElement, view: M
     valid: (next: MatchView) =>
       face.isConnected &&
       title.isConnected &&
+      findStats() === stats &&
       buttons.every((b, i) => panel.contains(b) && b.textContent === labels[i]) &&
       table?.textContent === tableText &&
       (!table || panel.contains(table)) &&

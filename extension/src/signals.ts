@@ -60,9 +60,10 @@ export function readSignals(
   };
   const base = (seat: Seat) => frame.cards.find(c => c.kind === 'base' && c.player === seat)?.ref;
   const actions: GameAction[] = [];
+  const boardRound = round(game.roundNumber);
   const signals: Signals = {
     actions,
-    round: round(game.roundNumber),
+    round: boardRound,
     epoch: natural(game.animationEpoch) ? game.animationEpoch : undefined,
     messageOffset: natural(game.messageOffset) ? game.messageOffset : undefined,
     totalMessages: natural(game.totalMessages) ? game.totalMessages : undefined,
@@ -81,7 +82,7 @@ export function readSignals(
     const text = parts.filter(p => typeof p === 'string').join('');
     if (alert) {
       const phase = /^Round: (\d+) - (?:Additional )?(?:Action|Regroup) Phase/i.exec(text);
-      if (phase) signals.round = round(Number(phase[1]));
+      if (phase && !boardRound) signals.round = round(Number(phase[1]));
       if (
         actor &&
         (/^ has rolled back to /.test(text) ||
