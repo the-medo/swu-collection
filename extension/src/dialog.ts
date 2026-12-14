@@ -12,8 +12,11 @@ function player(side: number, name: string, uid?: string) {
   if (leader?.art) {
     const img = cardImage(leader.art, '');
     img.loading = 'eager';
+    img.onload = () => {
+      if (img.naturalWidth > img.naturalHeight) img.classList.add('swb-landscape');
+    };
     img.onerror = () => portrait.replaceWith(initials);
-    portrait.append(img);
+    portrait.append(el('div', 'swb-art', img));
   }
   const caption = el(
     'div',

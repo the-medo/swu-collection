@@ -311,30 +311,46 @@
 }
 .swb-face .swb-portrait {
   position: absolute;
+  display: flex;
+  align-items: center;
   height: 100%;
-  width: 86%;
-  overflow: hidden;
-  mask-image:
-    linear-gradient(to right, #000 38%, transparent 84%),
-    linear-gradient(55deg, #000 51%, transparent 67%);
-  mask-composite: intersect;
+  aspect-ratio: 199 / 172;
+  max-width: 64%;
+  container-type: size;
+  mask-image: linear-gradient(to right, #000 55%, transparent);
 }
 .swb-face .swb-wing:last-child .swb-portrait {
-  mask-image: linear-gradient(to left, #000 38%, transparent 84%);
+  mask-image: linear-gradient(to left, #000 55%, transparent);
 }
-.swb-face img {
+/* Scale the entire artwork window down together on narrower panels.
+   Both seats see the same part of the card. Only the fade changes sides. */
+.swb-portrait .swb-art {
+  position: relative;
+  width: 100%;
+  aspect-ratio: inherit;
+  overflow: hidden;
+}
+/* Feather the top and bottom only when the portrait is shorter than the banner. */
+@container (aspect-ratio < 1.15) {
+  .swb-portrait .swb-art {
+    mask-image: linear-gradient(transparent, #000 12%, #000 80%, transparent);
+  }
+}
+/* 199 × 172 window at (52, 63) on a 300px-wide Showcase back. */
+.swb-art img {
   position: absolute;
-  width: 146%;
-  height: auto;
+  width: calc(100% * 300 / 199);
   max-width: none;
-  transform: translateY(-13.5%);
+  height: auto;
   display: block;
-  top: 0;
-  left: -63%;
+  left: calc(-100% * 52 / 199);
+  top: calc(-100% * 63 / 172);
 }
-.swb-face .swb-wing:last-child img {
-  left: auto;
-  right: -39%;
+/* Chancellor Palpatine's landscape Showcase has the portrait on the right. */
+.swb-art img.swb-landscape {
+  width: calc(100% * 419 / 145);
+  left: calc(-100% * 214 / 145);
+  top: calc(-100% * 54 / 125);
 }
 .swb-face .swb-initials {
   display: grid;

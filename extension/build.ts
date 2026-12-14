@@ -74,7 +74,7 @@ await Bun.write(
     {
       manifest_version: 3,
       name: 'SWUBASE Companion',
-      version: '0.10.1',
+      version: '0.10.2',
       icons,
       description:
         'Choose SWUBASE decks on Karabast and record Star Wars: Unlimited games for private replays and deck statistics.',

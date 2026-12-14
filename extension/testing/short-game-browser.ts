@@ -13,6 +13,16 @@ export async function testShortGame(page: Page, popup: Page, api: string) {
     if (r.url() === api && r.method() === 'POST') uploads.push(r);
   };
   page.context().on('request', watch);
+  // Supply card dimensions locally so the crop check works offline.
+  const backs = 'https://images.swubase.com/cards/*-back.webp';
+  const landscape = 'https://images.swubase.com/cards/landscape-back.webp';
+  await page.route(backs, route => {
+    const [width, height] = route.request().url() === landscape ? [419, 300] : [300, 419];
+    return route.fulfill({
+      contentType: 'image/svg+xml',
+      body: `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"/>`,
+    });
+  });
   const lobbyId = crypto.randomUUID();
   const events: Observation[] = [];
   const gameId = crypto.randomUUID();
@@ -34,6 +44,42 @@ export async function testShortGame(page: Page, popup: Page, api: string) {
   await expect(summary.locator('.skipped')).toContainText('round 2');
   await expect(summary.getByRole('link')).toHaveCount(0);
   await expect(chat.getByRole('link')).toHaveCount(0);
+  // At Full HD the dialog leaves about 1122px for the banner. Both seats
+  // must retain the faces near x=100 (Luke) and x=190 (Vane) as it shrinks.
+  const images = panel.locator('.swb-portrait img');
+  await expect(images).toHaveCount(2);
+  async function checkCrops(first: number[]) {
+    for (const width of [1122, 600]) {
+      await panel.evaluate((node, w) => {
+        (node as HTMLElement).style.width = w + 'px';
+      }, width);
+      const windows = await images.evaluateAll(async nodes =>
+        Promise.all(
+          nodes.map(async node => {
+            const image = node as HTMLImageElement;
+            await image.decode();
+            const art = image.getBoundingClientRect();
+            const crop = image.parentElement!.getBoundingClientRect();
+            const scale = image.naturalWidth / art.width;
+            return [
+              crop.left - art.left,
+              crop.right - art.left,
+              crop.top - art.top,
+              crop.bottom - art.top,
+            ].map(n => Math.round(n * scale));
+          }),
+        ),
+      );
+      expect(windows).toEqual([first, [52, 251, 63, 235]]);
+    }
+  }
+  await checkCrops([52, 251, 63, 235]);
+  // The horizontal Palpatine Showcase has artwork to the right of the rules.
+  await images.first().evaluate((node, url) => {
+    (node as HTMLImageElement).src = url;
+  }, landscape);
+  await expect(images.first()).toHaveClass(/swb-landscape/);
+  await checkCrops([214, 359, 54, 179]);
   const providers = [
     ['Karabast', 'stats not updated for games ending before round 2', 'orange'],
     ['SWUBase', 'Deck stats updated', 'lightgreen'],
@@ -129,5 +175,6 @@ export async function testShortGame(page: Page, popup: Page, api: string) {
     node.querySelector('button')!.textContent = 'Concede Game';
   });
   await expect(panel.locator('.swb-face')).toHaveCount(0);
+  await page.unroute(backs);
   return { gameId, lobbyId };
 }
