@@ -10,6 +10,7 @@ export async function downloadAndTransformImage(
   filename: string,
   output: string,
   request: OfficialRequest,
+  horizontal = false,
 ) {
   const pngPath = join(output, 'images/png');
   const webpPath = join(output, 'images/webp');
@@ -21,9 +22,13 @@ export async function downloadAndTransformImage(
     (await Bun.file(png).exists()) && (await source.exists()) && (await source.text()) === url;
   const input = cached ? png : Buffer.from(await (await request(url)).arrayBuffer());
   const image = sharp(input);
-  const { width, height } = await image.metadata();
+  // The CDN stores some landscape cards (e.g. HMW bases) on their left side.
+  if (horizontal) {
+    const { width, height } = await image.metadata();
+    if (width < height) image.rotate(90);
+  }
   await mkdir(webpPath, { recursive: true });
-  await image
+  const { width, height } = await image
     .resize({
       width: MAX_WEBP_DIMENSION,
       height: MAX_WEBP_DIMENSION,

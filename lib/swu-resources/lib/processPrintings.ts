@@ -35,6 +35,10 @@ export function processPrintings(
       variant.hasNonfoil = true;
     }
     variant.image = { front: source.cardImage.url, back: source.reverse?.cardImage?.url ?? null };
+    variant.front = { horizontal: source.orientation === 'horizontal' };
+    if (variant.image.back && source.reverse?.orientation) {
+      variant.back = { horizontal: source.reverse.orientation === 'horizontal' };
+    }
     if (previous?.variants[variant.variantId]?.image.back && !variant.image.back) {
       throw new Error(`Missing reverse image for ${variant.variantId}`);
     }

@@ -36,7 +36,9 @@ const face = z.object({
   hp: stat,
   cost: stat,
   abilityText_html: z.string().nullish(),
+  abilityTextOriginalHtml: z.string().nullish(),
   auxiliaryText_html: z.string().nullish(),
+  auxiliaryTextOriginalHtml: z.string().nullish(),
 });
 const image = z.object({ url: z.url({ protocol: /^https$/ }) });
 const orientation = z.enum(['horizontal', 'vertical']);

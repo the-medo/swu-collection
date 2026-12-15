@@ -7,21 +7,33 @@ export function cardName(card: Pick<Listing['card'], 'title' | 'subtitle'>) {
   return card.subtitle ? `${card.title}, ${card.subtitle}` : card.title;
 }
 
-export function plainText(html?: string | null) {
+export function plainText(html?: string | null, originalHtml?: string | null) {
   if (!html) return '';
   const { document } = parseHTML(`<html><body>${html}</body></html>`);
-  for (const icon of document.querySelectorAll('[data-icon]')) {
+  const icons = document.querySelectorAll('[data-icon]');
+  // On HMW 104 and 231 the migrated label and old alt text both say Cunning.
+  // Only the original image filename identifies the printed unique symbol.
+  const originals = originalHtml?.includes('icon_unique')
+    ? parseHTML(originalHtml).document.querySelectorAll('img')
+    : [];
+  icons.forEach((icon, index) => {
     const name = icon.getAttribute('data-icon')!;
+    const src = originals.length === icons.length ? originals[index].getAttribute('src') : null;
+    if (name === 'unique' || (src && /(?:^|\/)icon_unique[_.]/.test(src))) {
+      icon.replaceWith(' <uq> ');
+      return;
+    }
     const cost = /^cost_(\d+)$/.exec(name);
     const label = cost
       ? `${cost[1]} resource${cost[1] === '1' ? '' : 's'}`
       : name.charAt(0).toUpperCase() + name.slice(1).replaceAll('_', ' ');
     icon.replaceWith(` ${label} `);
-  }
-  for (const br of document.querySelectorAll('br')) br.replaceWith('\n');
-  for (const p of document.querySelectorAll('p,li')) p.append('\n');
+  });
+  document.querySelectorAll('br').forEach(br => br.replaceWith('\n'));
+  document.querySelectorAll('p,li').forEach(p => p.append('\n'));
   return document.body
     .textContent!.replace(/[ \t\u00a0]+/g, ' ')
+    .replace(/- <uq>/g, '-<uq>')
     .replace(/ +([.,:;\]])/g, '$1')
     .replace(/\[ +/g, '[')
     .split('\n')
@@ -56,7 +68,15 @@ export function mapOfficialCard(
           .join('\n')
       : '';
   const aspects = card.aspects.map(a => a.name);
-  // The new site collapses double aspects and omits upgrade bonuses.
+  // Some records omit even a single printed aspect (e.g. HMW 226).
+  const missing = previous?.aspects.filter(a => !aspects.includes(a));
+  if (missing?.length) {
+    console.warn(
+      `Official data for ${cardId} omits ${missing.join(', ')}. Check the printed card.`,
+    );
+    if (!aspects.length) aspects.push(...missing);
+  }
+  // The new site also collapses double aspects and omits upgrade bonuses.
   const duplicated = previous?.aspects.filter(
     (a, i, all) => all.indexOf(a) !== i && aspects.includes(a),
   );
@@ -68,10 +88,10 @@ export function mapOfficialCard(
   const keywords = card.keywords.map(k => k.name);
   if (
     !previous &&
-    (aspects.length === 1 || type.includes('Upgrade') || keywords.includes('Piloting'))
+    (aspects.length <= 1 || type.includes('Upgrade') || keywords.includes('Piloting'))
   ) {
     console.warn(
-      `Review ${cardId} against the printed card for repeated aspects and upgrade bonuses.`,
+      `Review ${cardId} against the printed card for missing or repeated aspects and upgrade bonuses.`,
     );
   }
   return {
@@ -101,9 +121,16 @@ export function mapOfficialCard(
     power: unit ? (card.power ?? reverse?.power ?? previous?.power ?? null) : null,
     upgradeHp: card.upgradeHp ?? previous?.upgradeHp ?? null,
     upgradePower: card.upgradePower ?? previous?.upgradePower ?? null,
-    text: plainText(card.abilityText_html) || (previous ? previous.text : ''),
-    epicAction: plainText(card.auxiliaryText_html) || (previous ? previous.epicAction : ''),
-    deployBox: plainText(reverse?.abilityText_html) || previous?.deployBox || null,
+    text:
+      plainText(card.abilityText_html, card.abilityTextOriginalHtml) ||
+      (previous ? previous.text : ''),
+    epicAction:
+      plainText(card.auxiliaryText_html, card.auxiliaryTextOriginalHtml) ||
+      (previous ? previous.epicAction : ''),
+    deployBox:
+      plainText(reverse?.abilityText_html, reverse?.abilityTextOriginalHtml) ||
+      previous?.deployBox ||
+      null,
     rules: rules || previous?.rules || null,
     front: { horizontal: printing.orientation === 'horizontal', image: printing.cardImage.url },
     back: printing.reverse?.cardImage

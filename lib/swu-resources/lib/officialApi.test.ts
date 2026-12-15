@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 import { mkdir, mkdtemp, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -11,6 +11,8 @@ import { listCards, resolveSets, type Listing } from './officialApi.ts';
 import { id, listing, printing, sets } from './officialApi.fixture.ts';
 import { mapOfficialCard, plainText } from './mapOfficialCard.ts';
 import { mergeCardData } from './mergeCardData.ts';
+import { processPrintings } from './processPrintings.ts';
+import { downloadAndTransformVariantImages } from './downloadAndTransformVariantImages.ts';
 
 function group(
   docs: Listing[] = [],
@@ -89,6 +91,25 @@ test('maps leader faces, rulings and rich text without losing symbols or line br
   ).toBe('Action [1 resource, Exhaust]: A & B.\nCosts 2 resources less.');
 });
 
+test('reads the printed unique symbol even when the new markup labels it Cunning', () => {
+  const p = printing(231, { set: sets.hmw });
+  p.card.abilityText_html = '<p>If it is a<i data-icon="cunning">cunning</i>unit, exhaust it.</p>';
+  p.card.abilityTextOriginalHtml =
+    '<p>If it is a <img src="/icon_unique_white_a08b37532f.png" alt="icon_cunning.png"> unit, exhaust it.</p>';
+  expect(mapOfficialCard(listing(p), p, 'test', [], SwuSet.HMW).text).toBe(
+    'If it is a <uq> unit, exhaust it.',
+  );
+  expect(
+    plainText(
+      '<p><i data-icon="cunning"></i> and <i data-icon="cunning"></i></p>',
+      '<p><img src="/icon_cunning.png"> and <img src="/icon_unique_white.png"></p>',
+    ),
+  ).toBe('Cunning and <uq>');
+  expect(plainText('<p>Defeat a non-<i data-icon="unique"></i>unit.</p>')).toBe(
+    'Defeat a non-<uq> unit.',
+  );
+});
+
 test('keeps duplicate aspects, upgrade modifiers and prior rulings when upstream data is incomplete', () => {
   const p = printing(1);
   p.card.types = [{ name: 'Upgrade' }];
@@ -111,6 +132,61 @@ test('keeps duplicate aspects, upgrade modifiers and prior rulings when upstream
     hp: null,
     back: null,
   });
+});
+
+test('preserves a known aspect when the official data omits it, as on HMW 226', () => {
+  const p = printing(226, { set: sets.hmw });
+  const row = listing(p);
+  const previous = mergeCardData({
+    ...mapOfficialCard(row, p, 'test', [], SwuSet.HMW),
+    variants: [],
+  });
+  p.card.aspects = [];
+  expect(mapOfficialCard(row, p, 'test', [], SwuSet.HMW, previous).aspects).toEqual([
+    SwuAspect.CUNNING,
+  ]);
+  const warn = spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    expect(mapOfficialCard(row, p, 'test', [], SwuSet.HMW).aspects).toEqual([]);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('missing or repeated aspects'));
+    p.card.aspects = [{ name: SwuAspect.VILLAINY }];
+    previous.aspects.push(SwuAspect.VILLAINY);
+    expect(mapOfficialCard(row, p, 'test', [], SwuSet.HMW, previous).aspects).toEqual([
+      SwuAspect.VILLAINY,
+    ]);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('test omits Cunning'));
+  } finally {
+    warn.mockRestore();
+  }
+});
+
+test('rotates a sideways horizontal front clockwise without rotating its vertical back', async () => {
+  const output = await mkdtemp(join(tmpdir(), 'swu-orientation-'));
+  try {
+    const leader = printing(273, {
+      set: sets.hmw,
+      orientation: 'horizontal',
+      reverse: { orientation: 'vertical', cardImage: { url: 'https://cdn.example.org/back.png' } },
+    });
+    const [variant] = processPrintings([leader], 'test').variants;
+    const png = await sharp({ create: { width: 20, height: 15, channels: 3, background: 'red' } })
+      .extend({ bottom: 15, background: 'blue' })
+      .png()
+      .toBuffer();
+    await downloadAndTransformVariantImages(
+      variant,
+      output,
+      async () => new Response(new Uint8Array(png)),
+    );
+    const front = sharp(join(output, 'images/webp', variant.image.front));
+    expect(await front.metadata()).toMatchObject({ width: 30, height: 20 });
+    const pixels = await front.raw().toBuffer();
+    expect(pixels[2]).toBeGreaterThan(200); // The bottom blue stripe is now on the left.
+    expect(variant.front?.horizontal).toBe(true);
+    expect(variant.back?.horizontal).toBe(false);
+  } finally {
+    await rm(output, { recursive: true, force: true });
+  }
 });
 
 test('stages and replays a promo with no numeric ID, a reprint and both images through one queue', async () => {

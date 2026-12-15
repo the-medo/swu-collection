@@ -62,9 +62,12 @@ exact known set of staged card JSON and images before continuing.
    `lib/swu-resources/output/parsed`, `output/cards`, PNGs, WebPs, logs, counts,
    orientation and missing images. Confirm the playable set for each promo.
 3. Review UID aliases including leading zeros and any changes to gameplay
-   fields. The new data can omit duplicate aspects and upgrade bonuses. Check
-   these against the printed card, especially for new cards, pilots and upgrades.
-   Confirm rich text, leader costs, reverse faces and rulings. Existing scalar
+   fields. Check for missing or collapsed aspects and omitted upgrade bonuses,
+   especially on new cards, pilots and upgrades. Compare symbols with the
+   printed card. For example, HMW 104 and 231 show the unique symbol where
+   the API labels it Cunning. Confirm leader costs, reverse faces and rulings.
+   Check that bases and leader fronts are upright in the generated WebPs.
+   The CDN can supply a sideways PNG for a horizontal card. Existing scalar
    UIDs are normalized to arrays when merging a refreshed card.
 4. Transient API and CDN failures retry up to three times with at least five
    seconds between attempts. A Retry-After delay longer than five minutes stops
