@@ -1,111 +1,115 @@
-import path from 'path';
-import fs from 'fs';
+import { mkdir, rename, writeFile } from 'fs/promises';
+import { join } from 'path';
+import type { CardList } from '../types.ts';
 import { mergeParsedCardAndVariants } from './mergeParsedCardAndVariants.ts';
 import { transformToId } from './transformToId.ts';
-import { delay } from './delay.ts';
 import { processPrintings } from './processPrintings.ts';
-import { processVariantImages } from './processVariantImages.ts';
 import { downloadAndTransformVariantImages } from './downloadAndTransformVariantImages.ts';
-import type { ParsedCardData } from '../types.ts';
-import type { SwuSet } from '../../../types/enums.ts';
-import { fetchWithRetry } from './fetchWithRetry.ts';
+import { cardName, mapOfficialCard } from './mapOfficialCard.ts';
+import { cardUids, mergeCardData } from './mergeCardData.ts';
+import { getPrintings, type Listing } from './officialApi.ts';
+import type { OfficialRequest } from './fetchWithRetry.ts';
 
-export type ProcessCardResult =
-  | { success: true; cardId: string }
-  | { success: false; cardId: string; cardName: string; swuId: string; error: unknown };
+const uidKey = (uid: string) => uid.padStart(10, '0');
 
-export async function processCard(card: any, skipExisting = true): Promise<ProcessCardResult> {
-  const c = card.attributes;
-  if (c.subtitle === '') c.subtitle = null;
-  const cardName = c.subtitle !== null ? `${c.title}, ${c.subtitle}` : c.title;
-  const cardId = transformToId(cardName);
+function aliases(rows: { legacyUid?: string | null; card: { cardUID?: string | null } }[]) {
+  // A logical card UID can lose leading zeros. Keep both that lookup and the
+  // original ten-digit spelling, including every printing's distinct legacy UID.
+  return [
+    ...new Set(
+      rows
+        .flatMap(row => [row.legacyUid, row.card.cardUID])
+        .flatMap(uid => (uid ? [uidKey(uid), uid] : [])),
+    ),
+  ];
+}
 
-  const expansion = c.expansion.data.attributes.code.toLowerCase() as SwuSet;
-
-  try {
-    const parsedCard: ParsedCardData = {
-      swuId: card.id,
-      updatedAt: c.updatedAt,
-      title: c.title,
-      subtitle: c.subtitle,
-      name: cardName,
-      cardId,
-      cardUid: [String(c.cardUid)],
-      artist: c.artist,
-      cost: c.cost,
-      hp: c.hp,
-      power: c.power,
-      upgradeHp: c.upgradeHp,
-      upgradePower: c.upgradePower,
-      deployBox: c.deployBox,
-      epicAction: c.epicAction,
-      text: c.text,
-      rules: c.rules,
-      cardNo: c.cardNumber,
-      thumbnail: c.artFront.data.attributes.formats.thumbnail.url,
-      front: {
-        horizontal: !!c.artFrontHorizontal,
-        image: c.artFront.data.attributes.url,
-      },
-      back:
-        c.artBack.data !== null
-          ? {
-              horizontal: !!c.artBackHorizontal,
-              image: c.artBack.data.attributes.url,
-              type: c.type2.data?.attributes.name ?? c.type.data.attributes.name,
-            }
-          : null,
-      set: expansion,
-      aspects: c.aspects.data
-        .map((a: any) => a.attributes.name)
-        .concat(c.aspectDuplicates.data.map((a: any) => a.attributes.name)),
-      type: c.type.data.attributes.name,
-      keywords: c.keywords.data.map((a: any) => a.attributes.name),
-      arenas: c.arenas.data.map((a: any) => a.attributes.name),
-      rarity: c.rarity.data.attributes.name,
-      traits: c.traits.data.map((a: any) => a.attributes.name),
-    };
-
-    let filename = transformToId(parsedCard.cardId);
-    const completedCardFilepath = path.resolve(`./lib/swu-resources/output/cards/${filename}.json`);
-    let dirpath = path.resolve(`./lib/swu-resources/output/parsed/${parsedCard.set}`);
-    let filepath = path.join(dirpath, `${filename}.json`);
-    fs.mkdirSync(dirpath, { recursive: true });
-
-    if (fs.existsSync(completedCardFilepath) && skipExisting) {
-      console.log(`File ${completedCardFilepath} already exists, skipping.`);
-      return { success: true, cardId };
+export function createCardProcessor(catalog: CardList, output: string, request: OfficialRequest) {
+  const byUid = new Map<string, string>();
+  const byPrinting = new Map<number | string, string>();
+  const claimed = new Set<string>();
+  for (const card of Object.values(catalog)) {
+    if (!card) continue;
+    for (const uid of cardUids(card.cardUid)) {
+      const owner = byUid.get(uidKey(uid));
+      if (owner && owner !== card.cardId) throw new Error(`Conflicting catalog UID ${uid}`);
+      byUid.set(uidKey(uid), card.cardId);
     }
-
-    fs.writeFileSync(filepath, JSON.stringify(parsedCard, null, 2));
-    console.log(`Saved ${parsedCard.name} to ${filepath}`);
-
-    const variantsResponse = await fetchWithRetry(
-      `https://admin.starwarsunlimited.com/api/card/printings/${parsedCard.swuId}?locale=all`,
-    );
-
-    const variants = (await variantsResponse.json()) as any;
-    await delay(500);
-
-    const printings = processPrintings(variants.data, parsedCard.set);
-    parsedCard.cardUid = [...new Set([...parsedCard.cardUid, ...printings.cardUid])];
-    for (const p of printings.variants) {
-      await processVariantImages(p);
-      await downloadAndTransformVariantImages(p, parsedCard.cardId);
-    }
-    parsedCard.set = printings.set;
-
-    const finalObject = mergeParsedCardAndVariants(printings.variants, parsedCard);
-
-    filename = transformToId(parsedCard.cardId);
-    dirpath = path.resolve(`./lib/swu-resources/output/cards`);
-    filepath = path.join(dirpath, `${filename}.json`);
-    fs.mkdirSync(dirpath, { recursive: true });
-    fs.writeFileSync(filepath, JSON.stringify(finalObject, null, 2));
-    console.log(`Saved ${parsedCard.name} to ${filepath}`);
-    return { success: true, cardId };
-  } catch (err) {
-    console.error(`Error processing card ${cardName}:`, err);
-    return { success: false, cardId, cardName, swuId: String(card.id), error: err };
+    for (const v of Object.values(card.variants)) if (v) byPrinting.set(v.swuId, card.cardId);
   }
+
+  return async function processCard(rows: Listing[], skipExisting: boolean) {
+    const row = rows[0];
+    const slug = transformToId(cardName(row.card));
+    const owners = new Set<string>();
+    for (const item of rows) {
+      const owner = byPrinting.get(item.legacyId ?? item.id);
+      if (owner) owners.add(owner);
+    }
+    for (const uid of aliases(rows)) {
+      const owner = byUid.get(uidKey(uid));
+      if (owner) owners.add(owner);
+    }
+    if (catalog[slug]) owners.add(slug);
+    const cardId = [...owners][0] ?? slug;
+    if (owners.size > 1 || !/^[a-z0-9-]+$/.test(cardId) || claimed.has(cardId)) {
+      throw new Error(`Ambiguous card identity ${slug} (${[...owners].join(', ')})`);
+    }
+    claimed.add(cardId);
+    const completed = join(output, 'cards', cardId + '.json');
+    if (skipExisting && (await Bun.file(completed).exists())) {
+      console.log(`Skipping completed card ${cardId}`);
+      return;
+    }
+    const printings = await getPrintings(rows, request);
+    const uids = aliases([...rows, ...printings]);
+    if (!uids.length) throw new Error(`Missing card UID for ${cardId}`);
+    for (const uid of uids) {
+      const owner = byUid.get(uidKey(uid));
+      if (owner && owner !== cardId) throw new Error(`UID ${uid} already belongs to ${owner}`);
+    }
+    for (const p of printings) {
+      const owner = byPrinting.get(p.legacyId ?? p.id);
+      if (owner && owner !== cardId)
+        throw new Error(`Printing ${p.id} already belongs to ${owner}`);
+    }
+    const previous = catalog[cardId];
+    if (
+      previous &&
+      cardUids(previous.cardUid).length &&
+      !uids.some(uid => byUid.get(uidKey(uid)) === cardId) &&
+      !printings.some(p => byPrinting.get(p.legacyId ?? p.id) === cardId)
+    ) {
+      throw new Error(`Only the name matches existing card ${cardId}. Review the conflicting IDs.`);
+    }
+    const { variants, set } = processPrintings(printings, cardId, previous);
+    const newest = printings.filter(p => p.set.code.toLowerCase() === set);
+    const primary =
+      newest.find(p => p.isDefault) ??
+      newest.find(p => ['standard', 'reprint'].includes(p.printingType.slug)) ??
+      printings.find(p => p.isDefault) ??
+      newest[0] ??
+      printings[0];
+    const parsed = mapOfficialCard(row, primary, cardId, uids, set, previous);
+    const staged = mergeParsedCardAndVariants(variants, parsed);
+    // Validate the same merge the publishing step will perform before writing images.
+    mergeCardData(staged, previous);
+    const dir = join(output, 'parsed', set);
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, cardId + '.json'), JSON.stringify(parsed, null, 2));
+    for (const variant of staged.variants) {
+      await downloadAndTransformVariantImages(
+        variant,
+        output,
+        request,
+        previous?.variants[variant.variantId],
+      );
+    }
+    await mkdir(join(output, 'cards'), { recursive: true });
+    await writeFile(completed + '.tmp', JSON.stringify(staged, null, 2));
+    await rename(completed + '.tmp', completed);
+    for (const uid of uids) byUid.set(uidKey(uid), cardId);
+    for (const p of printings) byPrinting.set(p.legacyId ?? p.id, cardId);
+    console.log(`Staged ${cardId} with ${variants.length} variants`);
+  };
 }
