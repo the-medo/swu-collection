@@ -377,7 +377,7 @@ test('webhook requests authenticate, keep the build cache, and reject redirects'
     assert.equal(url.searchParams.get('uuid'), 'app123');
     assert.equal(url.searchParams.get('force'), 'false');
     assert.equal(options.headers.Authorization, 'Bearer test-token-never-send');
-    assert.equal(options.method, 'GET');
+    assert.equal(options.method, 'POST');
     assert.equal(options.redirect, 'error');
     assert.ok(options.signal instanceof AbortSignal);
     return Response.json(queued);
