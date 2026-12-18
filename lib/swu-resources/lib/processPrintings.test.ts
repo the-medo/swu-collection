@@ -1,100 +1,56 @@
 import { describe, expect, test } from 'bun:test';
 import { SwuSet } from '../../../types/enums.ts';
 import { processPrintings } from './processPrintings.ts';
-
-const printing = (
-  id: number,
-  code: string,
-  cardNumber: number,
-  options: { publishedAt?: string | null; foil?: boolean } = {},
-) => ({
-  id,
-  cardUid: String(id).padStart(10, '0'),
-  expansion: { code, name: code === 'P26' ? '2026 Promo' : 'Icons 2027 Edition' },
-  cardNumber,
-  cardCount: 194,
-  artist: 'Test Artist',
-  publishedAt: options.publishedAt === undefined ? '2026-10-27T00:00:00.000Z' : options.publishedAt,
-  variantTypes: [
-    {
-      name: code === 'P26' ? 'SQ Prize Wall' : options.foil ? 'Standard Foil' : 'Standard',
-      foil: options.foil ?? false,
-    },
-  ],
-});
+import { printing, sets } from './officialApi.fixture.ts';
 
 describe('official printing selection', () => {
-  test('rejects cards with no published printing instead of staging an empty card', () => {
-    expect(() =>
-      processPrintings(
-        {
-          original: printing(1, 'IC27', 41, { publishedAt: null }),
-          printings: [printing(2, 'P26', 243, { publishedAt: null })],
-        },
-        SwuSet.IC27,
-      ),
-    ).toThrow('No published printings');
+  test('rejects empty or promo-only cards without a known playable set', () => {
+    expect(() => processPrintings([], 'test')).toThrow('No published printings');
+    expect(() => processPrintings([printing(1, { set: sets.p26 })], 'test')).toThrow(
+      'No known playable set',
+    );
   });
 
-  test('imports published promos without requesting their unpublished original images', () => {
+  test('uses the newest known playable set, including when a promo is listed first', () => {
     const result = processPrintings(
-      {
-        original: printing(66088, 'IC27', 41, { publishedAt: null }),
-        printings: [printing(68743, 'P26', 243), printing(68803, 'P26', 255)],
-      },
-      'p26' as SwuSet,
+      [
+        printing(3, { set: sets.p26 }),
+        printing(2, { set: sets.ic27 }),
+        printing(1, { set: sets.hmw }),
+      ],
+      'test',
     );
-
     expect(result.set).toBe(SwuSet.IC27);
-    expect(result.cardUid).toEqual(['0000066088', '0000068743', '0000068803']);
-    expect(result.variants.map(variant => variant.swuId)).toEqual([68743, 68803]);
-    expect(result.variants.map(variant => variant.cardNo)).toEqual([243, 255]);
-    expect(result.variants.every(variant => variant.fullSetName === '2026 Promo')).toBe(true);
+    expect(result.variants[0]).toMatchObject({ set: 'p26', fullSetName: '2026 Promo' });
   });
 
-  test('preserves standard foil pairing alongside a separate promo printing', () => {
-    const result = processPrintings(
-      {
-        original: printing(1, 'IC27', 166),
-        printings: [printing(2, 'IC27', 166, { foil: true }), printing(3, 'P26', 269)],
-      },
-      SwuSet.IC27,
-    );
+  test('retains the saved playable set for a promo whose original is unavailable', () => {
+    const v = printing(1, { set: sets.p26 });
+    const result = processPrintings([v], 'test', { set: SwuSet.HMW, variants: {} });
+    expect(result.set).toBe(SwuSet.HMW);
+    expect(result.variants).toHaveLength(1);
+  });
 
+  test('combines only paired finishes, independent of order', () => {
+    const foil = printing(2, {
+      cardNumber: 1,
+      variantType: { name: 'Standard Foil' },
+      hasFoil: true,
+    });
+    const result = processPrintings([foil, printing(1), printing(3, { set: sets.p26 })], 'test');
     expect(result.variants).toHaveLength(2);
     expect(result.variants[0]).toMatchObject({
       swuId: 1,
-      set: SwuSet.IC27,
       variantName: 'Standard',
       hasFoil: true,
       hasNonfoil: true,
+      image: { front: 'https://cdn.example.org/1.png', back: null },
     });
-    expect(result.variants[1]).toMatchObject({ swuId: 3, set: 'p26', cardNo: 269 });
   });
 
-  test('rejects a promo whose playable set has not been registered', () => {
-    expect(() =>
-      processPrintings(
-        {
-          original: printing(1, 'UNKNOWN', 1, { publishedAt: null }),
-          printings: [printing(2, 'P26', 1)],
-        },
-        'p26' as SwuSet,
-      ),
-    ).toThrow('No known playable set');
-  });
-
-  test('does not move an existing card to an unpublished future reprint set', () => {
-    const result = processPrintings(
-      {
-        original: printing(1, 'HMW', 1),
-        printings: [printing(2, 'IC27', 1, { publishedAt: null }), printing(3, 'P26', 240)],
-      },
-      SwuSet.HMW,
+  test('rejects an image collision instead of dropping a printing', () => {
+    expect(() => processPrintings([printing(1), printing(2, { cardNumber: 1 })], 'test')).toThrow(
+      'Duplicate printing',
     );
-
-    expect(result.set).toBe(SwuSet.HMW);
-    expect(result.cardUid).toEqual(['0000000001', '0000000003']);
-    expect(result.variants.map(variant => variant.swuId)).toEqual([1, 3]);
   });
 });

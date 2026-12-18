@@ -122,3 +122,13 @@ describe('official reprint merge', () => {
     );
   });
 });
+
+test('legacy scalar UIDs survive a refresh intact', () => {
+  const existing = stored([]);
+  // The legacy static JSON predates the array contract.
+  Object.assign(existing, { cardUid: '0123456789' });
+  expect(mergeCardData(card([variant('one', 1)]), existing).cardUid).toEqual([
+    'new-uid',
+    '0123456789',
+  ]);
+});

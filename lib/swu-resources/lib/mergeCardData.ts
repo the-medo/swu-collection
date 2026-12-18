@@ -1,5 +1,10 @@
 import type { CardDataWithVariants, CardListVariants, CardVariant } from '../types.ts';
 
+// A few early catalog entries still have a scalar UID or no UID at all.
+export function cardUids(value: string[] | string | undefined) {
+  return typeof value === 'string' ? [value] : (value ?? []);
+}
+
 const printingKey = (variant: CardVariant) =>
   JSON.stringify([variant.set, variant.fullSetName, variant.cardNo, variant.variantName]);
 
@@ -56,7 +61,7 @@ export function mergeCardData(
 
   return {
     ...incoming,
-    cardUid: [...new Set([...incoming.cardUid, ...(previous?.cardUid ?? [])])],
+    cardUid: [...new Set([...incoming.cardUid, ...cardUids(previous?.cardUid)])],
     set: incoming.set ?? previous?.set,
     // Rarity is shared with older sets' sealed pools until it exists per printing.
     rarity: options.updateRarity ? incoming.rarity : (previous?.rarity ?? incoming.rarity),
