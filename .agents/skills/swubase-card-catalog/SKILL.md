@@ -54,8 +54,9 @@ consumer instead of assuming the maps are interchangeable.
   `setInfo` row. Do not blindly index `setInfo[variant.set]`. Core `card.set`
   values must be known playable sets.
 - `/api/cards` returns independently versioned official and preview sections.
-  The official version is created at server start; the preview version comes
-  from preview-row timestamps. Restart/redeploy after changing static data.
+  The official version hashes the normalized public JSON and keys the immutable
+  GET asset. Preview versions use row timestamps. Rebuild the frontend and
+  restart the backend after changing static data.
 - Dexie keeps official and preview payload/version pairs independently.
   `['cardList']` has infinite stale time, so catalog/preview mutations must
   explicitly invalidate it or update the versioned storage protocol.
