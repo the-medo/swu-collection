@@ -68,3 +68,31 @@ export async function getCardListVersion(): Promise<string | undefined> {
 export async function setCardListVersion(version: string): Promise<void> {
   await setOfficialCardListVersion(version);
 }
+
+// Keep payloads and versions paired even when two tabs refresh simultaneously.
+export function readCardListCache() {
+  return db.transaction('r', db.cardListCache, async () => {
+    const [official, officialVersion, preview, previewVersion] = await Promise.all([
+      getOfficialCardListData(),
+      getOfficialCardListVersion(),
+      getPreviewCardListData(),
+      getPreviewCardListVersion(),
+    ]);
+    return { official, officialVersion, preview, previewVersion };
+  });
+}
+
+type CardListSection = { cards?: CardList; lastUpdated: string };
+
+export function writeCardListCache(official: CardListSection, preview: CardListSection) {
+  return db.transaction('rw', db.cardListCache, async () => {
+    if (official.cards) {
+      await setOfficialCardListData(official.cards);
+      await setOfficialCardListVersion(official.lastUpdated);
+    }
+    if (preview.cards) {
+      await setPreviewCardListData(preview.cards);
+      await setPreviewCardListVersion(preview.lastUpdated);
+    }
+  });
+}

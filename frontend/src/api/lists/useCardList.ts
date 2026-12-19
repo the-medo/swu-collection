@@ -1,5 +1,5 @@
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
-import { api } from '@/lib/api.ts';
+import { loadCardList } from './loadCardList.ts';
 import type {
   CardDataWithVariants,
   CardList,
@@ -7,17 +7,6 @@ import type {
 } from '../../../../lib/swu-resources/types.ts';
 import { SwuSet } from '../../../../types/enums.ts';
 import { setInfo } from '../../../../lib/swu-resources/set-info.ts';
-import {
-  getOfficialCardListData,
-  getOfficialCardListVersion,
-  setOfficialCardListData,
-  setOfficialCardListVersion,
-  getPreviewCardListData,
-  getPreviewCardListVersion,
-  setPreviewCardListData,
-  setPreviewCardListVersion,
-} from '@/dexie/cardList.ts';
-
 export type { CardsBySetAndNumber } from '../../../../lib/swu-resources/types.ts';
 import type { CardsBySetAndNumber } from '../../../../lib/swu-resources/types.ts';
 export type CardsByCardType = Partial<
@@ -38,58 +27,10 @@ export const useCardList = (): UseQueryResult<CardListResponse> => {
   return useQuery({
     queryKey: ['cardList'],
     queryFn: async () => {
-      const [storedOfficialVersion, storedOfficialData, storedPreviewVersion, storedPreviewData] =
-        await Promise.all([
-          getOfficialCardListVersion(),
-          getOfficialCardListData(),
-          getPreviewCardListVersion(),
-          getPreviewCardListData(),
-        ]);
-
-      let officialCards: CardList | undefined = storedOfficialData;
-      let previewCards: CardList | undefined = storedPreviewData;
-      let karabastUnimplemented: Record<string, true> = {};
-
-      try {
-        const response = await api.cards.$post({
-          json: {
-            officialLastUpdated: storedOfficialVersion || undefined,
-            previewLastUpdated: storedPreviewVersion || undefined,
-          },
-        });
-
-        if (!response.ok) {
-          throw new Error('Failed to check card list version');
-        }
-
-        const data = await response.json();
-        karabastUnimplemented = data.karabast_unimplemented ?? {};
-
-        if (data.official.needsUpdate) {
-          if ('cards' in data.official && data.official.cards) {
-            officialCards = data.official.cards as CardList;
-            await setOfficialCardListData(officialCards);
-            await setOfficialCardListVersion(data.official.lastUpdated);
-          }
-        }
-
-        if (data.preview.needsUpdate) {
-          if ('cards' in data.preview && data.preview.cards) {
-            previewCards = data.preview.cards as CardList;
-            await setPreviewCardListData(previewCards);
-            await setPreviewCardListVersion(data.preview.lastUpdated);
-          }
-        }
-      } catch {
-        // Fall through using whatever we loaded from IndexedDB above.
-      }
-
-      if (!officialCards) {
-        throw new Error('Something went wrong');
-      }
+      const { official, preview, karabastUnimplemented } = await loadCardList();
 
       // Merge: official cards win on collision so preview cards cannot shadow official data.
-      const cardListData: CardList = { ...previewCards, ...officialCards };
+      const cardListData: CardList = { ...preview, ...official };
 
       Object.keys(karabastUnimplemented).forEach(cardId => {
         const card = cardListData[cardId];
