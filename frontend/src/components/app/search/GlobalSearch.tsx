@@ -26,6 +26,7 @@ import {
   type Result,
 } from './results.ts';
 import { SearchRow } from './SearchRow.tsx';
+import { CardResults } from './CardResults.tsx';
 import { DeckSuggestion } from './DeckQuery.tsx';
 import { RecentSearches } from './RecentSearches.tsx';
 import { rememberSearch, useSearchHistoryKey } from './searchHistory.ts';
@@ -260,16 +261,20 @@ function Palette({ close }: { close: () => void }) {
               key={group.kind}
               heading={group.kind === 'players' ? 'Melee nicknames' : titles[group.kind]}
             >
-              {group.items.map(hit => (
-                <CommandItem
-                  key={hitKey(hit)}
-                  value={hitKey(hit)}
-                  onSelect={() => select(hit)}
-                  className="group/deck-row cursor-pointer items-center gap-3 rounded-xl p-2.5 data-[selected=true]:bg-[var(--workspace-soft)]"
-                >
-                  <SearchRow hit={hit} />
-                </CommandItem>
-              ))}
+              {group.kind === 'cards' ? (
+                <CardResults cards={group.items} onSelect={select} />
+              ) : (
+                group.items.map(hit => (
+                  <CommandItem
+                    key={hitKey(hit)}
+                    value={hitKey(hit)}
+                    onSelect={() => select(hit)}
+                    className="group/deck-row cursor-pointer items-center gap-3 rounded-xl p-2.5 data-[selected=true]:bg-[var(--workspace-soft)]"
+                  >
+                    <SearchRow hit={hit} />
+                  </CommandItem>
+                ))
+              )}
               <CommandItem
                 value={`more-${group.kind}`}
                 onSelect={() => more(group.kind)}

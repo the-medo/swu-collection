@@ -5,7 +5,6 @@ import {
   ChevronRight,
   ContactRound,
   Crown,
-  Layers,
   Medal,
   ArrowUpRight,
   Shield,
@@ -20,14 +19,12 @@ import {
 import { useCardList } from '@/api/lists/useCardList.ts';
 import { DeckArtwork } from '@/components/app/decks/DeckArtwork.tsx';
 import Flag from '@/components/app/global/Flag.tsx';
-import { getCardImageUrl } from '@/components/app/global/cardImageLib.ts';
 import { getTournamentTypeLogo } from '@/lib/tournamentTypeLogo.ts';
 import { cn } from '@/lib/utils.ts';
-import type { EventHit } from '../../../../../shared/types/search.ts';
+import type { EventHit, SearchHit } from '../../../../../shared/types/search.ts';
 import type { CountryCode } from '../../../../../server/db/lists.ts';
 import { formatDataById } from '../../../../../types/Format.ts';
 import { tournamentTypesInfo, type TournamentTypeKey } from '../../../../../types/Tournament.ts';
-import type { Result } from './results.ts';
 
 const dateFormat = new Intl.DateTimeFormat('en-GB', {
   day: 'numeric',
@@ -126,7 +123,7 @@ function placementLabel(rank: number, attendance: number | null) {
   return attendance && attendance >= rank ? `#${rank} / ${attendance}` : `#${rank}`;
 }
 
-export function SearchRow({ hit }: { hit: Result }) {
+export function SearchRow({ hit }: { hit: SearchHit }) {
   const { data } = useCardList();
   const cardName = (id: string | null) => (id ? (data?.cards[id]?.name ?? id) : null);
   let image;
@@ -138,21 +135,6 @@ export function SearchRow({ hit }: { hit: Result }) {
   const record = hit.kind === 'tournaments' ? hit.appearance : undefined;
   const hasRecord = record && record.wins + record.losses + record.draws > 0;
   switch (hit.kind) {
-    case 'cards': {
-      const card = data?.cards[hit.id];
-      const src = getCardImageUrl(card?.variants[hit.variant]?.image?.front);
-      image = src ? (
-        <img className="h-12 w-10 shrink-0 rounded-md object-contain" src={src} alt="" />
-      ) : (
-        <IconTile icon={Layers} />
-      );
-      subtitle = details(
-        card?.type,
-        card?.set.toUpperCase(),
-        card?.cost != null ? `${card.cost} cost` : undefined,
-      );
-      break;
-    }
     case 'tournaments':
       image = <TournamentIcon type={hit.eventType} />;
       location = hit.location;

@@ -7,6 +7,7 @@ import {
 import type {
   DeckCardFilter,
   SearchHit,
+  SearchGroup,
   SearchResponse,
   SearchScope,
   SearchParams,
@@ -24,7 +25,7 @@ export const titles = {
 };
 export type CardHit = { kind: 'cards'; id: string; name: string; variant: string };
 export type Result = SearchHit | CardHit;
-export type Group = { kind: Result['kind']; items: Result[]; more: boolean };
+export type Group = SearchGroup | { kind: 'cards'; items: CardHit[]; more: boolean };
 
 // Replace legacy single-card parameters atomically when editing a shared link.
 export function deckCardsPatch(cards: DeckCardFilter[]): SearchParams {

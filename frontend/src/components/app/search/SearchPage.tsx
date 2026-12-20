@@ -18,7 +18,7 @@ import { BrowseEmpty, BrowsePage } from '@/components/app/global/BrowsePage/Brow
 import { workspaceStyles } from '@/components/app/global/WorkspacePage/workspaceStyles.ts';
 import { Button } from '@/components/ui/button.tsx';
 import { cn } from '@/lib/utils.ts';
-import { getCardDetailDialogSearch } from '@/components/app/cards/CardDetail/cardDetailSearchParams.ts';
+import { CardResults } from './CardResults.tsx';
 import {
   getDeckCardFilters,
   maxCardFilters,
@@ -88,32 +88,26 @@ function Results({ group, params }: { group: Group; params: SearchParams }) {
           Appearances are grouped by display name. Different players can share a name.
         </p>
       )}
-      <div className="grid min-w-0 divide-y divide-border/60 py-1">
-        {group.items.map(hit =>
-          hit.kind === 'cards' ? (
-            <Link
-              key={hitKey(hit)}
-              className={row}
-              to="."
-              resetScroll={false}
-              search={previous => getCardDetailDialogSearch(previous, hit.id)}
-            >
-              <SearchRow hit={hit} />
-            </Link>
-          ) : hit.kind === 'tournaments' && hit.appearance?.deckId ? (
-            <div key={hitKey(hit)} className="min-w-0">
-              <Link className={row} {...hitLink(hit, params)}>
+      {group.kind === 'cards' ? (
+        <CardResults cards={group.items} />
+      ) : (
+        <div className="grid min-w-0 divide-y divide-border/60 py-1">
+          {group.items.map(hit =>
+            hit.kind === 'tournaments' && hit.appearance?.deckId ? (
+              <div key={hitKey(hit)} className="min-w-0">
+                <Link className={row} {...hitLink(hit, params)}>
+                  <SearchRow hit={hit} />
+                </Link>
+                <AppearanceDeck hit={hit} />
+              </div>
+            ) : (
+              <Link key={hitKey(hit)} className={row} {...hitLink(hit, params)}>
                 <SearchRow hit={hit} />
               </Link>
-              <AppearanceDeck hit={hit} />
-            </div>
-          ) : (
-            <Link key={hitKey(hit)} className={row} {...hitLink(hit, params)}>
-              <SearchRow hit={hit} />
-            </Link>
-          ),
-        )}
-      </div>
+            ),
+          )}
+        </div>
+      )}
     </section>
   );
 }
