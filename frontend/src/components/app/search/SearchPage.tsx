@@ -39,6 +39,7 @@ import { AppearanceDeck, SearchRow } from './SearchRow.tsx';
 import { SearchFilters, fieldClass } from './SearchFilters.tsx';
 import { ActiveFilters } from './ActiveFilters.tsx';
 import { DeckQuery, DeckSuggestion } from './DeckQuery.tsx';
+import { rememberSearch, useSearchHistoryKey } from './searchHistory.ts';
 
 const icons = {
   all: LayoutGrid,
@@ -119,6 +120,7 @@ function Results({ group, params }: { group: Group; params: SearchParams }) {
 
 export function SearchPage({ params }: { params: SearchParams }) {
   const navigate = useNavigate({ from: '/search' });
+  const historyKey = useSearchHistoryKey();
   const scope = params.scope ?? 'all';
   const overview = scope === 'all';
   const empty = overview && !params.q;
@@ -127,12 +129,12 @@ export function SearchPage({ params }: { params: SearchParams }) {
   const [error, setError] = useState('');
   const [expanded, setExpanded] = useState(false);
   const form = useRef<HTMLFormElement>(null);
-  // The app shell scrolls inside main. The route remounts this form for each new query.
+  // The app shell scrolls inside main. Sorting and paging keep the same form mounted.
   const scrollToTop = (): void => {
     // Newer browsers return a Promise, which React would treat as an effect cleanup.
     form.current?.closest('main')?.scrollTo({ top: 0 });
   };
-  useLayoutEffect(scrollToTop, []);
+  useLayoutEffect(scrollToTop, [params.p, params.orderBy]);
   const change = (patch: SearchParams) => {
     setDraft(previous => ({ ...previous, ...patch, p: undefined }));
     setError('');
@@ -162,6 +164,10 @@ export function SearchPage({ params }: { params: SearchParams }) {
   function apply(cardId?: string) {
     const next = {
       ...draft,
+      orderBy:
+        scope === 'tournaments' && !draft.player?.trim() && params.orderBy === 'placement'
+          ? undefined
+          : params.orderBy,
       q: cardId ? undefined : draft.q?.trim() || undefined,
       ...(cardId && deckCardsPatch([...rules, { id: cardId }])),
       player: draft.player?.trim() || undefined,
@@ -179,6 +185,7 @@ export function SearchPage({ params }: { params: SearchParams }) {
       setError(valid.error.issues[0]?.message ?? 'Check the search filters.');
       return;
     }
+    rememberSearch(historyKey, scope, draft.q ?? '');
     setExpanded(false);
     scrollToTop();
     void navigate({ search: valid.data });

@@ -19,6 +19,7 @@ import {
   categoryLink,
   hitKey,
   hitLink,
+  scopeFor,
   titles,
   useResults,
   type Category,
@@ -26,6 +27,8 @@ import {
 } from './results.ts';
 import { SearchRow } from './SearchRow.tsx';
 import { DeckSuggestion } from './DeckQuery.tsx';
+import { RecentSearches } from './RecentSearches.tsx';
+import { rememberSearch, useSearchHistoryKey } from './searchHistory.ts';
 
 export function SearchTrigger({
   open,
@@ -124,6 +127,7 @@ export function GlobalSearch({
 }
 
 function Palette({ close }: { close: () => void }) {
+  const historyKey = useSearchHistoryKey();
   const [text, setText] = useState('');
   const [category, setCategory] = useState<Category>('all');
   const q = text.trim();
@@ -151,6 +155,7 @@ function Palette({ close }: { close: () => void }) {
   const showError = ready && results.isError;
 
   function select(hit: Result) {
+    rememberSearch(historyKey, category, q);
     close();
     if (hit.kind === 'cards') {
       void navigate({
@@ -163,6 +168,7 @@ function Palette({ close }: { close: () => void }) {
     }
   }
   function more(target: Category | 'profiles') {
+    rememberSearch(historyKey, scopeFor(target), q);
     close();
     void navigate(categoryLink(target, q));
   }
@@ -206,6 +212,19 @@ function Palette({ close }: { close: () => void }) {
         ))}
       </div>
       <CommandList className="min-h-0 max-h-none flex-1 overscroll-contain p-2 sm:p-3 [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wider">
+        {!q && historyKey && (
+          <RecentSearches
+            key={historyKey}
+            storageKey={historyKey}
+            category={category}
+            focusInput={() => input.current?.focus()}
+            onSelect={item => {
+              setCategory(item.category);
+              setText(item.q);
+              input.current?.focus();
+            }}
+          />
+        )}
         {!q && (
           <CommandGroup heading="Explore">
             {categories
@@ -269,6 +288,7 @@ function Palette({ close }: { close: () => void }) {
                 value={`contains-${card.id}`}
                 className="cursor-pointer rounded-xl p-2.5 data-[selected=true]:bg-[var(--workspace-soft)]"
                 onSelect={() => {
+                  rememberSearch(historyKey, 'decks', q);
                   close();
                   void navigate({
                     to: '/search',
