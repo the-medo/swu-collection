@@ -60,11 +60,6 @@ export const sidebarStyles = {
     'sidebar-brand transition-[opacity] duration-150 ease-[ease] hover:opacity-80 focus-visible:outline-[2px]',
     'focus-visible:outline-[color:var(--nav-accent)] focus-visible:outline-offset-3 motion-reduce:transition-none',
   ].join(' '),
-  cardSearch: [
-    'sidebar-card-search [&_[cmdk-root]]:overflow-hidden [&_[cmdk-root]]:rounded-xl [&_[cmdk-root]]:bg-card',
-    '[&_[cmdk-root]]:shadow-[0_2px_4px_-3px_#17352e20] [&_[cmdk-root]:focus-within]:border-[color:var(--nav-accent)]',
-    '[&_[cmdk-input-wrapper]]:h-9.5 [&_[cmdk-input-wrapper]]:border-b-0 [&_input]:h-9.5 [&_input]:text-[length:12px]',
-  ].join(' '),
   database: [
     'sidebar-database [.left-sidebar_&[data-sidebar=menu-button]]:h-10',
     '[.left-sidebar_&[data-sidebar=menu-button]]:border-[color:var(--nav-border)]',
@@ -80,8 +75,7 @@ export const sidebarStyles = {
     '[.left-sidebar_&[data-sidebar=menu-button].active]:border-[color:var(--nav-gold)]',
     '[.left-sidebar_&[data-sidebar=menu-button].active]:shadow-[inset_3px_0_var(--nav-gold)] [.left-sidebar_&>svg]:text-inherit',
   ].join(' '),
-  beta:
-    'sidebar-beta border border-[color:var(--nav-gold-border)] rounded-[5px] py-0.25 px-1 text-[length:9px] font-medium leading-[1.3]',
+  beta: 'sidebar-beta border border-[color:var(--nav-gold-border)] rounded-[5px] py-0.25 px-1 text-[length:9px] font-medium leading-[1.3]',
   itemActions: [
     'sidebar-item-actions absolute top-0.25 right-0.5 flex items-center gap-0.5 h-8',
     '[&_[data-sidebar=menu-action]]:relative [&_[data-sidebar=menu-action]]:top-auto',

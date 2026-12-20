@@ -15,6 +15,7 @@ import { Route as TermsRouteImport } from './routes/terms'
 import { Route as SupportRouteImport } from './routes/support'
 import { Route as Statistics2RouteImport } from './routes/statistics2'
 import { Route as StatisticsRouteImport } from './routes/statistics'
+import { Route as SearchRouteImport } from './routes/search'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as BattlefieldShowcaseRouteImport } from './routes/battlefield-showcase'
 import { Route as AboutRouteImport } from './routes/about'
@@ -153,6 +154,11 @@ const Statistics2Route = Statistics2RouteImport.update({
 const StatisticsRoute = StatisticsRouteImport.update({
   id: '/statistics',
   path: '/statistics',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SearchRoute = SearchRouteImport.update({
+  id: '/search',
+  path: '/search',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PrivacyRoute = PrivacyRouteImport.update({
@@ -787,6 +793,7 @@ export interface FileRoutesByFullPath {
   '/about': typeof AboutRoute
   '/battlefield-showcase': typeof BattlefieldShowcaseRoute
   '/privacy': typeof PrivacyRoute
+  '/search': typeof SearchRoute
   '/statistics': typeof StatisticsStatisticsLayoutRouteWithChildren
   '/statistics2': typeof Statistics2Route
   '/support': typeof SupportRoute
@@ -906,6 +913,7 @@ export interface FileRoutesByTo {
   '/about': typeof AboutRoute
   '/battlefield-showcase': typeof BattlefieldShowcaseRoute
   '/privacy': typeof PrivacyRoute
+  '/search': typeof SearchRoute
   '/statistics2': typeof Statistics2Route
   '/support': typeof SupportRoute
   '/terms': typeof TermsRoute
@@ -1022,6 +1030,7 @@ export interface FileRoutesById {
   '/about': typeof AboutRoute
   '/battlefield-showcase': typeof BattlefieldShowcaseRoute
   '/privacy': typeof PrivacyRoute
+  '/search': typeof SearchRoute
   '/statistics': typeof StatisticsRouteWithChildren
   '/statistics2': typeof Statistics2Route
   '/support': typeof SupportRoute
@@ -1145,6 +1154,7 @@ export interface FileRouteTypes {
     | '/about'
     | '/battlefield-showcase'
     | '/privacy'
+    | '/search'
     | '/statistics'
     | '/statistics2'
     | '/support'
@@ -1264,6 +1274,7 @@ export interface FileRouteTypes {
     | '/about'
     | '/battlefield-showcase'
     | '/privacy'
+    | '/search'
     | '/statistics2'
     | '/support'
     | '/terms'
@@ -1379,6 +1390,7 @@ export interface FileRouteTypes {
     | '/about'
     | '/battlefield-showcase'
     | '/privacy'
+    | '/search'
     | '/statistics'
     | '/statistics2'
     | '/support'
@@ -1502,6 +1514,7 @@ export interface RootRouteChildren {
   AboutRoute: typeof AboutRoute
   BattlefieldShowcaseRoute: typeof BattlefieldShowcaseRoute
   PrivacyRoute: typeof PrivacyRoute
+  SearchRoute: typeof SearchRoute
   StatisticsRoute: typeof StatisticsRouteWithChildren
   Statistics2Route: typeof Statistics2Route
   SupportRoute: typeof SupportRoute
@@ -1600,6 +1613,13 @@ declare module '@tanstack/react-router' {
       path: '/statistics'
       fullPath: '/statistics'
       preLoaderRoute: typeof StatisticsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/search': {
+      id: '/search'
+      path: '/search'
+      fullPath: '/search'
+      preLoaderRoute: typeof SearchRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/privacy': {
@@ -2627,6 +2647,7 @@ const rootRouteChildren: RootRouteChildren = {
   AboutRoute: AboutRoute,
   BattlefieldShowcaseRoute: BattlefieldShowcaseRoute,
   PrivacyRoute: PrivacyRoute,
+  SearchRoute: SearchRoute,
   StatisticsRoute: StatisticsRouteWithChildren,
   Statistics2Route: Statistics2Route,
   SupportRoute: SupportRoute,

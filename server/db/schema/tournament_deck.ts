@@ -1,6 +1,7 @@
-import { pgTable, varchar, integer, boolean, uuid, primaryKey } from 'drizzle-orm/pg-core';
+import { pgTable, varchar, integer, boolean, uuid, primaryKey, index } from 'drizzle-orm/pg-core';
 import { tournament } from './tournament.ts';
-import { relations } from 'drizzle-orm';
+import { relations, sql } from 'drizzle-orm';
+import { searchText } from '../searchText.ts';
 import { deck } from './deck.ts';
 import type { InferSelectModel } from 'drizzle-orm';
 
@@ -25,6 +26,11 @@ export const tournamentDeck = pgTable(
   },
   table => {
     return {
+      deckIdx: index('tournament_deck_deck_idx').on(table.deckId),
+      nicknameIdx: index('tournament_deck_search_nickname_trgm_idx').using(
+        'gin',
+        sql`${searchText(table.meleePlayerUsername)} gin_trgm_ops`,
+      ),
       pk: primaryKey({ columns: [table.tournamentId, table.deckId] }),
     };
   },

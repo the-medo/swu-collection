@@ -722,6 +722,20 @@
       "when": 1797957183163,
       "tag": "0102_canvas",
       "breakpoints": true
+    },
+    {
+      "idx": 103,
+      "version": "7",
+      "when": 1797978854628,
+      "tag": "0103_global_search",
+      "breakpoints": true
+    },
+    {
+      "idx": 104,
+      "version": "7",
+      "when": 1797978856190,
+      "tag": "0104_search_accents",
+      "breakpoints": true
     }
   ]
 }

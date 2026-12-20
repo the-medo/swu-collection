@@ -1,7 +1,8 @@
 import { AppRealtimeProvider } from '@/components/app/realtime/AppRealtimeProvider.tsx';
 import { CrossfireInvitations } from '@/components/app/crossfire/CrossfireInvitations.tsx';
 import { createRootRoute, HeadContent, Outlet, useMatchRoute } from '@tanstack/react-router';
-import { useEffect, useRef } from 'react';
+import { GlobalSearch } from '@/components/app/search/GlobalSearch.tsx';
+import { useEffect, useRef, useState } from 'react';
 import { LeftSidebar } from '@/components/app/navigation/LeftSidebar/LeftSidebar.tsx';
 import { SidebarProvider, useSidebar } from '@/components/ui/sidebar.tsx';
 import { Toaster } from '@/components/ui/toaster.tsx';
@@ -128,6 +129,7 @@ const globalSearchParams = z.object({
 export type GlobalSearchParams = z.infer<typeof globalSearchParams>;
 
 function RootShell() {
+  const [searchOpen, setSearchOpen] = useState(false);
   const currentUser = useUser();
   const matchRoute = useMatchRoute();
   const messenger = !!matchRoute({ to: '/messages', fuzzy: true });
@@ -203,9 +205,10 @@ function RootShell() {
 
   return (
     <>
-      {!immersive && <LeftSidebar />}
+      {!immersive && <GlobalSearch open={searchOpen} setOpen={setSearchOpen} />}
+      {!immersive && <LeftSidebar onSearch={() => setSearchOpen(true)} />}
       <div className="flex h-dvh min-w-0 flex-1 flex-col overflow-hidden">
-        {!immersive && <MobileHeader />}
+        {!immersive && <MobileHeader onSearch={() => setSearchOpen(true)} />}
         <main
           ref={mainRef}
           className={`w-full min-h-0 min-w-0 flex-1 ${immersive || userProfile || teamProfile || userSettings || battlefield || canvasEditor ? '' : 'p-2'} ${fillViewport ? 'overflow-hidden' : 'overflow-y-auto'}`}

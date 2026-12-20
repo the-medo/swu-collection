@@ -40,6 +40,7 @@ const deckCardVariants = cva(
           'group-hover/deck-art:[transform:translate(-3px,-50%)_rotate(-8deg)]',
           'group-hover/deck-row:[transform:translate(-3px,-50%)_rotate(-8deg)]',
           'group-focus-within/deck-row:[transform:translate(-3px,-50%)_rotate(-8deg)]',
+          'group-data-[selected=true]/deck-row:[transform:translate(-3px,-50%)_rotate(-8deg)]',
         ),
         leader2: 'compact-deck-card-leader2 z-1 [transform:translateY(-50%)_rotate(1deg)]',
         base: cn(
@@ -48,6 +49,7 @@ const deckCardVariants = cva(
           'group-hover/deck-art:[transform:translate(3px,-50%)_rotate(10deg)]',
           'group-hover/deck-row:[transform:translate(3px,-50%)_rotate(10deg)]',
           'group-focus-within/deck-row:[transform:translate(3px,-50%)_rotate(10deg)]',
+          'group-data-[selected=true]/deck-row:[transform:translate(3px,-50%)_rotate(10deg)]',
         ),
       },
     },
