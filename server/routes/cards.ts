@@ -11,6 +11,7 @@ import {
 import { getKarabastUnimplementedMap } from '../lib/karabast/unimplementedCardsCache.ts';
 import type { KarabastUnimplementedMap } from '../lib/karabast/unimplementedCards.ts';
 import type { AuthExtension } from '../auth/auth.ts';
+import { officialCardsRoute } from './cards/official.ts';
 import { cardDiscussionRoute } from './cards/discussion.ts';
 
 // Re-exported for backward compatibility with any code still importing from here.
@@ -18,6 +19,7 @@ export const cardListLastUpdated = getOfficialCardListVersion();
 
 const clientVersionSchema = z.object({
   officialLastUpdated: z.string().optional(),
+  officialAssetVersion: z.string().optional(),
   previewLastUpdated: z.string().optional(),
   // Legacy field: treated as officialLastUpdated when officialLastUpdated is absent.
   lastUpdated: z.string().optional(),
@@ -70,13 +72,19 @@ export const cardsRoute = new Hono<AuthExtension>()
       return c.json({ error: 'Failed to fetch card decks' }, 500);
     }
   })
+  .route('/official', officialCardsRoute)
   .post('/', zValidator('json', clientVersionSchema), async c => {
-    const { officialLastUpdated, previewLastUpdated, lastUpdated } = c.req.valid('json');
+    c.header('Cache-Control', 'no-store');
+    const { officialLastUpdated, officialAssetVersion, previewLastUpdated, lastUpdated } =
+      c.req.valid('json');
 
-    // Resolve effective official version from the client: prefer the new field, fall
-    // back to the legacy `lastUpdated` field so old clients keep working.
-    const effectiveOfficialLastUpdated = officialLastUpdated ?? lastUpdated;
     const officialVersion = getOfficialCardListVersion();
+    // An updated browser can have two versions available during rollout: its
+    // stored copy and the public asset requested alongside this POST.
+    const effectiveOfficialLastUpdated =
+      officialAssetVersion === officialVersion
+        ? officialAssetVersion
+        : (officialLastUpdated ?? lastUpdated);
     const [preview, karabastUnimplemented] = await Promise.all([
       buildPreviewCardListUpdateSection(previewLastUpdated),
       getKarabastUnimplementedMapForResponse(),
