@@ -145,8 +145,11 @@ belongs only on the main Dockerfile application.
    with HTTP 200 and `{"ready":true}`. Open **Administration → Operations →
    Companion** as an admin. Check that the main app has no startup command
    override and that Coolify can run the new and retiring containers together.
-2. **Configure the health check.** Use HTTP GET on the container's application
-   port (3010 by default), path `/api/health/ready`, status 200, interval 5 s,
+2. **Configure the health check.** [Coolify runs HTTP checks inside the
+   container](https://coolify.io/docs/applications/configuration/health-checks).
+   In the new container terminal, verify that
+   `curl -fsS http://127.0.0.1:3010/api/health/ready` succeeds. Configure
+   HTTP GET on `127.0.0.1`, port 3010, path `/api/health/ready`, status 200, interval 5 s,
    timeout 5 s, start period 240 s and 10 retries. Keep the retiring container
    serving traffic until the replacement passes the check. The startup grace
    covers a full three-minute wait plus normal startup. Allow more for unusually
@@ -160,8 +163,10 @@ belongs only on the main Dockerfile application.
    110 seconds leaves at most 70 seconds of waiting. Once the deadline passes,
    the replacement runs the usual server startup, including migrations. Confirm
    readiness, traffic cutover, socket reconnection and active invitations again.
-   Disable the pre-deployment command before rolling back to an image without
-   these scripts.
+   Before rolling back to an image missing the scripts, readiness endpoint
+   or HTTP probe tool, disable both the pre-deployment command and the HTTP
+   check. Cancel any active countdown, verify the rolled-back app manually
+   and restore the settings only once a compatible image is running.
 
 The hook writes one timestamp to the existing `application_configuration` table
 under `companionMaintenanceDeadline`. Duplicate hook runs preserve the deadline.
