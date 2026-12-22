@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { useMemo } from 'react';
-import { NavigationMenuList } from '@/components/ui/navigation-menu.tsx';
+import { NavigationMenuItem, NavigationMenuList } from '@/components/ui/navigation-menu.tsx';
+import { CanvasImport } from '@/components/app/canvas/CanvasImport';
 import { useGetDeck } from '@/api/decks/useGetDeck.ts';
 import { useGetDeckCards } from '@/api/decks/useGetDeckCards.ts';
 import { useCardList } from '@/api/lists/useCardList.ts';
@@ -48,6 +49,11 @@ const DeckActionsMenu: React.FC<DeckActionsMenuProps> = ({ deckId }) => {
         <CopyLinkButton deckId={deckId} isPublic={!!deckData?.deck.public} inNavigation={true} />
         <ComparerButton deckId={deckId} additionalData={additionalData} />
         <DuplicateButton deckId={deckId} isLimited={!!deckData?.deck.cardPoolId} />
+        {user && (
+          <NavigationMenuItem>
+            <CanvasImport kind="deck" id={deckId} />
+          </NavigationMenuItem>
+        )}
         <PriceSourceSelector showPricesOption={true} />
         <ExportOptionsMenu
           deckData={deckData}

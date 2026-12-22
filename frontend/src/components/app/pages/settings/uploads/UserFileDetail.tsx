@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { useCanvasFileUsage } from '@/api/user-files/useCanvasFileUsage';
+import { CanvasFileWarning } from '@/components/app/global/CanvasFileWarning';
 import { useAlbumMembership } from '@/api/user-albums/useAlbumMembership.ts';
 import { Copy, ExternalLink, Trash2 } from 'lucide-react';
 import {
@@ -44,6 +46,7 @@ export function UserFileDetail({
   const membership = useAlbumMembership(userId, [file.id]);
   const { toast } = useToast();
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const usage = useCanvasFileUsage(userId, file.id, confirmDelete);
   const url = new URL(file.url, window.location.origin).href;
   const saved = Math.max(0, file.originalByteSize - file.byteSize);
   const copy = async () => {
@@ -150,7 +153,7 @@ export function UserFileDetail({
             if (!remove.isPending) setConfirmDelete(open);
           }}
         >
-          <AlertDialogContent>
+          <AlertDialogContent className="max-h-[90dvh] overflow-y-auto">
             <AlertDialogHeader>
               <AlertDialogTitle>Delete this image?</AlertDialogTitle>
               <AlertDialogDescription>
@@ -161,6 +164,7 @@ export function UserFileDetail({
                 undone.
               </AlertDialogDescription>
             </AlertDialogHeader>
+            <CanvasFileWarning usage={usage} />
             {membership.isFetching && (
               <p role="status" className="text-sm">
                 Checking affected albums…
@@ -185,11 +189,19 @@ export function UserFileDetail({
               </AlertDialogCancel>
               <AlertDialogAction
                 disabled={
-                  remove.isPending || uploading || !membership.isSuccess || membership.isFetching
+                  remove.isPending ||
+                  uploading ||
+                  !membership.isSuccess ||
+                  membership.isFetching ||
+                  !usage.isSuccess ||
+                  usage.isFetching
                 }
                 onClick={event => {
                   event.preventDefault();
-                  remove.mutate({ userId, id: file.id }, { onSuccess: onDeleted });
+                  remove.mutate(
+                    { userId, id: file.id, canvasConfirmation: usage.data?.confirmation },
+                    { onSuccess: onDeleted },
+                  );
                 }}
               >
                 {remove.isPending ? 'Deleting…' : 'Delete image'}

@@ -1,4 +1,4 @@
-import { createFileRoute, Outlet } from '@tanstack/react-router';
+import { createFileRoute, Link, Outlet, useMatchRoute } from '@tanstack/react-router';
 import { useSession } from '@/lib/auth-client.ts';
 import * as React from 'react';
 import { PropsWithChildren } from 'react';
@@ -13,6 +13,7 @@ export const AuthorizedRouteComponent: React.FC<AuthorizedRouteComponentProps> =
   title,
 }) => {
   const session = useSession();
+  const matchRoute = useMatchRoute();
 
   if (session.isPending) {
     return <div>Loading...</div>;
@@ -33,6 +34,11 @@ export const AuthorizedRouteComponent: React.FC<AuthorizedRouteComponentProps> =
       <div className="w-full min-h-[30vh] flex flex-col items-center justify-center gap-4">
         <div>You must be logged in to view this page.</div>
         <SignIn isLeftSidebar={false} />
+        {matchRoute({ to: '/canvas', fuzzy: false }) && (
+          <Link to="/canvas/preview" className="text-sm underline underline-offset-4">
+            Try an example canvas
+          </Link>
+        )}
       </div>
     </>
   );

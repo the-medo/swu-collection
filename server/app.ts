@@ -1,9 +1,11 @@
+import { isCanvasUrl } from '../shared/canvas/privacy.ts';
 import { DeckEditError } from './lib/decks/deckEditing.ts';
 import { creatorHubRoute } from './routes/creator-hub.ts';
 import { followsRoute } from './routes/follows.ts';
 import { APIError } from 'better-auth/api';
 import { ProfanityError } from './lib/moderation/content.ts';
 import { battlefieldsRoute } from './routes/battlefields.ts';
+import { canvasesRoute } from './routes/canvases.ts';
 import { battlefieldPresetsRoute } from './routes/battlefield-presets.ts';
 import { Hono } from 'hono';
 import { discussionsRoute } from './routes/discussions.ts';
@@ -97,6 +99,7 @@ Sentry.init({
     }
     if (isSensitiveAuthUrl(event.request?.url)) return null;
     if (
+      isCanvasUrl(event.request?.url) ||
       event.request?.url?.includes('/api/karabast-recordings') ||
       event.request?.url?.includes('/api/creator-hub') ||
       event.request?.url?.includes('/api/admin/creator-imports') ||
@@ -120,6 +123,7 @@ Sentry.init({
   },
   beforeSendTransaction(event) {
     return isSensitiveAuthUrl(event.request?.url) ||
+      isCanvasUrl(event.request?.url) ||
       event.request?.url?.includes('/api/karabast-recordings') ||
       event.request?.url?.includes('/api/creator-hub') ||
       event.request?.url?.includes('/api/admin/creator-imports') ||
@@ -287,6 +291,7 @@ const apiRoutes = app
   .route('/card-groups', cardGroupsRoute)
   .route('/user', userRoute)
   .route('/battlefields', battlefieldsRoute)
+  .route('/canvases', canvasesRoute)
   .route('/battlefield-presets', battlefieldPresetsRoute)
   .route('/user-reports', userReportsRoute)
   .route('/posts', postsRoute)

@@ -261,6 +261,22 @@ TRUNCATE TABLE user_avatar;
 TRUNCATE TABLE user_profile;
 -- Battlefield layouts and entitlements never enter contributor dumps.
 TRUNCATE TABLE battlefield;
+-- Canvases contain personal notes. Older source backups predate this table.
+DO $canvases$
+BEGIN
+  IF to_regclass('public.canvas_snapshot') IS NOT NULL THEN
+    TRUNCATE TABLE canvas_snapshot, canvas_version, canvas_share_slide, canvas_share, canvas;
+  ELSIF to_regclass('public.canvas_version') IS NOT NULL THEN
+    TRUNCATE TABLE canvas_version, canvas_share_slide, canvas_share, canvas;
+  ELSIF to_regclass('public.canvas_share_slide') IS NOT NULL THEN
+    TRUNCATE TABLE canvas_share_slide, canvas_share, canvas;
+  ELSIF to_regclass('public.canvas_share') IS NOT NULL THEN
+    TRUNCATE TABLE canvas_share, canvas;
+  ELSIF to_regclass('public.canvas') IS NOT NULL THEN
+    TRUNCATE TABLE canvas;
+  END IF;
+END
+$canvases$;
 -- Moderation reports and their Discord payloads stay private for every user.
 TRUNCATE TABLE user_report, user_report_action;
 DELETE FROM discord_notification WHERE notification_type = 'user-report';
@@ -796,6 +812,31 @@ BEGIN
 
   IF EXISTS (SELECT 1 FROM battlefield) THEN
     RAISE EXCEPTION 'Battlefield layouts remain in the contributor dump.';
+  END IF;
+  IF to_regclass('public.canvas_snapshot') IS NOT NULL THEN
+    IF EXISTS (SELECT 1 FROM canvas_snapshot) THEN
+      RAISE EXCEPTION 'Private Canvas snapshots remain after sanitizing.';
+    END IF;
+  END IF;
+  IF to_regclass('public.canvas_version') IS NOT NULL THEN
+    IF EXISTS (SELECT 1 FROM canvas_version) THEN
+      RAISE EXCEPTION 'Private canvas versions remain in the contributor dump.';
+    END IF;
+  END IF;
+  IF to_regclass('public.canvas') IS NOT NULL THEN
+    IF EXISTS (SELECT 1 FROM canvas) THEN
+      RAISE EXCEPTION 'Private canvases remain in the contributor dump.';
+    END IF;
+  END IF;
+  IF to_regclass('public.canvas_share_slide') IS NOT NULL THEN
+    IF EXISTS (SELECT 1 FROM canvas_share_slide) THEN
+      RAISE EXCEPTION 'Canvas slides remain in the contributor dump.';
+    END IF;
+  END IF;
+  IF to_regclass('public.canvas_share') IS NOT NULL THEN
+    IF EXISTS (SELECT 1 FROM canvas_share) THEN
+      RAISE EXCEPTION 'Canvas shares remain in the contributor dump.';
+    END IF;
   END IF;
 
   IF to_regclass('public.user_achievement') IS NOT NULL THEN

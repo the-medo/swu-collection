@@ -32,6 +32,15 @@ export function servicesForPath(path) {
   if (path.startsWith('mcp/') || ['Dockerfile.mcp', 'Dockerfile.mcp.dockerignore'].includes(path)) {
     return ['mcp'];
   }
+  if (path === 'frontend/src/components/app/canvas/renderMcp.tsx') return ['mcp'];
+  if (
+    [
+      'frontend/src/components/app/canvas/CanvasScene.tsx',
+      'frontend/src/components/app/global/cardImageLib.ts',
+      'frontend/src/lib/deckImageStyle.ts',
+    ].includes(path)
+  )
+    return ['main', 'mcp'];
   if (path.startsWith('frontend/') || path === 'Dockerfile') return ['main'];
   // The API may only type-import play/worker modules. If a runtime import is
   // introduced, expand this rule to include main in the same change.
@@ -49,6 +58,9 @@ export function servicesForPath(path) {
       'server/lib/decks/deckFolderAccess.ts',
       'server/lib/decks/metadata.ts',
       'server/lib/decks/deckExport.ts',
+      'server/lib/canvases/backgrounds.ts',
+      'server/lib/canvases/shareStorage.ts',
+      'server/lib/canvases/recoverPrintings.ts',
     ].includes(path)
   )
     return ['main', 'mcp'];

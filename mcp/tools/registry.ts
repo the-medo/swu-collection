@@ -1,3 +1,4 @@
+import { createCanvasTools, type CanvasTools } from '../canvases.ts';
 import { createAccountTools } from './account.ts';
 import type { AccountRepository } from '../account.ts';
 import { createCardPoolTools } from './card-pools.ts';
@@ -11,6 +12,7 @@ import { createCatalogTools } from './catalog.ts';
 import type { DeckRepository } from '../decks.ts';
 
 export type McpTool =
+  | ReturnType<typeof createCanvasTools>[number]
   | ReturnType<typeof createArticleTools>[number]
   | ReturnType<typeof createCatalogTools>[number]
   | ReturnType<typeof createAccountTools>[number]
@@ -20,6 +22,7 @@ export type McpTool =
 export type McpToolName = McpTool['name'];
 export function createToolRegistry(
   services: DeckRepository & {
+    canvases?: CanvasTools;
     articleServices?: ArticleServices;
     collections?: CollectionRepository;
     cardPools?: CardPoolRepository;
@@ -29,6 +32,7 @@ export function createToolRegistry(
 ) {
   const tools = [
     ...createCatalogTools(services),
+    ...(services.canvases ? createCanvasTools(services.canvases) : []),
     ...(services.account ? createAccountTools(services.account) : []),
     ...(services.cardPools ? createCardPoolTools(services.cardPools) : []),
     ...(services.deckWriting ? createDeckWritingTools(services.deckWriting) : []),

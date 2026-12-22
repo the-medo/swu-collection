@@ -57,6 +57,8 @@ test('both production origins initialize once after the SDK loads', () => {
 
 test('private pages block both initial load and initialization after navigation', () => {
   for (const path of [
+    '/canvas',
+    '/canvas/example',
     '/auth',
     '/auth/reset-password',
     '/api/auth/verify-email',

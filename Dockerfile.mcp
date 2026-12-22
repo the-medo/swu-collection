@@ -1,4 +1,4 @@
-# Separate runtime: no frontend build, browser, migration runner or OAuth secrets.
+# Separate runtime. Chromium renders the shared Canvas scene in an isolated page.
 ARG BUN_VERSION=1.4.2
 FROM oven/bun:${BUN_VERSION}-slim AS dependencies
 WORKDIR /app
@@ -7,10 +7,16 @@ RUN bun ci --production
 
 FROM oven/bun:${BUN_VERSION}-slim
 WORKDIR /app
+RUN apt-get update -qq && apt-get install -y --no-install-recommends chromium fonts-liberation fonts-noto-color-emoji fonts-noto-cjk ca-certificates \
+  && apt-get clean && rm -rf /var/lib/apt/lists/*
+ENV MCP_CHROMIUM_PATH=/usr/bin/chromium
 ENV NODE_ENV=production MCP_HOST=0.0.0.0 MCP_PORT=3210
 COPY --from=dependencies /app/node_modules ./node_modules
 COPY package.json ./
 COPY mcp ./mcp
+COPY frontend/src/components/app/canvas/CanvasScene.tsx frontend/src/components/app/canvas/renderMcp.tsx ./frontend/src/components/app/canvas/
+COPY frontend/src/components/app/global/cardImageLib.ts ./frontend/src/components/app/global/
+COPY frontend/src/lib/deckImageStyle.ts ./frontend/src/lib/
 COPY shared ./shared
 COPY types ./types
 COPY lib ./lib
@@ -20,6 +26,7 @@ COPY server/lib/cards ./server/lib/cards
 COPY server/lib/melee ./server/lib/melee
 COPY server/lib/moderation ./server/lib/moderation
 COPY server/lib/user-files ./server/lib/user-files
+COPY server/lib/canvases/backgrounds.ts server/lib/canvases/shareStorage.ts server/lib/canvases/recoverPrintings.ts ./server/lib/canvases/
 COPY server/auth/accountRestriction.ts ./server/auth/accountRestriction.ts
 COPY server/db/schema ./server/db/schema
 COPY server/db/lists.ts ./server/db/lists.ts
@@ -27,4 +34,5 @@ COPY server/db/json ./server/db/json
 EXPOSE 3210
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s CMD bun -e 'fetch("http://127.0.0.1:" + process.env.MCP_PORT + "/health").then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))'
 USER bun
+RUN bun -e 'await import("./mcp/database.ts"); await import("./mcp/app.ts")'
 CMD ["bun", "mcp/index.ts"]

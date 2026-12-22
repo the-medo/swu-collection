@@ -1,3 +1,4 @@
+import type { CanvasBackup, CanvasClipboard } from './canvas';
 import Dexie from 'dexie';
 import type { Table } from 'dexie';
 import type { TournamentDecksStore, TournamentMatchesStore } from './tournament';
@@ -10,6 +11,8 @@ import type { MapTournament } from '../../../types/TournamentMap.ts';
 
 export class SwuBaseDB extends Dexie {
   // Tables
+  canvasBackups!: Table<CanvasBackup, string>;
+  canvasClipboard!: Table<CanvasClipboard, string>;
   tournamentDecks!: Table<TournamentDecksStore>;
   tournamentMatches!: Table<TournamentMatchesStore>;
   cardVariantPrices!: Table<CardVariantPriceStore>;
@@ -201,6 +204,25 @@ export class SwuBaseDB extends Dexie {
       mapTournaments: 'id, date, updatedAt',
       tournamentMapDays: 'date',
       tournamentMapState: 'key',
+    });
+
+    this.version(12).stores({
+      tournamentDecks: 'id',
+      tournamentMatches: 'id',
+      cardVariantPrices: 'id, cardId, variantId, sourceType, fetchedAt',
+      cardVariantPriceFetchList: 'id, cardId, variantId, addedAt',
+      userSettings: 'key',
+      dailySnapshots: 'date',
+      collections: 'id',
+      collectionCards: 'collectionId',
+      cardListCache: 'key',
+      gameResults:
+        '[scopeId+id], [scopeId+createdAt], [scopeId+updatedAt], [scopeId+deckId], [scopeId+format], [scopeId+leaderCardId], [scopeId+leaderCardId+baseCardKey]',
+      mapTournaments: 'id, date, updatedAt',
+      tournamentMapDays: 'date',
+      tournamentMapState: 'key',
+      canvasBackups: 'session, [userId+canvasId], updatedAt',
+      canvasClipboard: 'userId, updatedAt',
     });
   }
 }

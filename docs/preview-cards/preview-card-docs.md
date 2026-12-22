@@ -219,8 +219,15 @@ When the IDs differ, admins use the migrate action with the official `cardId`. `
 - merges `deck_card` rows by deck/card/board
 - updates `card_pool_cards.cardId`
 - rewrites comma-separated `card_pools.leaders`
+- updates Canvas card and printing references on every slide, preserving individual
+  placement IDs and arrow targets, and advances affected document revisions
 - migrates `collection_card.cardId` and maps preview variant IDs to official variant IDs
 - marks the preview row as `migrated` and stores `officialCardId`
+
+If a player has unsaved Canvas edits when the migration runs, their next
+save reports a revision conflict. **Save as copy** uses the migrated preview
+row and the same printing map to recover the draft with official references.
+Unsupported document versions are skipped without rewriting their contents.
 
 Variant mapping prefers matching `variantName`. If no match is found, the variant is mapped to the official default variant when one exists. That fallback applies to all unmatched preview variants, not only the preview default variant; the original preview variant ID is kept only when there is no official default variant.
 
