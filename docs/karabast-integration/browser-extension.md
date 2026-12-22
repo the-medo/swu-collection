@@ -95,6 +95,50 @@ partial recording with no known round keeps its original result.
 have access. Only that deck summary is requested. Expand **Privacy & deck
 sharing** for details about automatic deck loading and saved games.
 
+## Teammate invitations
+
+Both players need Companion access and membership in the same SWUBASE team.
+In the extension popup, choose an active team if you have several. Team controls
+default to off. Switching teams resets the switches. **Show online teammates**
+replaces Public Games on Karabast’s homepage. **Games in progress** still opens
+the native spectator list. **Appear online** enables invitations and shares your
+availability while Karabast is open. **Share match details** optionally adds
+leader, base, format, game and round. These controls are separate from recording.
+
+Turn on **Appear online** and **Let teammates spectate** to share live games
+that allow spectators, including private games. The **Spectate** button appears
+beside **Invite** during play. It disappears between games and at game end.
+Viewers can appear offline. The roster carries a temporary reference. On click,
+SWUBASE checks current membership and the reference before returning the
+lobby ID. Companion opens Karabast’s own spectator page in the same tab.
+Karabast handles sign-in and spectator limits. Turning off sharing removes
+the shortcut but cannot revoke an ID already received or disconnect viewers.
+
+With the panel and presence enabled, select your deck, check Karabast’s format,
+then choose **Invite to game** and an available match length. The recipient
+can decline or accept for their next match. Leave the inviting tab open with
+the same deck. Companion waits until both players are available and submits
+the host’s verified private Create Game form once. Complete any native prompts.
+At match end it uses Return Home when available. If Karabast needs a manual
+exit, return home after the match. The guest opens the private lobby via its
+Karabast ID. Both players choose when to mark themselves ready. If Karabast
+rejects the join or the host reloads during creation, send a new invitation.
+When several Karabast tabs are open, the API prioritizes a running game,
+then the most recently focused eligible tab. Teammates never see tab activity.
+
+The extension polls the account-bound `/api/karabast-recordings/teams` endpoint
+over HTTPS. Every request checks the existing admin gate and current membership.
+The API keeps a short-lived roster and invitations in one process. Presence
+expires after 75 seconds without a heartbeat. Invitations expire after 90
+seconds without a reply, after 90 minutes waiting for a match, after 90 seconds
+creating a lobby or after two minutes waiting for the guest. The invitation
+delivers the lobby ID only to the accepted guest tab until joining, cancellation
+or expiry. Sharing a live game with spectators is a separate opt-in.
+A restart drops invitations. Use shared ephemeral storage before adding API
+replicas. Run `bun run test:browser:team` with the local extension build and
+worktree running to exercise two isolated profiles against fabricated Karabast
+controls and packets.
+
 ## Deck picker
 
 Sign in to the configured SWUBASE instance and open a Karabast deck form.
@@ -163,8 +207,7 @@ original form stays available on unfamiliar layouts and when signed out of SWUBA
 The shortcut uses Karabast's current format and checks the Private and
 Best-of-Three radio buttons before submitting the native Create Game form.
 Karabast sign-in and format restrictions apply. Complete any native prompts,
-then use **Copy Invite Link** in the lobby. The extension does not store or
-share the invite link.
+then use **Copy Invite Link** in the lobby. This shortcut does not share the invite link.
 
 **Change lobby deck** opens the same library when Karabast enables deck
 changes. Use **Import deck** or Enter in search to send the selection

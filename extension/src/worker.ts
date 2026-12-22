@@ -1,3 +1,4 @@
+import { leaveTeam, teamMessage } from './team/service.ts';
 import { deckMessage } from './decks/service.ts';
 import { advanceRecording, observationSchema, type Draft } from './session.ts';
 import { matchView, panelView } from './panel.ts';
@@ -256,7 +257,10 @@ async function receive(message: Command, sender: chrome.runtime.MessageSender, r
         if (key.startsWith('tab:')) await recordingBadge(Number(key.slice(4)), false);
       }
       await chrome.storage.local.remove('owner');
-      await storage.clear();
+      const reset = Object.keys(await storage.get(null)).filter(
+        key => !key.startsWith('team-tab:'),
+      );
+      if (reset.length) await storage.remove(reset);
       return;
     }
     let user: CompanionUser | null;
@@ -272,8 +276,9 @@ async function receive(message: Command, sender: chrome.runtime.MessageSender, r
       const current = await storage.get(null);
       const reset = Object.keys(current).filter(
         key =>
-          (!key.startsWith('selected:') && !key.startsWith('launch:')) ||
-          (current[key] as { owner?: string })?.owner !== user.id,
+          !key.startsWith('team-tab:') &&
+          ((!key.startsWith('selected:') && !key.startsWith('launch:')) ||
+            (current[key] as { owner?: string })?.owner !== user.id),
       );
       if (reset.length) await storage.remove(reset);
       await chrome.storage.local.set({ owner: user.id });
@@ -417,6 +422,15 @@ async function receive(message: Command, sender: chrome.runtime.MessageSender, r
 // uploads. Browser-session storage survives page reloads and worker suspension.
 let queue = Promise.resolve();
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
+  if (message.type === 'team-sync' || message.type === 'team-leave') {
+    if (!sender.tab?.id || sender.frameId !== 0 || !isKarabast(sender.url)) return false;
+    const task =
+      message.type === 'team-leave'
+        ? leaveTeam(sender.tab.id)
+        : teamMessage(message, sender.tab.id);
+    void task.then(respond).catch(() => respond({ error: 503 }));
+    return true;
+  }
   if (message.type === 'decks' || message.type?.startsWith('deck-')) {
     if (sender.tab?.id && sender.frameId === 0 && isKarabast(sender.url)) {
       void deckMessage(message, sender.tab.id)
@@ -438,6 +452,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
   return true;
 });
 chrome.tabs.onRemoved.addListener(id => {
+  void leaveTeam(id).catch(() => {});
   queue = queue
     .then(async () => {
       const key = 'tab:' + id;

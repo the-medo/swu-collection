@@ -31,6 +31,12 @@ Choose your deck
 • Use Play on Karabast on a SWUBASE deck page to open a new tab with that list ready. Choose Current or a saved version in the picker.
 • Start a private best-of-three lobby when Karabast allows it. Change decks in the lobby when deck changes are available.
 
+Play with your team
+• Show your SWUBASE teammates on Karabast and invite one to a private match, even while they’re playing.
+• Spectate teammates who share their live games when Karabast allows spectators.
+• Choose whether to appear online and share match details. Team play works independently of recording.
+• Accept during a match to join your teammate’s private lobby after the match ends.
+
 Review your games
 • Game recording starts off. Turn it on before a two-player game. Games that reach round 2 can be saved with a private visual replay.
 • Check recording status above chat. Save a private note or bookmark a position during play.
@@ -106,15 +112,15 @@ Connect a player’s SWUBASE deck to their Karabast games so they can play that 
 ### Storage permission
 
 ~~~text
-Local extension storage remembers the recording account ID and per-account deck and version choice, automatic loading preference, layout and dismissed notices. Session storage keeps the selected deck, in-progress recording, pending uploads and latest replay reference across page reloads and service worker restarts. This avoids losing a game on a reconnect. Recording can be turned off in the popup.
+Local extension storage remembers the recording account ID and per-account deck and version choice, automatic loading preference, team choice, visibility, layout and dismissed notices. Session storage keeps a temporary team tab ID, selected deck, in-progress recording, pending uploads and latest replay reference across page reloads and service worker restarts. This avoids losing a game on a reconnect. Recording can be turned off in the popup.
 ~~~
 
 ### Host permissions and content scripts
 
 ~~~text
-https://swubase.com/* lets Companion use the existing signed-in session to get the profile, decks, tournament lists and favorites, update favorites, retrieve personal game totals and save completed games, private notes and bookmarks over HTTPS. Chrome manages the session cookie. A content script on this origin enables Play on Karabast after in-app navigation. It handles a click on the deck page and opens a new Karabast tab for that deck.
+https://swubase.com/* lets Companion use the existing signed-in session to get the profile, decks, tournament lists and favorites, update favorites, retrieve personal game totals, exchange team presence, invitations and lobby IDs for accepted matches and opt-in spectating and save completed games, private notes and bookmarks over HTTPS. Chrome manages the session cookie. A content script on this origin enables Play on Karabast after in-app navigation. It handles a click on the deck page and opens a new Karabast tab for that deck.
 
-Content scripts on https://karabast.net/* and https://www.karabast.net/* integrate a deck picker into supported forms and insert the selected deck. They position an extension page above chat and inside the end-game dialog for status, private notes, bookmarks and game summaries. With recording enabled, a packaged main-world script observes inbound game updates on the game WebSocket or polling connection. It must load at document start to see the connection. It extracts structured observations for the player’s replay and statistics. It does not send raw network traffic, chat or credentials to SWUBASE.
+Content scripts on https://karabast.net/* and https://www.karabast.net/* integrate a deck picker into supported forms and insert the selected deck. They position an extension page above chat and inside the end-game dialog for status, private notes, bookmarks and game summaries. When enabled, team controls display teammates and invites, create a private lobby and join the accepted lobby. A separate opt-in shares the lobby ID for live games that allow spectators, including private games. Spectate opens Karabast’s spectator page. With recording or online presence enabled, a packaged main-world script observes inbound game updates on the game WebSocket or polling connection. It must load at document start to see the connection. It extracts structured observations for enabled replays and statistics. Online presence uses a separate projection of game status and optional leader, base, format, game and round. It does not send raw network traffic, chat or credentials to SWUBASE.
 ~~~
 
 ### Remote code
@@ -132,13 +138,13 @@ against the final deployment. Proposed answers for this build follow.
 
 | Category | Selection and reason |
 | --- | --- |
-| Personally identifiable information | Yes. Account ID, name, handle and avatar URL. Tournament lists can include player names. |
-| User activity | Yes. Deck selections, favorites, visible game actions, timing, bookmarks and results. |
+| Personally identifiable information | Yes. Account ID, name, handle, team membership and avatar URL. Tournament lists can include player names. |
+| User activity | Yes. Team invitations, online status, deck selections, favorites, visible game actions, timing, bookmarks and results. |
 | Website content | Yes. Deck lists, tournament data, supported form contents, private note text and structured game observations. |
 | Authentication information | Declare session-based sign-in conservatively. Chrome attaches an existing cookie to SWUBASE requests. Companion never reads the cookie value, passwords or tokens. |
 | Location | Review IP handling by the production API, image providers and access logs. Declare IP addresses under Location if collected. No location permission or GPS lookup. |
 | Web history | No browsing history is requested or logged by Companion. It checks the SWUBASE deck page when launching and the current Karabast connection to identify supported games. Verify production logs do not retain browsing activity. |
-| Personal communications | Private notes are visible only to the recording account. Game messages may contain chat in transit. It is filtered locally and excluded from recordings. Confirm against the final data flow. |
+| Personal communications | Invitations and accepted lobby IDs pass between teammates. Private notes are visible only to the recording account. Game messages may contain chat in transit. It is filtered locally and excluded from recordings. Confirm against the final data flow. |
 | Health, financial and payment data | No. Base health refers to game points. |
 
 Check the certifications only after the publisher confirms there is no

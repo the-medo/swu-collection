@@ -1,3 +1,4 @@
+import { karabastTeamRoute } from './karabast-team.ts';
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { createIntegrationRateLimiter } from '../lib/integration-apps/rateLimit.ts';
@@ -50,6 +51,7 @@ export const karabastRecordingsRoute = new Hono<AuthExtension>()
     if (response) return response;
     await next();
   })
+  .route('/teams', karabastTeamRoute)
   .get('/account', c => {
     const { id, name, displayName, image } = c.get('user')!;
     return c.json({ data: { id, name, displayName, image: image ?? null } });

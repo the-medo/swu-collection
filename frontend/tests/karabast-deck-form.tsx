@@ -117,6 +117,7 @@ export function Form() {
           }}
         >
           {source}
+          <input type="hidden" name="format" value="premier" />
           {['bestOfOne', 'bestOfThree'].map(key => (
             <input
               key={key}

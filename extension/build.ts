@@ -31,6 +31,13 @@ const leaders = Object.fromEntries(
     return [[uid, { title: card.title, art: variant?.image.back }]];
   }),
 );
+const teamCards = Object.fromEntries(
+  Object.entries(cardsByUid).flatMap(([uid, card]) => {
+    if (!card || !['Leader', 'Base'].includes(card.type)) return [];
+    const variant = card.variants[selectDefaultVariant(card) ?? ''];
+    return [[uid, { title: card.title, front: variant?.image.front }]];
+  }),
+);
 const result = await Bun.build({
   entrypoints: ['worker', 'main', 'bridge', 'popup', 'picker', 'launch', 'game'].map(name =>
     join(import.meta.dir, 'src', name + '.ts'),
@@ -40,6 +47,7 @@ const result = await Bun.build({
   format: 'iife',
   define: {
     SWUBASE_LEADERS: JSON.stringify(leaders),
+    SWUBASE_TEAM_CARDS: JSON.stringify(teamCards),
     SWUBASE_ORIGIN: JSON.stringify(origin.origin),
   },
 });
@@ -74,7 +82,7 @@ await Bun.write(
     {
       manifest_version: 3,
       name: 'SWUBASE Companion',
-      version: '0.10.2',
+      version: '0.11.1',
       icons,
       description:
         'Choose SWUBASE decks on Karabast and record Star Wars: Unlimited games for private replays and deck statistics.',
@@ -93,7 +101,7 @@ await Bun.write(
           js: ['launch.js'],
           run_at: 'document_idle',
         },
-        { matches, js: ['picker.js'], run_at: 'document_idle' },
+        { matches, js: ['picker.js'], run_at: 'document_start' },
         { matches, js: ['bridge.js'], run_at: 'document_start' },
         { matches, js: ['main.js'], world: 'MAIN', run_at: 'document_start' },
       ],

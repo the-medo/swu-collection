@@ -58,6 +58,19 @@ export function CompanionGuide({ origin }: { origin: string }) {
             <strong>Card stats</strong>.
           </li>
         </ol>
+        <h3>Play with teammates</h3>
+        <p>
+          If you’re in a team, choose it in Companion. Turn on{' '}
+          <strong>Show online teammates</strong> to replace public lobbies on Karabast. Choose{' '}
+          <strong>Spectate</strong> beside a teammate to watch their live game. You can watch while
+          appearing offline. Games in progress still opens the spectator list.
+        </p>
+        <p>
+          Turn on <strong>Appear online</strong> to send and receive invitations. Choose a SWUBASE
+          deck and invite a teammate for a private match. If they accept during a game, leave both
+          tabs open until the match ends. Finish any Karabast prompts and mark yourself ready in the
+          lobby. You can cancel before joining.
+        </p>
         <h3>Missing deck or replay?</h3>
         <p>
           Check that the deck is accessible and Karabast supports the cards and format. The picker
@@ -73,7 +86,7 @@ export function CompanionGuide({ origin }: { origin: string }) {
       <section className="scroll-mt-6 space-y-4 [&_h3]:pt-2" id="privacy">
         <h2>SWUBASE Companion privacy policy</h2>
         <p>
-          Updated 12 December 2026. This policy covers the SWUBASE Companion Chrome extension. The{' '}
+          Updated 22 December 2026. This policy covers the SWUBASE Companion Chrome extension. The{' '}
           <a href={origin + '/privacy'}>website privacy policy</a> also applies when you visit
           SWUBASE.
         </p>
@@ -97,6 +110,27 @@ export function CompanionGuide({ origin }: { origin: string }) {
           deck or automatically loading your last selection fills in Karabast’s form with the
           exported list, including its name, identifier, cards and quantities. Karabast can read
           this information even for a private deck. This works independently of game recording.
+        </p>
+        <h3>Optional team play</h3>
+        <p>
+          Team controls default to off and work independently of recording. With the panel on,
+          Companion requests the selected team’s roster, display names, avatars and availability.
+          Appear online shares your online or in-game status with that team while Karabast is open.
+          Share match details also sends your leader, base, format, game number and round when
+          available. Turn off Appear online to stop sharing and receiving invitations.
+        </p>
+        <p>
+          <strong>Let teammates spectate</strong> shares the lobby ID with SWUBASE during live games
+          that allow spectators, including private games. A teammate who selects Spectate receives
+          that ID to open Karabast’s spectator page. Karabast controls access. Turning this option
+          off removes the shortcut. It won’t disconnect existing spectators.
+        </p>
+        <p>
+          SWUBASE temporarily keeps a random tab identifier, presence and invitations in server
+          memory. Invitations include both players, format and match length. Only the accepted guest
+          receives the lobby ID to join as a player. Presence expires after 75 seconds without
+          updates. Unanswered invitations expire after 90 seconds. Accepted invitations can wait up
+          to 90 minutes for a match to finish. These features do not require a saved replay.
         </p>
         <h3>Optional game recording</h3>
         <p>
@@ -138,10 +172,10 @@ export function CompanionGuide({ origin }: { origin: string }) {
         <h3>Storage, controls and deletion</h3>
         <p>
           Chrome stores the recording account ID and preferences such as layout, last selected deck
-          and version IDs, automatic loading choice and dismissed notices locally. The current deck,
-          drafts, upload queue and latest replay reference are held in browser session storage.
-          Closing a tab can discard an unfinished game. Restarting Chrome, reloading the extension
-          or turning recording off can clear unsent games.
+          and version IDs, team choice and visibility, automatic loading choice and dismissed
+          notices locally. The current deck, drafts, upload queue and latest replay reference are
+          held in browser session storage. Closing a tab can discard an unfinished game. Restarting
+          Chrome, reloading the extension or turning recording off can clear unsent games.
         </p>
         <p>
           Turn off recording in the popup to stop new recordings. Remove the extension to clear its

@@ -1,3 +1,4 @@
+import { showTeamSettings } from './team/settings.ts';
 import { showTracker } from './tracker.ts';
 import type { CompanionUser } from './worker.ts';
 import type { DeckChoice } from '../../shared/karabast/decks.ts';
@@ -156,6 +157,7 @@ function render(status: Status) {
   deck.querySelector('.art')?.remove();
   get('#deckName').textContent = '';
   summary?.abort();
+  void showTeamSettings(user?.id).catch(() => {});
   if (user) {
     summary = new AbortController();
     // Only the last confirmed deck, and only while it is still accessible.

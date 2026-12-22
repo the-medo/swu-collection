@@ -963,6 +963,7 @@ export function mountPicker(host: HTMLElement, shelf: Shelf, actions: Actions) {
       dialog.close();
     },
     ready: () => applied,
+    current: () => (applied && !busy ? active : undefined),
     showing: () => dialog.open,
   };
 }

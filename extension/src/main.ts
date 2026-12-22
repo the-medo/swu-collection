@@ -1,3 +1,4 @@
+import { teamObserver, guestHandshake, type Signal } from './team/activity.ts';
 import { observer } from './capture.ts';
 
 // Observe only inbound Engine.IO messages for the game connection. Polling
@@ -6,6 +7,40 @@ let enabled = false;
 window.addEventListener('swubase:recording', e => {
   enabled = (e as CustomEvent).detail === true;
 });
+let online = false;
+// A direct lobby join can receive its only handshake before the settings
+// lookup completes. Retain just the confirmation, never a raw lobby packet.
+const lobbyParam = () =>
+  location.pathname.toLowerCase() === '/lobby'
+    ? new URLSearchParams(location.search).get('lobbyId')
+    : null;
+let joining = lobbyParam();
+let handshake: Signal['privateLobby'];
+const publish = (value: Signal) =>
+  window.dispatchEvent(new CustomEvent('swubase:activity', { detail: JSON.stringify(value) }));
+const team = teamObserver(publish);
+window.addEventListener('swubase:presence', e => {
+  online = (e as CustomEvent).detail === true;
+  if (!online) return;
+  team.reset();
+  if (joining && handshake && lobbyParam() === joining)
+    publish({ playing: false, finished: false, privateLobby: handshake });
+  joining = null;
+  handshake = undefined;
+});
+function read(packet: string) {
+  if (enabled) observe(packet);
+  if (online) team(packet);
+  else if (joining) {
+    if (lobbyParam() !== joining) {
+      joining = null;
+      handshake = undefined;
+      return;
+    }
+    for (const part of packet.split('\x1e'))
+      if (part.startsWith('42["lobbystate",')) handshake = guestHandshake(part, joining);
+  }
+}
 window.dispatchEvent(new Event('swubase:ready'));
 const observe = observer(value =>
   window.dispatchEvent(
@@ -28,7 +63,7 @@ window.WebSocket = new Proxy(window.WebSocket, {
     const socket = Reflect.construct(target, args, receiver) as WebSocket;
     if (isGame(args[0]))
       socket.addEventListener('message', e => {
-        if (enabled && typeof e.data === 'string') observe(e.data);
+        if (typeof e.data === 'string') read(e.data);
       });
     return socket;
   },
@@ -40,8 +75,7 @@ XMLHttpRequest.prototype.open = new Proxy(XMLHttpRequest.prototype.open, {
       request.addEventListener(
         'load',
         () => {
-          if (enabled && (!request.responseType || request.responseType === 'text'))
-            observe(request.responseText);
+          if (!request.responseType || request.responseType === 'text') read(request.responseText);
         },
         { once: true },
       );
