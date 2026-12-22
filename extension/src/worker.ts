@@ -338,8 +338,7 @@ async function receive(message: Command, sender: chrome.runtime.MessageSender, r
   const stored = await storage.get([key, pickerKey, pauseKey, noteKey]);
   const session = stored[key] as Session | undefined;
   const selected = stored[pickerKey] as
-    | (Parameters<typeof advanceRecording>[3] & { owner: string })
-    | undefined;
+    (Parameters<typeof advanceRecording>[3] & { owner: string }) | undefined;
   const prior = session?.owner === owner ? session : undefined;
   const draft = advanceRecording(
     prior?.draft,
@@ -421,13 +420,28 @@ async function receive(message: Command, sender: chrome.runtime.MessageSender, r
 // Serialize frame updates and account changes across asynchronous storage and
 // uploads. Browser-session storage survives page reloads and worker suspension.
 let queue = Promise.resolve();
+// Keep a single sync in flight per tab, even across a document reload.
+// A recording upload in another tab must never block the invitation.
+const teamTasks = new Map<number, Promise<void>>();
+function teamTask(tab: number, run: () => Promise<unknown>) {
+  const task = (teamTasks.get(tab) ?? Promise.resolve()).then(run);
+  const tail = task.then(
+    () => {},
+    () => {},
+  );
+  teamTasks.set(tab, tail);
+  void tail.then(() => {
+    if (teamTasks.get(tab) === tail) teamTasks.delete(tab);
+  });
+  return task;
+}
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (message.type === 'team-sync' || message.type === 'team-leave') {
     if (!sender.tab?.id || sender.frameId !== 0 || !isKarabast(sender.url)) return false;
-    const task =
-      message.type === 'team-leave'
-        ? leaveTeam(sender.tab.id)
-        : teamMessage(message, sender.tab.id);
+    const tab = sender.tab.id;
+    const task = teamTask(tab, () =>
+      message.type === 'team-leave' ? leaveTeam(tab) : teamMessage(message, tab),
+    );
     void task.then(respond).catch(() => respond({ error: 503 }));
     return true;
   }
@@ -452,7 +466,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
   return true;
 });
 chrome.tabs.onRemoved.addListener(id => {
-  void leaveTeam(id).catch(() => {});
+  void teamTask(id, () => leaveTeam(id)).catch(() => {});
   queue = queue
     .then(async () => {
       const key = 'tab:' + id;

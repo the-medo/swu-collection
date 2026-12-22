@@ -63,14 +63,7 @@ export type Invitation = {
   bestOf: 1 | 3;
   format: string;
   status:
-    | 'pending'
-    | 'accepted'
-    | 'opening'
-    | 'ready'
-    | 'joined'
-    | 'cancelled'
-    | 'declined'
-    | 'expired';
+    'pending' | 'accepted' | 'opening' | 'ready' | 'joined' | 'cancelled' | 'declined' | 'expired';
   lobbyId?: string;
 };
 export type TeamView = {
@@ -80,3 +73,16 @@ export type TeamView = {
   spectateLobbyId?: string;
   error?: string;
 };
+
+// One connection belongs to exactly one Karabast tab. Authenticate the
+// connection in the first frame so the ticket never enters a URL or access log.
+export const teamSocketScope = z.strictObject({ teamId: z.guid(), client: z.uuid() });
+export const teamSocketMessage = z.discriminatedUnion('type', [
+  z.strictObject({ v: z.literal(1), type: z.literal('team.connect'), ticket: z.uuid() }),
+  z.strictObject({ v: z.literal(1), type: z.literal('team.sync'), input: teamSync }),
+  z.strictObject({ v: z.literal(1), type: z.literal('team.ping') }),
+]);
+export type TeamSocketMessage = z.infer<typeof teamSocketMessage>;
+export type TeamSocketEvent = { v: 1 } & (
+  { type: 'team.connected' | 'team.pong' } | { type: 'team.reply' | 'team.changed'; data: TeamView }
+);

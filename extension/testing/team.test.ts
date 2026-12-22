@@ -1,7 +1,12 @@
 import { expect, test } from 'bun:test';
 import { teamPayload } from '../src/team/service.ts';
 import { teamRooms } from '../../server/lib/karabast-recordings/team.ts';
-import { teamSync, type TeamCommand, type Activity } from '../../shared/karabast/team.ts';
+import {
+  teamSocketMessage,
+  teamSync,
+  type TeamCommand,
+  type Activity,
+} from '../../shared/karabast/team.ts';
 import { teamObserver, type Signal } from '../src/team/activity.ts';
 import { gamePackets } from './game.ts';
 
@@ -354,4 +359,57 @@ test('Worker sends spectator IDs only under the separate player opt-in and accep
   expect(teamPayload({ ...prefs, online: false }, b, msg).data?.command).toEqual(command);
   expect(teamPayload({ ...prefs, show: false }, b, msg).data?.command).toBeUndefined();
   expect(teamPayload(prefs, b, { ...msg, home: false }).data?.command).toBeUndefined();
+});
+
+test('Pushes are read-only and bound to the exact participant tab', () => {
+  const rooms = teamRooms();
+  const send = (user: string, client: string, command?: TeamCommand) =>
+    rooms.sync(
+      room,
+      members,
+      user,
+      { teamId: room.id, client, activity: available, command },
+      1000,
+    )!;
+  send('b', b);
+  send('b', c);
+  const target = send('a', a, invite).invitation!;
+  const guest = rooms.view(room, members, 'b', b)?.invitation ? b : c;
+  expect(rooms.view(room, members, 'b', guest)?.invitation?.status).toBe('pending');
+  expect(rooms.view(room, members, 'b', guest === b ? c : b)?.invitation).toBeUndefined();
+  expect(rooms.view(room, members, 'stranger', guest)).toBeUndefined();
+  const id = target.id;
+  send('b', guest, { type: 'accept', id });
+  send('a', a, { type: 'open', id });
+  const lobbyId = crypto.randomUUID();
+  send('a', a, { type: 'lobby', id, lobbyId });
+  expect(rooms.view(room, members, 'b', guest)?.invitation?.lobbyId).toBe(lobbyId);
+  for (const view of [
+    rooms.view(room, members, 'a', a),
+    rooms.view(room, members, 'b', guest === b ? c : b),
+    rooms.view(room, members, 'c', c),
+  ]) {
+    expect(JSON.stringify(view)).not.toContain(lobbyId);
+  }
+  expect(rooms.touch(room.id, 'a', guest, 60000)).toBe(false);
+  expect(rooms.touch(room.id, 'b', guest, 60000)).toBe(true);
+  expect(rooms.leave(room.id, 'a', guest, 60000)).toBe(false);
+  expect(rooms.prune(76001)).toEqual([room.id]);
+  expect(rooms.view(room, members, 'b', guest)?.invitation?.status).toBe('expired');
+  expect(rooms.leave(room.id, 'b', guest, 76002)).toBe(true);
+});
+
+test('WebSocket sync uses the existing strict privacy contract', () => {
+  const input = { teamId: room.id, client: a, activity: available };
+  const frame = { v: 1, type: 'team.sync', input };
+  expect(teamSocketMessage.safeParse(frame).success).toBe(true);
+  for (const other of [
+    { ...frame, v: 2 },
+    { ...frame, ticket: a },
+    { ...frame, input: { ...input, deck: 'private' } },
+    { ...frame, input: { ...input, spectateLobbyId: c } },
+    { v: 1, type: 'team.ping', client: a },
+  ]) {
+    expect(teamSocketMessage.safeParse(other).success).toBe(false);
+  }
 });

@@ -1,3 +1,4 @@
+import { stopTeamSocket, syncSocket } from './socket.ts';
 import {
   teamSync,
   type TeamInfo,
@@ -21,7 +22,13 @@ type Lease = {
   joining?: string;
   sent?: { id: string; deck: string };
 };
-export type TeamReply = { view?: TeamView; error?: number; deck?: string; attempted?: boolean };
+export type TeamReply = {
+  live?: boolean;
+  view?: TeamView;
+  error?: number;
+  deck?: string;
+  attempted?: boolean;
+};
 
 async function request(owner: string, body?: TeamSync) {
   return fetch(SWUBASE_ORIGIN + '/api/karabast-recordings/teams', {
@@ -44,6 +51,7 @@ export async function listTeams(owner: string): Promise<(TeamInfo & { online: nu
   return Array.isArray(data) ? data : [];
 }
 export async function leaveTeam(tab: number) {
+  stopTeamSocket(tab);
   const key = tabKey(tab);
   const lease = (await chrome.storage.session.get(key))[key] as Lease | undefined;
   if (!lease) return;
@@ -100,9 +108,16 @@ export async function teamMessage(message: TeamMessage, tab: number): Promise<Te
   }
   const body = teamPayload(prefs, lease.client, message);
   if (!body.success) return { error: 400 };
-  const response = await request(owner, body.data);
-  if (!response.ok) return { error: response.status };
-  const view: TeamView = (await response.json()).data;
+  const socket = await syncSocket(tab, owner, body.data);
+  let view: TeamView;
+  if (socket) {
+    if (!socket.view) return { error: socket.error };
+    view = socket.view;
+  } else {
+    const response = await request(owner, body.data);
+    if (!response.ok) return { error: response.status };
+    view = (await response.json()).data;
+  }
   const invitation = view.invitation;
   // Bind the selected deck and version to this invitation across page loads.
   // This reference stays in extension session storage and never enters teamSync.
@@ -121,5 +136,5 @@ export async function teamMessage(message: TeamMessage, tab: number): Promise<Te
     lease.joining = invitation.id;
     await storage.set({ [id]: lease });
   }
-  return { view, deck: lease.sent?.deck, attempted };
+  return { live: socket?.live, view, deck: lease.sent?.deck, attempted };
 }

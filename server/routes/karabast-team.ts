@@ -2,19 +2,18 @@ import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { zValidator } from '@hono/zod-validator';
 import { and, eq } from 'drizzle-orm';
-import { alias } from 'drizzle-orm/pg-core';
 import type { AuthExtension } from '../auth/auth.ts';
 import { db } from '../db';
 import { team } from '../db/schema/team.ts';
 import { teamMember } from '../db/schema/team_member.ts';
-import { user } from '../db/schema/auth-schema.ts';
-import { teamRooms } from '../lib/karabast-recordings/team.ts';
-import { teamSync } from '../../shared/karabast/team.ts';
-import { createIntegrationRateLimiter } from '../lib/integration-apps/rateLimit.ts';
-
-const rooms = teamRooms();
-setInterval(() => rooms.prune(Date.now()), 15000).unref();
-const limit = createIntegrationRateLimiter();
+import { teamSync, teamSocketScope } from '../../shared/karabast/team.ts';
+import {
+  extensionOrigin,
+  issueTeamTicket,
+  limitTeam,
+  onlineCount,
+  syncTeam,
+} from '../lib/karabast-recordings/teamRealtime.ts';
 
 // Mounted inside the Companion admin gate. Both owners and members may play.
 export const karabastTeamRoute = new Hono<AuthExtension>()
@@ -22,7 +21,7 @@ export const karabastTeamRoute = new Hono<AuthExtension>()
     const id = c.get('user')!.id;
     if (c.req.header('X-Swubase-Account') !== id)
       return c.json({ message: 'Account changed.' }, 403);
-    limit(id);
+    limitTeam(id);
     await next();
   })
   .get('/', async c => {
@@ -33,28 +32,27 @@ export const karabastTeamRoute = new Hono<AuthExtension>()
       .where(eq(teamMember.userId, c.get('user')!.id))
       .orderBy(teamMember.joinedAt, team.id);
     const owner = c.get('user')!.id;
-    return c.json({ data: data.map(t => ({ ...t, online: rooms.online(t.id, owner) })) });
+    return c.json({ data: data.map(t => ({ ...t, online: onlineCount(t.id, owner) })) });
+  })
+  .post('/socket', bodyLimit({ maxSize: 512 }), zValidator('json', teamSocketScope), async c => {
+    const owner = c.get('user')!.id;
+    const session = c.get('session');
+    const origin = c.req.header('origin');
+    if (!session) return c.json({ message: 'Unauthorized' }, 401);
+    if (!extensionOrigin(origin)) return c.json({ message: 'Forbidden' }, 403);
+    const scope = c.req.valid('json');
+    const [member] = await db
+      .select({ id: teamMember.teamId })
+      .from(teamMember)
+      .where(and(eq(teamMember.teamId, scope.teamId), eq(teamMember.userId, owner)));
+    if (!member) return c.json({ message: 'Team unavailable.' }, 403);
+    const ticket = issueTeamTicket({ ...scope, origin, owner, sessionId: session.id });
+    return c.json({ ticket });
   })
   .post('/', bodyLimit({ maxSize: 2048 }), zValidator('json', teamSync), async c => {
     const owner = c.get('user')!.id,
       input = c.req.valid('json');
-    // Scope the roster and every action to current membership in the same query.
-    const mine = alias(teamMember, 'mine');
-    const rows = await db
-      .select({ team: team.name, id: user.id, name: user.displayName, image: user.image })
-      .from(mine)
-      .innerJoin(team, eq(team.id, mine.teamId))
-      .innerJoin(teamMember, eq(teamMember.teamId, mine.teamId))
-      .innerJoin(user, eq(user.id, teamMember.userId))
-      .where(and(eq(mine.userId, owner), eq(mine.teamId, input.teamId)))
-      .orderBy(user.displayName, user.id);
-    const first = rows[0];
-    if (!first) return c.json({ message: 'Team unavailable.' }, 403);
-    const data = rooms.sync(
-      { id: input.teamId, name: first.team },
-      rows.map(({ id, name, image }) => ({ id, name: name || 'Player', image })),
-      owner,
-      input,
-    );
+    const data = await syncTeam(input.teamId, { owner, input });
+    if (!data) return c.json({ message: 'Team unavailable.' }, 403);
     return c.json({ data });
   });

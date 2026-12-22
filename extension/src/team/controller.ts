@@ -48,6 +48,7 @@ export function watchTeam(getDeck: (owner: string) => TeamDeck | undefined) {
     owner = '',
     revision = 0;
   let signal: Signal | undefined, model: Model | undefined;
+  let watchdog = false;
   let timer = 0,
     request = false,
     again = false,
@@ -128,6 +129,7 @@ export function watchTeam(getDeck: (owner: string) => TeamDeck | undefined) {
       return;
     }
     clearTimeout(timer);
+    watchdog = delay === 45000;
     timer = window.setTimeout(sync, delay);
   }
   // Only the tab that issued the invitation can submit the native form. A
@@ -281,6 +283,7 @@ export function watchTeam(getDeck: (owner: string) => TeamDeck | undefined) {
         }
         throw Error();
       }
+      if (reply.live) wait = 45000;
       const view = reply.view;
       if (cmd?.type === 'spectate' && home() && !view.error) {
         const lobbyId = z.uuid().safeParse(view.spectateLobbyId);
@@ -312,8 +315,14 @@ export function watchTeam(getDeck: (owner: string) => TeamDeck | undefined) {
       };
       render(model);
       if (i && !terminal(i)) {
-        wait = 2000;
         await advance(i, cmd, epoch, !!reply.attempted);
+        // A restored deck form or the native Return Home button can mount later.
+        if (
+          !reply.live ||
+          (i.status === 'accepted' &&
+            (i.host ? model?.message === selectAgain : signal?.finished && !returning))
+        )
+          wait = 2000;
       }
     } catch {
       if (epoch !== revision) return;
@@ -347,6 +356,7 @@ export function watchTeam(getDeck: (owner: string) => TeamDeck | undefined) {
     if (epoch !== revision) return;
     const teamKeys = keys.filter(k => k.startsWith('team:'));
     if (!teamKeys.length) {
+      if (previous) void send({ type: 'team-leave' }).catch(() => {});
       presence(false);
       return;
     }
@@ -357,6 +367,7 @@ export function watchTeam(getDeck: (owner: string) => TeamDeck | undefined) {
       presence(false);
       if (![401, 403].includes(result?.error))
         timer = window.setTimeout(() => void configure(), 10000);
+      else void send({ type: 'team-leave' }).catch(() => {});
       return;
     }
     const changed = owner !== result.owner;
@@ -383,6 +394,17 @@ export function watchTeam(getDeck: (owner: string) => TeamDeck | undefined) {
     presence(prefs.online);
     wake();
   }
+  chrome.runtime.onMessage.addListener((message, sender, respond) => {
+    if (sender.id !== chrome.runtime.id) return;
+    if (!settings || message.owner !== owner || message.teamId !== settings.teamId) return;
+    if (message.type === 'team-denied') void configure(false);
+    if (message.type === 'team-update') wake();
+    if (message.type === 'team-pulse') {
+      // If the worker disappears this watchdog will reconnect from the tab.
+      if (watchdog && !request) wake(45000);
+      respond(true);
+    }
+  });
   window.addEventListener('swubase:activity', event => {
     const raw = (event as CustomEvent).detail;
     if (typeof raw !== 'string' || raw.length > 1500) return;

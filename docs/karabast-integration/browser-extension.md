@@ -126,10 +126,30 @@ rejects the join or the host reloads during creation, send a new invitation.
 When several Karabast tabs are open, the API prioritizes a running game,
 then the most recently focused eligible tab. Teammates never see tab activity.
 
-The extension polls the account-bound `/api/karabast-recordings/teams` endpoint
-over HTTPS. Every request checks the existing admin gate and current membership.
-The API keeps a short-lived roster and invitations in one process. Presence
-expires after 75 seconds without a heartbeat. Invitations expire after 90
+With either team switch enabled, the service worker opens one WebSocket per
+Karabast tab at `/api/ws/companion`. It obtains a single-use ticket from
+`POST /api/karabast-recordings/teams/socket` using the signed-in admin session
+and account header. A ticket expires in 15 seconds and is bound to the exact
+extension origin, session, account, team and tab. The first frame carries
+the ticket. Keep it out of URLs, logs and page messages.
+
+The worker sends changes and commands on the socket. Each tab gets its own
+view of the roster and its invitations. The server checks session, admin role
+and team membership before delivery. A 20-second heartbeat keeps the worker
+and tab lease alive. The worker checks the browser’s signed-in account on
+that heartbeat, sharing the check between tabs. The API also checks each
+active team every 20 seconds to detect membership and access changes even
+when players are idle. An explicit departure removes
+presence immediately. A broken connection can recover its tab lease for up
+to 75 seconds since the last update.
+
+If a socket is unavailable, the worker falls back to the existing HTTPS
+`/api/karabast-recordings/teams` endpoint at five-second intervals, or two
+seconds during invitations. It retries the socket with increasing delays.
+A lost command reply triggers a state refresh without repeating the command.
+Access denial stops the connection. Completed recordings still use HTTPS.
+
+The API keeps the team state in one process. Invitations expire after 90
 seconds without a reply, after 90 minutes waiting for a match, after 90 seconds
 creating a lobby or after two minutes waiting for the guest. The invitation
 delivers the lobby ID only to the accepted guest tab until joining, cancellation
@@ -418,6 +438,7 @@ Game results and server-provided card counters are preserved.
 ```bash
 bun run extension:check
 bun run test:browser:extension
+bun run test:browser:team
 ```
 
 The browser check requires the running isolated worktree above, a matching

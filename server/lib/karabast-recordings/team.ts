@@ -37,15 +37,25 @@ class Room {
   cooldown = new Map<string, number>();
 
   prune(now: number) {
-    for (const [key, p] of this.presence) if (p.expires <= now) this.presence.delete(key);
+    let changed = false;
+    for (const [key, p] of this.presence)
+      if (p.expires <= now) {
+        this.presence.delete(key);
+        changed = true;
+      }
     for (const [key, t] of this.cooldown) if (t <= now) this.cooldown.delete(key);
     for (const [id, r] of this.invites) {
       if (terminal(r)) {
-        if (r.expires <= now) this.invites.delete(id);
+        if (r.expires <= now) {
+          this.invites.delete(id);
+          changed = true;
+        }
       } else if (r.expires <= now || !this.connected(r.host) || !this.connected(r.guest)) {
         this.finish(r, 'expired', now);
+        changed = true;
       }
     }
+    return changed;
   }
   finish(r: Request, status: 'expired' | 'joined' | 'declined' | 'cancelled', now: number) {
     r.status = status;
@@ -82,17 +92,9 @@ class Room {
     const { client, activity, command } = input;
     const peer = { user, client };
     const members = new Map(roster.map(m => [m.id, m]));
-    const other = (id: string): Teammate => {
-      const current = this.current(id);
-      return {
-        ...members.get(id)!,
-        ...(current?.activity ?? { state: 'offline' as const }),
-        spectateKey: current?.spectator?.key,
-      };
-    };
-    const result: TeamView = { team, members: [] };
     const existing = this.presence.get(client);
-    if (existing && existing.user !== user) return { ...result, error: 'Reconnect to your team.' };
+    if (existing && existing.user !== user)
+      return { team, members: [], error: 'Reconnect to your team.' };
     if (activity.state === 'offline') this.presence.delete(client);
     else {
       // A roster receives only an opaque reference. Replace it on lobby
@@ -113,19 +115,19 @@ class Room {
     }
     for (const [key, p] of this.presence) if (!members.has(p.user)) this.presence.delete(key);
     this.prune(now);
-    result.members = roster.filter(m => m.id !== user).map(m => other(m.id));
+    const response: Pick<TeamView, 'error' | 'spectateLobbyId'> = {};
     if (command?.type === 'spectate') {
       // A teammate can watch while appearing offline. Membership has just
       // been checked for this request, including the target's presence.
       const offer = this.current(command.target)?.spectator;
-      if (this.busy(user)) result.error = 'Finish your invitation before spectating.';
+      if (this.busy(user)) response.error = 'Finish your invitation before spectating.';
       else if (command.target !== user && members.has(command.target) && offer?.key === command.key)
-        result.spectateLobbyId = offer.lobbyId;
-      else result.error = 'This game is no longer available to spectate.';
+        response.spectateLobbyId = offer.lobbyId;
+      else response.error = 'This game is no longer available to spectate.';
       // A new invitation may have arrived between rendering and the click.
       // Keep it in the response even when spectating failed.
     }
-    if (activity.state === 'offline') return result;
+    if (activity.state === 'offline') return { ...this.view(team, roster, peer), ...response };
     if (command?.type === 'invite') {
       const guest = this.current(command.target);
       if (
@@ -134,11 +136,11 @@ class Room {
         command.target === user ||
         activity.state !== 'available'
       ) {
-        result.error = 'This player is unavailable.';
+        response.error = 'This player is unavailable.';
       } else if (this.busy(user) || this.busy(command.target)) {
-        result.error = 'An invitation is already in progress.';
+        response.error = 'An invitation is already in progress.';
       } else if (this.cooldown.has(user)) {
-        result.error = 'Please wait a few seconds before inviting again.';
+        response.error = 'Please wait a few seconds before inviting again.';
       } else {
         this.cooldown.set(user, now + 10 * seconds);
         const id = crypto.randomUUID();
@@ -155,7 +157,7 @@ class Room {
     } else if (command && command.type !== 'spectate') {
       const r = this.invites.get(command.id);
       if (!r || terminal(r) || (!same(r.host, peer) && !same(r.guest, peer))) {
-        result.error = 'This invitation is no longer available.';
+        response.error = 'This invitation is no longer available.';
       } else if (command.type === 'cancel' && (same(r.host, peer) || r.status !== 'pending')) {
         this.finish(r, 'cancelled', now);
       } else if (command.type === 'decline' && same(r.guest, peer) && r.status === 'pending') {
@@ -183,20 +185,42 @@ class Room {
         r.lobbyId === command.lobbyId
       ) {
         this.finish(r, 'joined', now);
-      } else result.error = 'This invitation has changed. Check its current status.';
+      } else response.error = 'This invitation has changed. Check its current status.';
     }
+    return { ...this.view(team, roster, peer), ...response };
+  }
+
+  // A push is a read. Never refresh the recipient's lease, change focus,
+  // repeat a command or include a spectator lookup response in this projection.
+  view(team: TeamInfo, roster: Member[], peer: Peer): TeamView {
+    const { user, client } = peer;
+    const other = (member: Member): Teammate => {
+      const id = member.id;
+      const current = this.current(id);
+      return {
+        ...member,
+        ...(current?.activity ?? { state: 'offline' as const }),
+        spectateKey: current?.spectator?.key,
+      };
+    };
+    const result: TeamView = { team, members: [] };
+    result.members = roster.filter(m => m.id !== user).map(other);
+    const mine = this.presence.get(client);
+    if (!mine || !same(mine, peer)) return result;
+    const activity = mine.activity;
     for (const r of this.invites.values()) {
       const host = same(r.host, peer);
       if (!host && !same(r.guest, peer)) continue;
       const participant = host ? r.guest : r.host;
       const id = participant.user;
-      if (!members.has(id)) continue;
+      const member = roster.find(m => m.id === id);
+      if (!member) continue;
       result.invitation = {
         id: r.id,
         // Bind the handoff to the actual recipient tab. Unrelated tabs
         // (including a spectator) must never take over or block a match.
         other: {
-          ...members.get(id)!,
+          ...member,
           ...(this.presence.get(participant.client)?.activity ?? { state: 'offline' as const }),
         },
         host,
@@ -215,10 +239,12 @@ class Room {
 export function teamRooms() {
   const rooms = new Map<string, Room>();
   function prune(now: number) {
+    const changed: string[] = [];
     for (const [key, room] of rooms) {
-      room.prune(now);
+      if (room.prune(now)) changed.push(key);
       if (!room.presence.size && !room.invites.size && !room.cooldown.size) rooms.delete(key);
     }
+    return changed;
   }
   function sync(team: TeamInfo, roster: Member[], user: string, input: TeamSync, now = Date.now()) {
     if (team.id !== input.teamId || !roster.some(m => m.id === user)) return;
@@ -233,5 +259,22 @@ export function teamRooms() {
       [...peers].filter(p => p.expires > Date.now() && p.user !== except).map(p => p.user),
     ).size;
   }
-  return { sync, prune, online };
+  function view(team: TeamInfo, roster: Member[], user: string, client: string) {
+    if (!roster.some(m => m.id === user)) return;
+    return (rooms.get(team.id) ?? new Room()).view(team, roster, { user, client });
+  }
+  function touch(teamId: string, user: string, client: string, now = Date.now()) {
+    const presence = rooms.get(teamId)?.presence.get(client);
+    if (!presence || presence.user !== user || presence.expires <= now) return false;
+    presence.expires = now + 75 * seconds;
+    return true;
+  }
+  function leave(teamId: string, user: string, client: string, now = Date.now()) {
+    const room = rooms.get(teamId);
+    if (!room || room.presence.get(client)?.user !== user) return false;
+    room.presence.delete(client);
+    room.prune(now);
+    return true;
+  }
+  return { sync, prune, online, view, touch, leave };
 }

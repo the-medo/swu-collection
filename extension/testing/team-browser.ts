@@ -43,6 +43,59 @@ async function player(id: string) {
   });
   contexts.push(context);
   const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
+  // Observe real worker traffic without collecting tickets, frames or lobby IDs.
+  await worker.evaluate(endpoint => {
+    const probe = {
+      connections: 0,
+      pushes: 0,
+      posts: 0,
+      pongs: 0,
+      retired: 0,
+      blocked: false,
+      socket: null as WebSocket | null,
+    };
+    Object.assign(globalThis, { teamProbe: probe });
+    globalThis.fetch = new Proxy(fetch, {
+      apply(target, self, args) {
+        if (String(args[0]) === endpoint && args[1]?.method === 'POST') probe.posts++;
+        return Reflect.apply(target, self, args);
+      },
+    });
+    globalThis.WebSocket = new Proxy(WebSocket, {
+      construct(target, args) {
+        if (new URL(String(args[0])).pathname !== '/api/ws/companion')
+          return Reflect.construct(target, args);
+        if (probe.blocked) throw Error('WebSocket unavailable');
+        const socket = (probe.socket = new target(String(args[0])));
+        socket.addEventListener('close', e => {
+          if (e.code === 4409) probe.retired++;
+        });
+        socket.addEventListener('message', e => {
+          const event = JSON.parse(e.data);
+          if (event.type === 'team.connected') probe.connections++;
+          if (event.type === 'team.changed') probe.pushes++;
+          if (event.type === 'team.pong') probe.pongs++;
+        });
+        return socket;
+      },
+    });
+  }, api);
+  const transport = () =>
+    worker.evaluate(() => {
+      const { connections, pushes, posts, pongs, retired } = (globalThis as any).teamProbe;
+      return { connections, pushes, posts, pongs, retired };
+    });
+  const blockSocket = (blocked: boolean) =>
+    worker.evaluate(value => {
+      const probe = (globalThis as any).teamProbe;
+      probe.blocked = value;
+      if (value) {
+        // The worker observes a broken transport. Simulate a missing close
+        // frame so the server still has the old socket when HTTP takes over.
+        Object.defineProperty(probe.socket, 'close', { value: () => {} });
+        probe.socket.dispatchEvent(new Event('error'));
+      }
+    }, blocked);
   const popup = await context.newPage();
   await popup.setViewportSize({ width: 376, height: 600 });
   const token = crypto.randomUUID();
@@ -83,6 +136,23 @@ async function player(id: string) {
       })
     ).status(),
   ).toBe(403);
+  // A page on the web cannot obtain an extension ticket. Even an extension
+  // must use the current account and a team that account belongs to.
+  const ticketUrl = api + '/socket';
+  const extensionOrigin = worker.url().split('/').slice(0, 3).join('/');
+  const data = { teamId: team, client: crypto.randomUUID() };
+  for (const [requestHeaders, scope] of [
+    [{ ...headers, Origin: origin }, data],
+    [
+      { ...headers, Origin: extensionOrigin },
+      { ...data, teamId: otherTeam },
+    ],
+    [{ 'X-Swubase-Account': 'other', Origin: extensionOrigin }, data],
+  ] as const) {
+    expect(
+      (await context.request.post(ticketUrl, { headers: requestHeaders, data: scope })).status(),
+    ).toBe(403);
+  }
   if (id === users[0])
     await worker.evaluate(
       async ({ id, deck }) => {
@@ -182,6 +252,8 @@ async function player(id: string) {
     show,
     details,
     worker,
+    transport,
+    blockSocket,
     spectate,
     find,
   };
@@ -257,6 +329,24 @@ try {
   state.winHistory.winsPerPlayer.home = 1;
   await g.emit(lobby());
   await h.see('INVITE ACCEPTED');
+  for (const player of [h, g]) {
+    const state = await player.transport();
+    expect(state.connections).toBe(1);
+    expect(state.pushes).toBeGreaterThan(0);
+    expect(state.posts).toBe(0);
+  }
+  // An accepted invitation survives transport loss. Block subsequent upgrades
+  // as well, so passing this requires HTTP polling and a later reconnection.
+  await g.blockSocket(true);
+  await expect
+    .poll(async () => (await g.transport()).posts, { timeout: 8500 })
+    .toBeGreaterThanOrEqual(2);
+  await g.see('Joining after this match');
+  await expect.poll(async () => (await g.transport()).retired).toBe(1);
+  await g.blockSocket(false);
+  await expect
+    .poll(async () => (await g.transport()).connections, { timeout: 12000 })
+    .toBeGreaterThan(1);
   await expect(h.page.locator('output')).toHaveAttribute('data-count', '0');
   expect(new URL(g.page.url()).pathname).toBe('/GameBoard');
   await h.page.reload();
@@ -315,6 +405,8 @@ try {
   await h.see('joined the lobby');
   await g.see('joined the lobby');
   expect(transientFailure).toBe(true);
+  await expect.poll(async () => (await h.transport()).pongs, { timeout: 22000 }).toBeGreaterThan(0);
+  expect((await h.transport()).posts).toBe(0);
   async function inviteFromHome() {
     await g.page.goto('https://karabast.net/');
     await g.see('Nova Squadron');
@@ -373,13 +465,39 @@ try {
   await activeTeam.selectOption(otherTeam);
   await expect(g.spectate).not.toBeChecked();
   await expect(g.online).not.toBeChecked();
+  // Clearing browser cookies leaves the original database session valid.
+  // Its socket must still stop. Exercise this alongside team revocation.
+  await g.show.click();
+  await g.see('Other Squadron');
+  const beforeCookies = await g.transport();
+  await g.context.clearCookies();
+  const beforeRevocation = await h.transport();
   await sql`delete from team_member where team_id=${team} and user_id=${users[0]}`;
-  await expect(h.page.getByText('Public Games')).toBeVisible({ timeout: 10000 });
+  await expect(h.page.getByText('Public Games')).toBeVisible({ timeout: 25000 });
+  await expect(g.page.getByText('Public Games')).toBeVisible({ timeout: 26000 });
+  expect((await g.transport()).posts).toBe(beforeCookies.posts);
+  expect((await g.transport()).connections).toBe(beforeCookies.connections);
+  expect((await h.transport()).posts).toBe(beforeRevocation.posts);
+  expect((await h.transport()).connections).toBe(beforeRevocation.connections);
   await h.popup.reload();
   await expect(h.popup.locator('#account')).toHaveText(h.id);
   await expect(h.popup.locator('#team')).toBeHidden();
+  await sql`update "user" set role='user' where id=${h.id}`;
+  for (const [player, status] of [
+    [h, 403],
+    [g, 401],
+  ] as const) {
+    const response = await player.context.request.post(api + '/socket', {
+      headers: {
+        'X-Swubase-Account': player.id,
+        Origin: player.worker.url().split('/').slice(0, 3).join('/'),
+      },
+      data: { teamId: team, client: crypto.randomUUID() },
+    });
+    expect(response.status()).toBe(status);
+  }
   console.log(
-    'Team controls, private membership, spectator opt-in, Bo3 deferral, native host and guest handoff passed.',
+    'WebSocket push, heartbeat, HTTP fallback, reconnect, cookie and membership revocation, spectator opt-in, Bo3 deferral, native host and guest handoff passed.',
   );
 } finally {
   for (const context of contexts) await context.close();
