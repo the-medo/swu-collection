@@ -33,8 +33,9 @@ export function CompanionGuide({ origin }: { origin: string }) {
           </li>
           <li>
             Use <strong>Play on Karabast</strong> on a SWUBASE deck page to load that list in a new
-            tab. You choose when to join a queue. In the picker, choose <strong>Current</strong> or
-            a saved version when available. Browse folders, favorites and tournament lists. Choose{' '}
+            tab. Choose <strong>Join queue</strong> for Quick Match or <strong>Private Bo3</strong>{' '}
+            for a private lobby. In the picker, choose <strong>Current</strong> or a saved version
+            when available. Browse folders, favorites and tournament lists. Choose{' '}
             <strong>View list</strong> to inspect cards. In a lobby, choose{' '}
             <strong>Import deck</strong> when changes are available.
           </li>
@@ -60,13 +61,13 @@ export function CompanionGuide({ origin }: { origin: string }) {
         </ol>
         <h3>Play with teammates</h3>
         <p>
-          If you’re in a team, choose it in Companion. Turn on{' '}
-          <strong>Show online teammates</strong> to replace public lobbies on Karabast. Choose{' '}
+          If you belong to a SWUBASE team, Companion shows teammates in place of public lobbies. Use
+          the popup to change teams or turn off <strong>Show online teammates</strong>. Choose{' '}
           <strong>Spectate</strong> beside a teammate to watch their live game. You can watch while
           appearing offline. Games in progress still opens the spectator list.
         </p>
         <p>
-          Turn on <strong>Appear online</strong> to send and receive invitations. Choose a SWUBASE
+          Keep <strong>Appear online</strong> on to send and receive invitations. Choose a SWUBASE
           deck and invite a teammate for a private match. If they accept during a game, leave both
           tabs open until the match ends. Finish any Karabast prompts and mark yourself ready in the
           lobby. You can cancel before joining.
@@ -113,11 +114,13 @@ export function CompanionGuide({ origin }: { origin: string }) {
         </p>
         <h3>Optional team play</h3>
         <p>
-          Team controls default to off and work independently of recording. With the panel on,
-          Companion requests the selected team’s roster, display names, avatars and availability.
-          Appear online shares your online or in-game status with that team while Karabast is open.
-          Share match details also sends your leader, base, format, game number and round when
-          available. Turn off Appear online to stop sharing and receiving invitations.
+          All four team controls start on for each team, independently of recording. Companion
+          selects your first team until you choose another in the popup. It remembers your choices
+          for each team in this browser. With the panel on, Companion requests the selected team’s
+          roster, display names, avatars and availability. Appear online shares your online or
+          in-game status with that team while Karabast is open. Share match details also sends your
+          leader, base, format, game number and round when available. Turn off Appear online to stop
+          sharing and receiving invitations.
         </p>
         <p>
           <strong>Let teammates spectate</strong> shares the lobby ID with SWUBASE during live games

@@ -167,23 +167,6 @@ async function player(id: string) {
       },
       { id, deck },
     );
-  await popup.goto(new URL('popup.html', worker.url()).href);
-  const show = popup.getByRole('switch', { name: 'Show online teammates' });
-  const online = popup.getByRole('switch', { name: 'Appear online' });
-  const details = popup.getByRole('switch', { name: 'Share match details' });
-  const spectate = popup.getByRole('switch', { name: 'Let teammates spectate' });
-  await expect(spectate).not.toBeChecked();
-  await expect(spectate).toBeDisabled();
-  await expect(show).toBeVisible();
-  await expect(show).not.toBeChecked();
-  await expect(details).toBeDisabled();
-  await show.click();
-  await expect(show).toBeChecked();
-  await online.click();
-  await expect(online).toBeChecked();
-  await details.click();
-  await expect(details).toBeChecked();
-  await expect(popup.locator('#action')).not.toBeChecked();
   const page = await context.newPage();
   const cdp = await context.newCDPSession(page);
   const tree = async () => (await cdp.send('Accessibility.getFullAXTree')).nodes;
@@ -244,6 +227,19 @@ async function player(id: string) {
         }),
     );
   }
+  // The first Karabast visit must discover membership before the popup ever opens.
+  if (id === users[0]) {
+    await page.goto('https://karabast.net/?tabs');
+    await see('Nova Squadron');
+    await expect(page.getByText('Public Games')).toBeHidden();
+  }
+  await popup.goto(new URL('popup.html', worker.url()).href);
+  const show = popup.getByRole('switch', { name: 'Show online teammates' });
+  const online = popup.getByRole('switch', { name: 'Appear online' });
+  const details = popup.getByRole('switch', { name: 'Share match details' });
+  const spectate = popup.getByRole('switch', { name: 'Let teammates spectate' });
+  for (const toggle of [show, online, details, spectate]) await expect(toggle).toBeChecked();
+  await expect(popup.locator('#action')).not.toBeChecked();
   return {
     id,
     page,
@@ -273,9 +269,6 @@ try {
   await sql`insert into deck_card(deck_id,card_id,quantity,board) values(${deck},'battlefield-marine',3,1)`;
   const h = await player(users[0]),
     g = await player(users[1]);
-  await h.page.goto('https://karabast.net/?tabs');
-  await h.see('Nova Squadron');
-  await expect(h.page.getByText('Public Games')).toBeHidden();
   await h.press('Games in progress');
   await expect(h.page.getByText('Spectate')).toBeVisible();
   await expect(h.page.getByText('Available Lobbies')).toBeHidden();
@@ -298,9 +291,7 @@ try {
   await g.emit(lobby() + '\x1e' + packets[1]);
   await h.see('Bo3 · G1');
   const watch = 'Spectate ' + users[1];
-  expect(await h.find(watch)).toBeUndefined();
-  // Spectating has its own opt-in. The viewer can appear offline.
-  await g.spectate.click();
+  // Spectating starts on. Opting out removes the link without hiding details.
   await h.see(watch);
   await g.spectate.click();
   await expect.poll(async () => !!(await h.find(watch)), { timeout: 10000 }).toBe(false);
@@ -524,7 +515,7 @@ try {
     ).status(),
   ).toBe(200);
   testDeadline = undefined;
-  // A second team must not inherit active sharing switches.
+  // Each team starts with its own defaults and remembers explicit opt-outs.
   await sql`insert into team(id,name) values(${otherTeam},'Other Squadron')`;
   await sql`insert into team_member(team_id,user_id) values(${otherTeam},${users[1]})`;
   await g.popup.reload();
@@ -542,12 +533,43 @@ try {
   await expect(activeTeam).toHaveValue(team);
   await expect(g.spectate).toBeChecked();
   await g.popup.reload();
-  await activeTeam.selectOption(otherTeam);
-  await expect(g.spectate).not.toBeChecked();
+  await g.online.click();
   await expect(g.online).not.toBeChecked();
+  await expect(g.spectate).toBeDisabled();
+  await expect(g.details).toBeDisabled();
+  await activeTeam.selectOption(otherTeam);
+  await expect(g.online).toBeChecked();
+  await expect(g.spectate).toBeChecked();
+  await activeTeam.selectOption(team);
+  await expect(g.online).not.toBeChecked();
+  await g.popup.reload();
+  await expect(g.online).not.toBeChecked();
+  await activeTeam.selectOption(otherTeam);
+  await expect(g.online).toBeChecked();
+  // Upgrade a 0.13 account after it lost its selected team. Rejoining
+  // must not silently enable sharing for a team the user opted out of.
+  await sql`delete from team_member where team_id=${team} and user_id=${g.id}`;
+  await g.worker.evaluate(
+    async ({ id, teamId }) => {
+      await chrome.storage.local.remove('team-choices:' + id);
+      await chrome.storage.local.set({
+        ['team:' + id]: { teamId, show: true, online: false, details: false, spectate: false },
+      });
+    },
+    { id: g.id, teamId: team },
+  );
+  await g.popup.reload();
+  await expect(g.popup.locator('#team')).toContainText('Other Squadron');
+  await expect(g.online).toBeChecked();
+  await sql`insert into team_member(team_id,user_id) values(${team},${g.id})`;
+  await g.popup.reload();
+  await activeTeam.selectOption(team);
+  await expect(g.show).toBeChecked();
+  for (const toggle of [g.online, g.details, g.spectate]) await expect(toggle).not.toBeChecked();
+  await activeTeam.selectOption(otherTeam);
+  await expect(g.online).toBeChecked();
   // Clearing browser cookies leaves the original database session valid.
   // Its socket must still stop. Exercise this alongside team revocation.
-  await g.show.click();
   await g.see('Other Squadron');
   const beforeCookies = await g.transport();
   await g.context.clearCookies();
@@ -562,6 +584,10 @@ try {
   await h.popup.reload();
   await expect(h.popup.locator('#account')).toHaveText(h.id);
   await expect(h.popup.locator('#team')).toBeHidden();
+  await h.page.reload();
+  await expect(h.page.getByText('Public Games')).toBeVisible();
+  await expect(h.page.locator('input[type=text]').first()).toHaveValue(/Sabine Rush/);
+  expect((await h.transport()).connections).toBe(beforeRevocation.connections);
   await sql`update "user" set role='user' where id=${h.id}`;
   for (const [player, status] of [
     [h, 403],
@@ -585,7 +611,7 @@ try {
     ).toBe(status);
   }
   console.log(
-    'WebSocket push, heartbeat, HTTP fallback, reconnect, cookie and membership revocation, spectator opt-in, Bo3 deferral, native host and guest handoff passed.',
+    'WebSocket push, heartbeat, HTTP fallback, reconnect, cookie and membership revocation, team defaults and spectator opt-out, Bo3 deferral, native host and guest handoff passed.',
   );
 } finally {
   if (testDeadline)

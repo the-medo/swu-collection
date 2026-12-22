@@ -344,7 +344,7 @@ test('A spectator click racing an invitation preserves the invitation and deck b
   }
 });
 
-test('Worker sends spectator IDs only under the separate player opt-in and accepts watch commands from the panel', () => {
+test('Worker sends spectator IDs only when spectator sharing is enabled and accepts watch commands from the panel', () => {
   const incoming = { activity: playing, spectateLobbyId: a };
   const prefs = { teamId: room.id, show: true, online: true, details: false };
   const on = { ...prefs, spectate: true };

@@ -267,9 +267,14 @@ footer,
 .primary:not(:disabled):hover {
   background: color-mix(in srgb, var(--accent) 82%, white);
 }
+.shortcuts {
+  display: flex;
+  gap: 7px;
+}
 .quick {
   flex: none;
-  padding: 0 12px;
+  padding: 0 10px;
+  white-space: nowrap;
   min-height: 40px;
   gap: 6px;
   background: var(--tone);
@@ -1300,17 +1305,23 @@ aside .art {
     padding: 6px 14px;
   }
 }
-@container (max-width:480px) {
+@container (max-width:650px) {
   .line {
     flex-wrap: wrap;
   }
   .line .trigger {
     flex-basis: 100%;
   }
-  .line .quick {
+  .shortcuts {
     width: 100%;
-    min-height: 34px;
+    flex-wrap: wrap;
   }
+  .line .quick {
+    flex: 1 1 112px;
+    min-height: 38px;
+  }
+}
+@container (max-width:480px) {
   .trigger .art {
     --card: 54px;
   }

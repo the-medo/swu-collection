@@ -8,7 +8,7 @@ import {
   type TeamCommand,
   type Teammate,
 } from '../../../shared/karabast/team.ts';
-import { keyFor, type Settings, type TeamReply } from './service.ts';
+import type { Settings, TeamReply } from './service.ts';
 import { teamUI, terminal, type Model } from './view.ts';
 import type { TeamDeck } from '../decks/host.ts';
 import type { Signal } from './activity.ts';
@@ -372,15 +372,7 @@ export function watchTeam(getDeck: (owner: string) => TeamDeck | undefined) {
       signal = undefined;
       return;
     }
-    const keys = await chrome.storage.local.getKeys();
-    if (epoch !== revision) return;
-    const teamKeys = keys.filter(k => k.startsWith('team:'));
-    if (!teamKeys.length) {
-      if (previous) void send({ type: 'team-leave' }).catch(() => {});
-      presence(false);
-      return;
-    }
-    const result = await send({ type: 'deck-account' }).catch(() => null);
+    const result = await send({ type: 'team-config' }).catch(() => null);
     if (epoch !== revision) return;
     if (!result?.owner) {
       signal = undefined;
@@ -393,9 +385,7 @@ export function watchTeam(getDeck: (owner: string) => TeamDeck | undefined) {
     const changed = owner !== result.owner;
     if (owner && changed) signal = undefined;
     owner = result.owner;
-    const key = keyFor(owner);
-    const prefs = (await chrome.storage.local.get(key))[key] as Settings | undefined;
-    if (epoch !== revision) return;
+    const prefs: Settings | undefined = result.prefs;
     if (changed || !prefs?.online || prefs.teamId !== previous?.teamId) {
       sent = undefined;
       creating = joining = dismissed = '';

@@ -49,6 +49,7 @@ const identity = (d: DeckChoice) =>
     el('strong', '', d.name + (d.versionNumber ? ' · v' + d.versionNumber : '')),
     el('span', 'byline', d.leader, ' · ', d.base),
   );
+type Shortcut = (deck: DeckChoice) => Promise<void>;
 type Actions = {
   versions?: (id: string) => Promise<{ id: string; number: number }[]>;
   snapshot?: (id: string) => Promise<DeckChoice | undefined>;
@@ -59,7 +60,8 @@ type Actions = {
   list: (id: string) => Promise<DeckListItem[]>;
   lobby?: boolean;
   dismissAutoNotice?: () => void;
-  privateBo3?: (deck: DeckChoice) => Promise<void>;
+  privateBo3?: Shortcut;
+  joinQueue?: Shortcut;
   apply: (deck: DeckChoice, automatic: boolean) => Promise<void>;
   layout: (layout: Layout) => void;
   native: () => void;
@@ -299,16 +301,41 @@ export function mountPicker(host: HTMLElement, shelf: Shelf, actions: Actions) {
       label,
     );
     const line = el('div', 'line', trigger);
-    if (actions.privateBo3 && active && applied) {
-      const quick = button(
-        'quick',
-        'Private Bo3',
-        e => void launch(e, quick),
-        icon('lock'),
-        'Private Bo3',
-      );
-      quick.title = 'Create a private best-of-three lobby with this deck';
-      line.append(quick);
+    if (active && applied && (actions.joinQueue || actions.privateBo3)) {
+      const shortcuts = el('div', 'shortcuts');
+      const add = (
+        run: Shortcut,
+        name: string,
+        title: string,
+        symbol: 'swords' | 'lock',
+        label = name,
+      ) => {
+        const quick = button(
+          'quick',
+          label,
+          e => void launch(e, run, shortcuts),
+          icon(symbol),
+          name,
+        );
+        quick.title = title;
+        shortcuts.append(quick);
+      };
+      if (actions.joinQueue)
+        add(
+          actions.joinQueue,
+          'Join queue',
+          'Join Quick Match with this deck',
+          'swords',
+          'Join queue with selected deck',
+        );
+      if (actions.privateBo3)
+        add(
+          actions.privateBo3,
+          'Private Bo3',
+          'Create a private best-of-three lobby with this deck',
+          'lock',
+        );
+      line.append(shortcuts);
     }
     inline.replaceChildren(el('div', 'meta', brand(), badge, native), line);
     if (dismissNotice && active && !actions.lobby)
@@ -332,23 +359,22 @@ export function mountPicker(host: HTMLElement, shelf: Shelf, actions: Actions) {
         ),
       );
   }
-  async function launch(e: MouseEvent, quick: HTMLButtonElement) {
-    if (!e.isTrusted || busy || !active || !applied || !actions.privateBo3 || quick.disabled)
-      return;
+  async function launch(e: MouseEvent, run: Shortcut, shortcuts: HTMLElement) {
+    const buttons = shortcuts.querySelectorAll('button');
+    if (!e.isTrusted || busy || !active || !applied || shortcuts.querySelector(':disabled')) return;
     busy = true;
-    quick.disabled = true;
+    const disable = (value: boolean) => buttons.forEach(b => (b.disabled = value));
+    disable(true);
     inlineError.textContent = '';
     box.setAttribute('aria-busy', 'true');
     try {
-      await actions.privateBo3(active);
-      // The native submission may wait for a Karabast prompt or server response.
-      window.setTimeout(() => {
-        quick.disabled = false;
-      }, 4000);
+      await run(active);
+      // A native prompt or server response may still be pending.
+      window.setTimeout(() => disable(false), 4000);
     } catch (error) {
-      quick.disabled = false;
+      disable(false);
       inlineError.textContent =
-        error instanceof Error ? error.message : 'Could not create the lobby.';
+        error instanceof Error ? error.message : 'Could not start the game.';
     } finally {
       busy = false;
       box.removeAttribute('aria-busy');

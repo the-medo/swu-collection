@@ -14,7 +14,7 @@ export type Settings = {
   details: boolean;
   spectate?: boolean;
 };
-export const keyFor = (owner: string) => 'team:' + owner;
+const keyFor = (owner: string) => 'team:' + owner;
 const tabKey = (tab: number) => 'team-tab:' + tab;
 type Lease = {
   owner: string;
@@ -45,16 +45,44 @@ async function request(owner: string, body?: TeamSync) {
     body: body ? JSON.stringify(body) : undefined,
   });
 }
-export async function listTeams(
+async function listTeams(
   owner: string,
 ): Promise<{ teams: (TeamInfo & { online: number })[]; maintenance?: TeamMaintenance }> {
   const res = await request(owner);
-  if (!res.ok) return { teams: [] };
+  if (res.status === 401 || res.status === 403) return { teams: [] };
+  if (!res.ok) throw Error('Could not load teams.');
   const { data, maintenance } = await res.json();
   return {
     teams: Array.isArray(data) ? data : [],
     maintenance: maintenance && localWindow(maintenance),
   };
+}
+// Keep the existing account key for upgrades. Only a confirmed membership
+// may get defaults, and switching back restores any previous opt-outs.
+export async function teamSettings(owner: string) {
+  const { teams, maintenance } = await listTeams(owner);
+  if (!teams.length) return;
+  const key = keyFor(owner);
+  const historyKey = 'team-choices:' + owner;
+  const stored = await chrome.storage.local.get([key, historyKey]);
+  const saved = stored[key] as Settings | undefined;
+  const choices = (stored[historyKey] ?? {}) as Record<string, Settings>;
+  if (saved) choices[saved.teamId] = saved;
+  function forTeam(teamId: string): Settings {
+    return choices[teamId] ?? { teamId, online: true, show: true, details: true, spectate: true };
+  }
+  async function save(next: Settings) {
+    // Save the previous team's choices too, even on an automatic fallback
+    // from a pre-0.14 installation with only the active team key.
+    await chrome.storage.local.set({
+      [key]: next,
+      [historyKey]: { ...choices, [next.teamId]: next },
+    });
+    choices[next.teamId] = next;
+  }
+  const prefs = forTeam(teams.find(t => t.id === saved?.teamId)?.id ?? teams[0].id);
+  if (saved?.teamId !== prefs.teamId) await save(prefs);
+  return { teams, maintenance, prefs, forTeam, save };
 }
 export async function leaveTeam(tab: number) {
   stopTeamSocket(tab);
@@ -71,7 +99,7 @@ export async function leaveTeam(tab: number) {
 type TeamMessage = Partial<TeamSync> & { owner?: string; deck?: string; home?: boolean };
 export function teamPayload(prefs: Settings, client: string, message: TeamMessage) {
   const { command } = message;
-  // Don't forward page events, raw observations or details without the separate opt-in.
+  // Don't forward page events, raw observations or details when sharing is disabled.
   const activity = !prefs.online
     ? { state: 'offline' }
     : message.activity?.state === 'playing' && !prefs.details

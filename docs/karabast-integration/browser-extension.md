@@ -111,14 +111,19 @@ sharing** for details about automatic deck loading and saved games.
 ## Teammate invitations
 
 Both players need Companion access and membership in the same SWUBASE team.
-In the extension popup, choose an active team if you have several. Team controls
-default to off. Switching teams resets the switches. **Show online teammates**
+Companion checks membership when Karabast opens, even before you open the popup.
+It selects your first team if you have no active selection. All four settings
+start on for each team. Use the popup to change teams or turn individual settings
+off. Companion remembers your choices per account and team in this browser.
+Without a team, the switches stay hidden and Public Games stays in place.
+
+**Show online teammates**
 replaces Public Games on Karabast’s homepage. **Games in progress** still opens
 the native spectator list. **Appear online** enables invitations and shares your
 availability while Karabast is open. **Share match details** optionally adds
 leader, base, format, game and round. These controls are separate from recording.
 
-Turn on **Appear online** and **Let teammates spectate** to share live games
+**Appear online** and **Let teammates spectate** together share live games
 that allow spectators, including private games. The **Spectate** button appears
 beside **Invite** during play. It disappears between games and at game end.
 Viewers can appear offline. The roster carries a temporary reference. On click,
@@ -166,7 +171,7 @@ The API keeps the team state in one process. Invitations expire after 90
 seconds without a reply, after 90 minutes waiting for a match, after 90 seconds
 creating a lobby or after two minutes waiting for the guest. The invitation
 delivers the lobby ID only to the accepted guest tab until joining, cancellation
-or expiry. Sharing a live game with spectators is a separate opt-in.
+or expiry. Spectator sharing has its own switch.
 A restart drops invitations. Use shared ephemeral storage before adding API
 replicas. Run `bun run test:browser:team` with the local extension build and
 worktree running to exercise two isolated profiles against fabricated Karabast
@@ -235,6 +240,11 @@ All layouts support search, format filters and **Karabast controls** to
 restore the original form. Choose **Select deck** to change the selection.
 The native JSON parser may reject long decks or unsupported card IDs. The
 original form stays available on unfamiliar layouts and when signed out of SWUBASE.
+
+With a deck ready, choose **Join queue** to refresh that deck or saved version
+and submit Karabast’s Quick Match form with its current settings. If Create Lobby
+is open, Companion switches to Quick Match first. A disabled or missing queue
+button stops the shortcut.
 
 **Private Bo3** refreshes the selected deck and switches to Create Lobby.
 The shortcut uses Karabast's current format and checks the Private and

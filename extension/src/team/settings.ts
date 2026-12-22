@@ -1,5 +1,5 @@
 import { el, icon } from '../decks/elements.ts';
-import { keyFor, listTeams, type Settings } from './service.ts';
+import { teamSettings, type Settings } from './service.ts';
 
 let revision = 0;
 export async function showTeamSettings(owner?: string) {
@@ -8,28 +8,16 @@ export async function showTeamSettings(owner?: string) {
   box.hidden = true;
   box.replaceChildren();
   if (!owner) return;
-  const key = keyFor(owner);
-  const [{ teams, maintenance }, stored] = await Promise.all([
-    listTeams(owner),
-    chrome.storage.local.get(key),
-  ]);
-  if (current !== revision || !teams.length) return;
-  const saved = stored[key] as Settings | undefined;
-  const initial = teams.find(t => t.id === saved?.teamId);
-  const defaults = (teamId: string): Settings => ({
-    teamId,
-    online: false,
-    show: false,
-    details: false,
-    spectate: false,
-  });
-  let prefs = initial && saved ? saved : defaults(teams[0].id);
+  const config = await teamSettings(owner);
+  if (current !== revision || !config) return;
+  const { teams, maintenance, forTeam, save: persist } = config;
+  let prefs = config.prefs;
   const heading = el('div', 'line', icon('team'));
   const select = teams.length > 1 ? el('select') : undefined;
   if (select) {
     select.setAttribute('aria-label', 'Active team');
     for (const t of teams) select.add(new Option(t.name, t.id));
-    select.onchange = () => void save(defaults(select.value));
+    select.onchange = () => void save(forTeam(select.value));
     heading.append(select);
   } else heading.append(el('strong', '', teams[0].name));
   const count = el('small');
@@ -93,7 +81,7 @@ export async function showTeamSettings(owner?: string) {
   }
   async function save(next: Settings) {
     try {
-      await chrome.storage.local.set({ [key]: next });
+      await persist(next);
       prefs = next;
       paint();
     } catch {

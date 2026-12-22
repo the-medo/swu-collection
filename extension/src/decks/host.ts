@@ -5,6 +5,7 @@ import {
   available,
   controls,
   createPrivate,
+  joinQueue,
   lobbyFormat,
   modeAllowed,
   frame,
@@ -140,6 +141,14 @@ function install(
       throw Error(unavailable);
     }
   }
+  function shortcut(launch: typeof joinQueue) {
+    return async (deck: DeckChoice) => {
+      // Recheck the account and refetch any edits before submitting a native form.
+      const json = await exportDeck(deck.versionId ?? deck.id);
+      await writeDeck(json);
+      await launch(surface, () => matches(json));
+    };
+  }
   const picker = mountPicker(host, shelf, {
     versions: async id => (await request({ type: 'deck-versions', id, owner }))?.data ?? [],
     snapshot: async id => (await request({ type: 'deck-summary', id, owner }))?.data,
@@ -150,14 +159,8 @@ function install(
         }
       : undefined,
     native: restore,
-    privateBo3: surface.create
-      ? async deck => {
-          // Recheck the account and refetch any edits before creating the lobby.
-          const json = await exportDeck(deck.versionId ?? deck.id);
-          await writeDeck(json);
-          await createPrivate(surface, () => matches(json));
-        }
-      : undefined,
+    privateBo3: surface.create ? shortcut(createPrivate) : undefined,
+    joinQueue: surface.queue ? shortcut(joinQueue) : undefined,
     layout: layout => {
       void request({ type: 'deck-layout', layout, owner }).catch(() => {});
     },

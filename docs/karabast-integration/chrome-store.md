@@ -29,12 +29,12 @@ Choose your deck
 • Inspect the main deck and sideboard with card images and copy counts.
 • Explore available tournament brackets and top-cut lists from the current Premier meta. Favorite a list or play it directly.
 • Use Play on Karabast on a SWUBASE deck page to open a new tab with that list ready. Choose Current or a saved version in the picker.
-• Start a private best-of-three lobby when Karabast allows it. Change decks in the lobby when deck changes are available.
+• Join Quick Match or start a private best-of-three lobby with your selected deck. Change decks in the lobby when deck changes are available.
 
 Play with your team
 • Show your SWUBASE teammates on Karabast and invite one to a private match, even while they’re playing.
 • Spectate teammates who share their live games when Karabast allows spectators.
-• Choose whether to appear online and share match details. Team play works independently of recording.
+• All four team settings start on for team members. Use the popup to change teams or turn off the roster, online status, match details or spectating, including for private games.
 • Accept during a match to join your teammate’s private lobby after the match ends.
 
 Review your games
@@ -124,9 +124,9 @@ Chrome wakes the extension worker to retry pending game uploads after a network 
 ### Host permissions and content scripts
 
 ~~~text
-https://swubase.com/* lets Companion use the existing signed-in session to get the profile, decks, tournament lists and favorites, update favorites, retrieve personal game totals and save completed games, private notes and bookmarks over HTTPS. Team play uses a secure WebSocket to SWUBASE with HTTPS fallback for presence, invitations and lobby IDs for accepted matches and opt-in spectating. Chrome manages the session cookie. A content script on this origin enables Play on Karabast after in-app navigation. It handles a click on the deck page and opens a new Karabast tab for that deck.
+https://swubase.com/* lets Companion use the existing signed-in session to get the profile, decks, tournament lists and favorites, update favorites, retrieve personal game totals and save completed games, private notes and bookmarks over HTTPS. Team play uses a secure WebSocket to SWUBASE with HTTPS fallback for presence, invitations and lobby IDs for accepted matches and spectating when enabled. Chrome manages the session cookie. A content script on this origin enables Play on Karabast after in-app navigation. It handles a click on the deck page and opens a new Karabast tab for that deck.
 
-Content scripts on https://karabast.net/* and https://www.karabast.net/* integrate a deck picker into supported forms and insert the selected deck. They position an extension page above chat and inside the end-game dialog for status, private notes, bookmarks and game summaries. When enabled, team controls display teammates and invites, create a private lobby and join the accepted lobby. A separate opt-in shares the lobby ID for live games that allow spectators, including private games. Spectate opens Karabast’s spectator page. With recording or online presence enabled, a packaged main-world script observes inbound game updates on the game WebSocket or polling connection. It must load at document start to see the connection. It extracts structured observations for enabled replays and statistics. Online presence uses a separate projection of game status and optional leader, base, format, game and round. It does not send raw network traffic, chat or credentials to SWUBASE.
+Content scripts on https://karabast.net/* and https://www.karabast.net/* integrate a deck picker into supported forms and insert the selected deck. They position an extension page above chat and inside the end-game dialog for status, private notes, bookmarks and game summaries. When enabled, team controls display teammates and invites, create a private lobby and join the accepted lobby. For SWUBASE team members all four settings start on. The spectator setting shares the lobby ID for live games that allow spectators, including private games. Spectate opens Karabast’s spectator page. With recording or online presence enabled, a packaged main-world script observes inbound game updates on the game WebSocket or polling connection. It must load at document start to see the connection. It extracts structured observations for enabled replays and statistics. Online presence uses a separate projection of game status and optional leader, base, format, game and round. It does not send raw network traffic, chat or credentials to SWUBASE.
 ~~~
 
 ### Remote code

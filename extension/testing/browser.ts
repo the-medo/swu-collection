@@ -108,8 +108,13 @@ try {
   expect((await context.request.get(api + '/decks')).status()).toBe(401);
   await login(ids[0]);
   await testDeckPicker(context, sql, ids[0], api);
+  // A signed-in admin without a team keeps Karabast's original public games.
+  expect(await worker.evaluate(() => chrome.storage.local.getKeys())).not.toContain(
+    'team:' + ids[0],
+  );
   await popup.reload();
   await expect(popup.locator('#account')).toHaveText('Replay tester');
+  await expect(popup.locator('#team')).toBeHidden();
   await expect(popup.locator('#handle')).toHaveText('@' + ids[0]);
   await expect(popup.locator('#avatar')).toBeVisible();
   await expect(popup.locator('#avatar img')).toHaveAttribute('src', avatarUrl);
