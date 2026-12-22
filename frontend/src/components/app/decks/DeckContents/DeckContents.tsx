@@ -68,6 +68,13 @@ const getDeckCardsKarabastMessage = (count: number) =>
 const getLeaderBaseKarabastMessage = (count: number) =>
   `${count} leader/base ${count === 1 ? 'card is' : 'cards are'} not implemented in Karabast.`;
 
+function subscribeToCompanion(onReady: () => void) {
+  window.addEventListener('swubase:companion-ready', onReady);
+  return () => window.removeEventListener('swubase:companion-ready', onReady);
+}
+
+const isCompanionReady = () => document.documentElement.dataset.swubaseCompanion === 'ready';
+
 const DeckContents: React.FC<DeckContentsProps> = ({
   deckId,
   setDeckId,
@@ -94,7 +101,11 @@ const DeckContents: React.FC<DeckContentsProps> = ({
   const [localTab, setLocalTab] = useState<DeckDetailTab>('decklist');
   const subpages = useRef<HTMLDivElement>(null);
   const user = useUser();
-  const canLaunchKarabast = useRole()('admin');
+  const isAdmin = useRole()('admin');
+  const companionReady = React.useSyncExternalStore(subscribeToCompanion, isCompanionReady);
+  const canLaunchKarabast =
+    isAdmin && companionReady && !embedded && !deckbuilder && !!user && !!detail;
+  const sharingId = React.useId();
   const { data: collectionInfoInDecks } = useGetUserSetting('collectionInfoInDecks');
   const requestedTab = tab ?? localTab;
   const tabsValue =
@@ -324,16 +335,16 @@ const DeckContents: React.FC<DeckContentsProps> = ({
                             </div>
                           </NavigationMenuItem>
                         )}
-                        {!articleTab &&
-                          !embedded &&
-                          !deckbuilder &&
-                          user &&
-                          detail &&
-                          canLaunchKarabast && (
-                            <NavigationMenuItem>
-                              <KarabastPlayButton key={deckId} deckId={deckId} owner={user.id} />
-                            </NavigationMenuItem>
-                          )}
+                        {!articleTab && canLaunchKarabast && (
+                          <NavigationMenuItem>
+                            <KarabastPlayButton
+                              key={deckId}
+                              deckId={deckId}
+                              owner={user.id}
+                              sharingId={sharingId}
+                            />
+                          </NavigationMenuItem>
+                        )}
                         {!articleTab && !reference?.versionId && (
                           <NavigationMenuItem>
                             <div className="w-full flex justify-center bg-background rounded-md">
@@ -374,6 +385,14 @@ const DeckContents: React.FC<DeckContentsProps> = ({
               {!compact && !articleTab && (
                 <div className="flex flex-wrap gap-4 items-center max-lg:justify-center w-full">
                   <DeckBoardCardCounts deckId={deckId} />
+                  {canLaunchKarabast && (
+                    <small
+                      id={sharingId}
+                      className="text-xs text-muted-foreground max-lg:text-center"
+                    >
+                      Playing on Karabast shares this list now and on future visits.
+                    </small>
+                  )}
                 </div>
               )}
               {!articleTab && karabastUnimplementedDeckCardsCount > 0 && (

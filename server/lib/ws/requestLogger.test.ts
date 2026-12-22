@@ -81,6 +81,7 @@ test('real upgrades are summarized by endpoint; messages add no request logs', a
   try {
     for (const path of [
       '/api/ws/events',
+      '/api/ws/companion',
       '/api/ws/invitations/crossfire',
       '/api/ws/invitations/crossfire',
       '/api/ws/game-results',
@@ -104,6 +105,7 @@ test('real upgrades are summarized by endpoint; messages add no request logs', a
     expect(lines).toHaveLength(1);
     expect(lines[0]).toContain('WebSocket upgrade requests');
     expect(lines[0]).toContain('app-events=1');
+    expect(lines[0]).toContain('companion=1');
     expect(lines[0]).toContain('crossfire-invitations=2');
     expect(lines[0]).toContain('game-results=1');
     expect(lines[0]).toContain('live-tournaments=1');

@@ -6,6 +6,9 @@ await migrateSwuBase();
 const { default: app, bunWebsocket } = await import('./app.ts');
 const { getCrossfireServices } = await import('./routes/crossfire.ts');
 
+const { startCompanionMaintenance } = await import('./lib/karabast-recordings/teamRealtime.ts');
+await startCompanionMaintenance();
+
 const server = Bun.serve({
   port: process.env.PORT || 3010,
   hostname: process.env.HOST || '0.0.0.0',

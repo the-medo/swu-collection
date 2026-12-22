@@ -1,19 +1,42 @@
+import { leaveTeam, teamMessage } from './team/service.ts';
 import { deckMessage } from './decks/service.ts';
-import { advanceRecording, observationSchema, type Draft } from './session.ts';
+import { cleanupKey, outbox, type Session } from './outbox.ts';
+import { advanceRecording, observationSchema } from './session.ts';
 import { matchView, panelView } from './panel.ts';
-import { bookmarkLimit, noteSchema, maxRecordingBytes } from '../../shared/karabast/recording.ts';
+import {
+  bookmarkLimit,
+  noteSchema,
+  maxRecordingBytes,
+  reachedRoundTwo,
+} from '../../shared/karabast/recording.ts';
 
 declare const SWUBASE_ORIGIN: string;
 const endpoint = SWUBASE_ORIGIN + '/api/karabast-recordings';
 const storage = chrome.storage.session;
 const options: RequestInit = { credentials: 'include', cache: 'no-store', redirect: 'error' };
-type Session = {
-  owner: string;
-  draft: Draft;
-  pending: boolean;
-  checked: number;
-  resultId?: string;
-};
+const alarm = 'retry-completed-games';
+async function schedule() {
+  if (!(await chrome.alarms.get(alarm))) await chrome.alarms.create(alarm, { periodInMinutes: 1 });
+}
+async function persist(session: Session) {
+  delete session.sessionOnly;
+  try {
+    await outbox.put(session);
+  } catch {
+    // A full disk must not prevent the immediate upload. Remove a superseded
+    // entry where possible so an earlier edit cannot be replayed on restart.
+    session.sessionOnly = true;
+    await outbox.remove(session);
+    return;
+  }
+  await schedule().catch(() => {});
+}
+async function settle(session: Session, manual = false) {
+  if (manual && !session.sessionOnly) await outbox.put(session, false);
+  else await outbox.remove(session);
+  const remaining = await outbox.games(session.owner, true).catch(() => undefined);
+  if (remaining?.length === 0) await chrome.alarms.clear(alarm);
+}
 function isKarabast(url?: string) {
   if (!url) return false;
   try {
@@ -46,15 +69,25 @@ async function recordingBadge(tabId: number, recording: boolean) {
 async function status(message: string, id?: string) {
   await storage.set({ message, ...(id ? { last: id } : {}) });
 }
+const shortGameNotice = 'Game not saved. Recording requires round 2.';
+async function skipUpload(key: string, session: Session) {
+  if (key.startsWith('queued:')) await storage.remove(key);
+  else await storage.set({ [key]: { ...session, pending: false } });
+  await settle(session);
+  await status(shortGameNotice);
+}
 async function upload(key: string, session: Session) {
+  // A retry can come from an older recording queue.
+  if (!reachedRoundTwo(session.draft)) return skipUpload(key, session);
   const raw = new TextEncoder().encode(
     JSON.stringify({ ...session.draft, note: session.draft.note?.trim() }),
   );
   if (raw.length > maxRecordingBytes) {
+    await settle(session, true);
     await status('Game exceeds the upload limit.');
     return;
   }
-  // Keep the draft in session storage until the server confirms the upload.
+  // The committed outbox entry survives a lost response and browser restart.
   const compressed = await new Response(
     new Blob([raw]).stream().pipeThrough(new CompressionStream('gzip')),
   ).arrayBuffer();
@@ -70,7 +103,10 @@ async function upload(key: string, session: Session) {
     },
     body: useGzip ? compressed : raw,
   });
+  if (response.status === 422) return skipUpload(key, { ...session, rejected: true });
   if (!response.ok) {
+    // Malformed, conflicting or oversized uploads need manual intervention.
+    if ([400, 409, 413].includes(response.status)) await settle(session, true);
     await status(
       response.status === 401 || response.status === 403
         ? 'Sign back in to the recording account to retry.'
@@ -90,7 +126,42 @@ async function upload(key: string, session: Session) {
   if (!data.selection) session.draft.selection = null;
   if (key.startsWith('queued:')) await storage.remove(key);
   else await storage.set({ [key]: { ...session, pending: false, resultId: data.id } });
+  await settle(session);
   await status('Game saved privately.', data.id);
+}
+// The worker serializes all changes to a game, including retries, note
+// edits and later score corrections. Only read one queued recording at a time.
+async function retryPending(owner: string, automatic = false) {
+  const sessions = new Map<string, [string, Session]>();
+  for (const [key, value] of Object.entries(await storage.get(null))) {
+    const session = value as Session;
+    if (
+      (key.startsWith('queued:') || key.startsWith('tab:')) &&
+      session?.pending &&
+      session.owner === owner
+    )
+      sessions.set(session.draft.gameId, [key, session]);
+  }
+  const durable = await outbox.games(owner, automatic).catch(() => []);
+  const ids = automatic ? durable : [...new Set([...durable, ...sessions.keys()])];
+  // Rotate across games even if one repeatedly fails validation or delivery.
+  if (automatic && ids.length > 1) {
+    const { lastAttempt } = await storage.get('lastAttempt');
+    const start = (ids.indexOf(String(lastAttempt)) + 1) % ids.length;
+    ids.push(...ids.splice(0, start));
+    await storage.set({ lastAttempt: ids[0] });
+  }
+  for (const gameId of ids) {
+    const current = sessions.get(gameId);
+    const session = current?.[1].sessionOnly
+      ? current[1]
+      : ((await outbox.get(owner, gameId).catch(() => undefined)) ?? current?.[1]);
+    if (!session?.pending || session.owner !== owner || session.draft.gameId !== gameId) continue;
+    const key = current?.[0] ?? 'queued:' + gameId;
+    await upload(key, session);
+    // Keep an automatic retry from blocking capture in other tabs for long.
+    if (automatic) break;
+  }
 }
 type LocalNote = { owner: string; gameId: string; note: string };
 
@@ -168,6 +239,7 @@ async function panel(message: Command, tabId: number, owner: unknown) {
       if (!response.ok) return;
     }
     draft.note = note;
+    if (session.pending) await persist(session);
   } else return;
   await storage.set({ [key]: session });
   return { saved: true };
@@ -226,6 +298,10 @@ async function receive(message: Command, sender: chrome.runtime.MessageSender, r
       // Check inside the serialized worker queue. A new game can start
       // between opening the popup and switching recording off.
       if (message.type === 'disable') {
+        if (typeof owner === 'string') {
+          const pending = await outbox.games(owner).catch(() => undefined);
+          if (!pending || pending.length) return { confirm: true };
+        }
         const games = Object.entries(await storage.get(null));
         if (
           games.some(
@@ -237,11 +313,18 @@ async function receive(message: Command, sender: chrome.runtime.MessageSender, r
         )
           return { confirm: true };
       }
+      // Stop capture and prevent retries even if IndexedDB is currently unavailable.
+      if (typeof owner !== 'string') return;
+      await chrome.storage.local.set({ owner: null, [cleanupKey(owner)]: 'all' });
+      await chrome.alarms.clear(alarm).catch(() => {});
       for (const key of Object.keys(await storage.get(null))) {
         if (key.startsWith('tab:')) await recordingBadge(Number(key.slice(4)), false);
       }
-      await chrome.storage.local.remove('owner');
-      await storage.clear();
+      const reset = Object.keys(await storage.get(null)).filter(
+        key => !key.startsWith('team-tab:'),
+      );
+      if (reset.length) await storage.remove(reset);
+      await outbox.cleanup(owner).catch(() => {});
       return;
     }
     let user: CompanionUser | null;
@@ -253,12 +336,14 @@ async function receive(message: Command, sender: chrome.runtime.MessageSender, r
         : { error: true, enabled: !!owner };
     }
     if (message.type === 'enable' && !owner && user && user.id === message.owner) {
+      await outbox.cleanup(user.id);
       // A deck may already be loaded in a Karabast tab when recording is enabled.
       const current = await storage.get(null);
       const reset = Object.keys(current).filter(
         key =>
-          (!key.startsWith('selected:') && !key.startsWith('launch:')) ||
-          (current[key] as { owner?: string })?.owner !== user.id,
+          !key.startsWith('team-tab:') &&
+          ((!key.startsWith('selected:') && !key.startsWith('launch:')) ||
+            (current[key] as { owner?: string })?.owner !== user.id),
       );
       if (reset.length) await storage.remove(reset);
       await chrome.storage.local.set({ owner: user.id });
@@ -266,31 +351,36 @@ async function receive(message: Command, sender: chrome.runtime.MessageSender, r
       return;
     }
     if (message.type === 'retry' && user && owner === user.id) {
-      for (const [key, session] of Object.entries(await storage.get(null))) {
-        if (
-          (key.startsWith('tab:') || key.startsWith('queued:')) &&
-          (session as Session).pending &&
-          (session as Session).owner === owner
-        )
-          await upload(key, session as Session);
-      }
+      await retryPending(user.id);
     }
     const stored = await storage.get(null);
     const { last, message: notice } = stored;
-    const pending = Object.entries(stored).some(
-      ([key, value]) =>
-        (key.startsWith('tab:') || key.startsWith('queued:')) &&
-        (value as Session).owner === owner &&
-        (value as Session).pending,
-    );
+    const sessionOnly = Object.values(stored).some(value => {
+      const session = value as Session | null;
+      return session?.owner === owner && session?.pending && session.sessionOnly;
+    });
+    const pending =
+      (typeof owner === 'string' && (await outbox.games(owner).catch(() => [])).length > 0) ||
+      Object.entries(stored).some(
+        ([key, value]) =>
+          (key.startsWith('tab:') || key.startsWith('queued:')) &&
+          (value as Session).owner === owner &&
+          (value as Session).pending,
+      );
     const connected = !!user && user.id === owner;
+    const discardPending =
+      !owner &&
+      user &&
+      !!(await chrome.storage.local.get(cleanupKey(user.id)))[cleanupKey(user.id)];
     return {
       user,
       enabled: !!owner,
+      discardPending,
       connected,
       last: connected ? last : null,
       notice: connected ? notice : null,
       pending: connected && pending,
+      sessionOnly: connected && sessionOnly,
     };
   }
   if (
@@ -337,7 +427,18 @@ async function receive(message: Command, sender: chrome.runtime.MessageSender, r
     prior.draft.gameId !== draft.gameId ||
     (!draft.outcome && Date.now() - checked > 60000)
   ) {
-    if ((await account().catch(() => null))?.id !== owner) {
+    const verified = await account().catch(error => {
+      // A transient API restart must not drop frames from an already verified
+      // game. Explicit denial, another account and new games still fail closed.
+      if (
+        !(error instanceof AccessDenied) &&
+        !stored[pauseKey] &&
+        prior?.draft.gameId === draft.gameId
+      )
+        return { id: owner };
+      return null;
+    });
+    if (verified?.id !== owner) {
       await recordingBadge(sender.tab.id, false);
       await storage.set({ [pauseKey]: true });
       await status('Recording paused. Sign in to the connected account.');
@@ -364,17 +465,18 @@ async function receive(message: Command, sender: chrome.runtime.MessageSender, r
   }
   // A later score correction can fail even though the game is already saved.
   // Keep the private note target and replay link while retrying that update.
+  // A server rejection is final for this finished game, including later
+  // score-only updates. An undo that resumes play starts a fresh attempt.
+  const sameGame = prior?.draft.gameId === draft.gameId;
+  const rejected = sameGame && !!draft.outcome && !!prior.rejected;
   const next: Session = {
     owner,
     draft,
     checked,
-    pending: !!draft.outcome,
-    resultId: prior?.draft.gameId === draft.gameId ? prior.resultId : undefined,
+    rejected,
+    pending: !!draft.outcome && !rejected && reachedRoundTwo(draft),
+    resultId: sameGame ? prior.resultId : undefined,
   };
-  const queued =
-    prior?.pending && prior.draft.gameId !== draft.gameId
-      ? { ['queued:' + prior.draft.gameId]: prior }
-      : {};
   // The worker serializes note edits, terminal positions and retries.
   // Move the note into the pending payload atomically before uploading.
   const local = stored[noteKey] as LocalNote | undefined;
@@ -386,16 +488,63 @@ async function receive(message: Command, sender: chrome.runtime.MessageSender, r
       : same
         ? {}
         : { [noteKey]: { owner, gameId: draft.gameId, note: draft.note ?? '' } };
-  await storage.set({ ...queued, ...noteUpdate, [key]: next, [pauseKey]: false });
-  await recordingBadge(sender.tab.id, !next.pending);
+  if (next.pending) await persist(next);
+  else if (sameGame && prior.pending) await settle(prior); // Undo resumed play.
+  if (!sameGame && prior?.pending && prior.sessionOnly)
+    await storage.set({ ['queued:' + prior.draft.gameId]: prior });
+  await storage.set({ ...noteUpdate, [key]: next, [pauseKey]: false });
+  await recordingBadge(sender.tab.id, !draft.outcome);
   if (next.pending) await upload(key, next);
+  else if (draft.outcome) await status(shortGameNotice);
   else if (prior?.draft.gameId !== draft.gameId) await status('Recording this game…');
 }
 
 // Serialize frame updates and account changes across asynchronous storage and
 // uploads. Browser-session storage survives page reloads and worker suspension.
 let queue = Promise.resolve();
+function recover() {
+  queue = queue
+    .then(async () => {
+      const { owner } = await chrome.storage.local.get('owner');
+      if (typeof owner !== 'string' || !(await outbox.games(owner, true)).length) {
+        await chrome.alarms.clear(alarm);
+        return;
+      }
+      await schedule();
+      if ((await account())?.id === owner) await retryPending(owner, true);
+    })
+    .catch(() => {}); // Keep the recording and alarm while offline or signed out.
+}
+chrome.alarms.onAlarm.addListener(event => {
+  if (event.name === alarm) recover();
+});
+chrome.runtime.onStartup.addListener(recover);
+chrome.runtime.onInstalled.addListener(recover);
+// Keep a single sync in flight per tab, even across a document reload.
+// A recording upload in another tab must never block the invitation.
+const teamTasks = new Map<number, Promise<void>>();
+function teamTask(tab: number, run: () => Promise<unknown>) {
+  const task = (teamTasks.get(tab) ?? Promise.resolve()).then(run);
+  const tail = task.then(
+    () => {},
+    () => {},
+  );
+  teamTasks.set(tab, tail);
+  void tail.then(() => {
+    if (teamTasks.get(tab) === tail) teamTasks.delete(tab);
+  });
+  return task;
+}
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
+  if (message.type === 'team-sync' || message.type === 'team-leave') {
+    if (!sender.tab?.id || sender.frameId !== 0 || !isKarabast(sender.url)) return false;
+    const tab = sender.tab.id;
+    const task = teamTask(tab, () =>
+      message.type === 'team-leave' ? leaveTeam(tab) : teamMessage(message, tab),
+    );
+    void task.then(respond).catch(() => respond({ error: 503 }));
+    return true;
+  }
   if (message.type === 'decks' || message.type?.startsWith('deck-')) {
     if (sender.tab?.id && sender.frameId === 0 && isKarabast(sender.url)) {
       void deckMessage(message, sender.tab.id)
@@ -417,13 +566,13 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
   return true;
 });
 chrome.tabs.onRemoved.addListener(id => {
+  void teamTask(id, () => leaveTeam(id)).catch(() => {});
   queue = queue
     .then(async () => {
       const key = 'tab:' + id;
       const session = (await storage.get(key))[key] as Session | undefined;
-      if (session?.pending) {
+      if (session?.pending && session.sessionOnly)
         await storage.set({ ['queued:' + session.draft.gameId]: session });
-      }
       await storage.remove([key, 'note:' + id, 'selected:' + id, 'launch:' + id, 'paused:' + id]);
     })
     .catch(() => {});

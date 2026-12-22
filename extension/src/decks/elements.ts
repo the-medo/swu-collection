@@ -2,6 +2,13 @@ import type { DeckChoice } from '../../../shared/karabast/decks.ts';
 import logo from '../../../frontend/src/assets/logo-dark-theme.svg' with { type: 'text' };
 
 const paths = {
+  team: 'M15 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M12 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M16 3a4 4 0 0 1 0 8M18 15a4 4 0 0 1 4 4v2',
+  swords: 'm3 3 4 1 12 12-3 3L4 7zM14 21l7-7m-4 4 4 4M14 7l4-4 3-1-1 4-4 4M4 14l6 6M2 22l7-7',
+  invite:
+    'M15 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M12 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M19 8v6m-3-3h6',
+  watch: 'M2 12q10-16 20 0-10 16-20 0M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+  send: 'M22 2 2 10l8 3 4 9zM10 13 22 2',
+
   bookmark: 'M6 3h12v18l-6-4-6 4z',
   external: 'M6 18 18 6M7 6h11v11',
   chart: 'M4 20v-6M12 20V4M20 20V9',

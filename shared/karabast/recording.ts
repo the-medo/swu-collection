@@ -241,6 +241,20 @@ export type ReplayMetadata = Pick<Recording, 'seriesId' | 'gameNumber' | 'partia
 };
 export type Replay = Recording & { cardIds: Record<string, string> };
 
+// In v2 a rollback can invalidate an earlier round two, so check the final
+// round. Legacy v1 frames have no undo markers, only phase transitions.
+export function reachedRoundTwo(
+  recording: { version: 1; frames: Frame[] } | Pick<RecordingV2, 'version' | 'frames'>,
+) {
+  if (recording.version === 2) {
+    const last = recording.frames.at(-1);
+    return last?.phase !== 'setup' && (last?.round ?? 0) >= 2;
+  }
+  return recording.frames.some(
+    (frame, i, frames) => frame.phase === 'action' && frames[i - 1]?.phase === 'regroup',
+  );
+}
+
 // Keep the full history for playback. Only the surviving branch contributes
 // to statistics. The undo position itself is a restore, never a new play.
 export function activePositions(frames: Position[]) {

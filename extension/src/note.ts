@@ -32,7 +32,7 @@ export function gameNote(refresh: () => void) {
     editor.classList.toggle('failed', failed);
   }
   function saved() {
-    report(current?.resultId ? 'Saved' : 'Saved locally');
+    report(current?.skipped ? 'This tab only' : current?.resultId ? 'Saved' : 'Saved locally');
   }
   function flush(leaving = false) {
     clearTimeout(timer);
@@ -95,7 +95,8 @@ export function gameNote(refresh: () => void) {
     editor.hidden = !view;
     if (!view || dirty) return;
     if (input.value !== view.note) input.value = view.note;
-    if (changed && !view.note) report('Autosaves');
+    if (view.skipped) saved();
+    else if (changed && !view.note) report('Autosaves');
     else if (view.note || previous?.note || previous?.resultId !== view.resultId) saved();
   }
   return { editor, render };

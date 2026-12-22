@@ -135,6 +135,66 @@ is disabled. Watch Paths are not needed: this workflow owns path selection.
 See Coolify's [deployment webhooks](https://coolify.io/docs/core/automation/deploy-webhooks)
 and [automatic deployments](https://coolify.io/docs/applications/deployments/automatic-deployments).
 
+## Companion countdown on the main app
+
+Use this with the single API instance and Coolify rolling updates. The setting
+belongs only on the main Dockerfile application.
+
+1. **Deploy the scripts first.** Leave the pre-deployment command empty for
+   this release. Check that the running app answers `GET /api/health/ready`
+   with HTTP 200 and `{"ready":true}`. Open **Administration → Operations →
+   Companion** as an admin. Check that the main app has no startup command
+   override and that Coolify can run the new and retiring containers together.
+2. **Configure the health check.** [Coolify runs HTTP checks inside the
+   container](https://coolify.io/docs/applications/configuration/health-checks).
+   In the new container terminal, verify that
+   `curl -fsS http://127.0.0.1:3010/api/health/ready` succeeds. Configure
+   HTTP GET on `127.0.0.1`, port 3010, path `/api/health/ready`, status 200, interval 5 s,
+   timeout 5 s, start period 240 s and 10 retries. Keep the retiring container
+   serving traffic until the replacement passes the check. The startup grace
+   covers a full three-minute wait plus normal startup. Allow more for unusually
+   long migrations. Verify the deployment timeout covers the build and startup.
+3. **Enable the pre-deployment command** in Coolify for subsequent releases.
+   Set it to `bun run companion:maintenance-start` on the running app. The hook
+   needs the same runtime `DATABASE_URL` as the replacement. Do not pass database
+   credentials into the Docker build.
+4. **Verify the next rollout.** The hook logs a UTC deadline and returns.
+   Check the countdown in the dashboard while the image builds. A build taking
+   110 seconds leaves at most 70 seconds of waiting. Once the deadline passes,
+   the replacement runs the usual server startup, including migrations. Confirm
+   readiness, traffic cutover, socket reconnection and active invitations again.
+   Before rolling back to an image missing the scripts, readiness endpoint
+   or HTTP probe tool, disable both the pre-deployment command and the HTTP
+   check. Cancel any active countdown, verify the rolled-back app manually
+   and restore the settings only once a compatible image is running.
+
+The hook writes one timestamp to the existing `application_configuration` table
+under `companionMaintenanceDeadline`. Duplicate hook runs preserve the deadline.
+PostgreSQL NOTIFY wakes the running API, which reads that key and pushes the
+change to authenticated team sockets. Only the deadline crosses the deployment.
+Presence, invitations and private lobby references stay in process memory.
+The announcing container writes the same timestamp to its own writable layer
+at `SWUBASE_COMPANION_MARKER`. Keep that path private to each container. A
+restart of that same container skips its own wait and preserves the deadline.
+
+The root Dockerfile starts `bun run companion:maintenance-wait` at **container
+runtime**. It checks the deadline once a second before it starts the API. It
+proceeds immediately if the table or key is absent, the deadline passed or
+an admin cancelled. A database connection failure stops startup. The old
+API stays ready during maintenance. The replacement clears the elapsed key
+at startup and readiness checks database connectivity after the app binds.
+
+**Recovery.** If the build fails, cancel the countdown or resume invites in
+`/admin?page=companion`. The retiring API also resumes automatically ten
+minutes after the announcement. Cancelling releases a waiting replacement
+and does not stop a deployment. Cleared invitations cannot be restored.
+Starting the countdown manually also gates startup for the remaining time.
+Before retrying a failed deployment, **cancel or resume** in the dashboard.
+Otherwise the hook treats the retry as part of the same deployment and keeps
+the previous deadline and fallback time. Avoid overlapping releases.
+An unusually long deployment that exceeds the
+ten-minute fallback may interrupt invitations started after automatic recovery.
+
 ## Maintainer resource type
 
 If the maintainer already has a Git source, branch and Docker Compose build pack,

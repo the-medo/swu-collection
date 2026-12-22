@@ -2,7 +2,7 @@
   display: grid !important;
   grid-template-columns: repeat(12, minmax(0, 1fr));
   gap: 0 12px;
-  grid-template-rows: auto auto auto 80px 50px 64px auto auto auto auto auto;
+  grid-template-rows: auto auto auto auto 80px 50px 64px auto auto auto auto auto;
   padding: 12px 4px 8px;
   align-items: start;
   container-type: inline-size;
@@ -98,15 +98,49 @@
     0 0 0 4px #67ffac29,
     0 0 26px #45f59566;
 }
+/* Deck Stats is mounted asynchronously, independently of the actions.
+   Keep the native messages, colours and links in a full-width, auto-sized row. */
+.swb-panel > .swb-deck-stats {
+  grid-area: 4/1/5/-1;
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: baseline;
+  gap: 7px 20px;
+  min-width: 0;
+  height: auto !important;
+  margin: 18px 0 0;
+  padding: 13px 16px;
+  border: 1px solid #354a5a;
+  border-radius: 10px;
+  background: #101f2bcc;
+  & > h3 {
+    margin: 0;
+    font-size: 17px;
+    line-height: 1.35;
+    padding-right: 20px;
+    border-right: 1px solid #ffffff39;
+  }
+  & > hr {
+    display: none;
+  }
+  & > p {
+    grid-column: 2;
+    margin: 0;
+    font-size: 16px;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+    filter: brightness(1.25);
+  }
+}
 .swb-panel .swb-report-0 {
-  grid-area: 5/1/6/4;
+  grid-area: 6/1/7/4;
 }
 .swb-panel .swb-action.swb-report-1 {
-  grid-area: 6/1/7/4;
+  grid-area: 7/1/8/4;
   margin-top: 14px !important;
 }
 .swb-panel .swb-action.swb-concede {
-  grid-area: 7/1/8/4;
+  grid-area: 8/1/9/4;
   margin-top: 18px !important;
 }
 .swb-panel .swb-concede > button {
@@ -116,7 +150,7 @@
   color: #ffb6b6;
 }
 .swb-panel .swb-reports {
-  grid-area: 4/1/5/4;
+  grid-area: 5/1/6/4;
   margin: 30px 0 16px;
   font: inherit;
   font-weight: 600;
@@ -127,25 +161,25 @@
   border-bottom: 1px solid #ffffff39;
 }
 .swb-panel > iframe.swb-summary {
-  grid-area: 4/4/8/13;
+  grid-area: 5/4/9/13;
   margin: 30px 0 0 18px;
   width: calc(100% - 18px) !important;
   align-self: start;
 }
 .swb-panel > .swb-thanks:not(.swb-group) {
-  grid-area: 9/1/12/-1;
+  grid-area: 10/1/13/-1;
   margin-top: 34px;
   margin-bottom: 0;
 }
 .swb-panel > .swb-thanks.swb-group > h3 {
-  grid-area: 9/1/10/-1;
+  grid-area: 10/1/11/-1;
   margin-top: 34px;
 }
 .swb-panel > .swb-thanks.swb-group > hr {
-  grid-area: 10/1/11/-1;
+  grid-area: 11/1/12/-1;
 }
 .swb-panel > .swb-thanks.swb-group > p {
-  grid-area: 11/1/12/-1;
+  grid-area: 12/1/13/-1;
   margin: 0;
 }
 .swb-panel > .swb-thanks > p {
@@ -156,7 +190,7 @@
   margin-bottom: 13px;
 }
 .swb-panel > .swb-invite {
-  grid-area: 8/1/9/-1;
+  grid-area: 9/1/10/-1;
   margin: 30px 0 0;
   display: grid;
   grid-template-columns: 25% minmax(0, 1fr);
@@ -277,30 +311,46 @@
 }
 .swb-face .swb-portrait {
   position: absolute;
+  display: flex;
+  align-items: center;
   height: 100%;
-  width: 86%;
-  overflow: hidden;
-  mask-image:
-    linear-gradient(to right, #000 38%, transparent 84%),
-    linear-gradient(55deg, #000 51%, transparent 67%);
-  mask-composite: intersect;
+  aspect-ratio: 199 / 172;
+  max-width: 64%;
+  container-type: size;
+  mask-image: linear-gradient(to right, #000 55%, transparent);
 }
 .swb-face .swb-wing:last-child .swb-portrait {
-  mask-image: linear-gradient(to left, #000 38%, transparent 84%);
+  mask-image: linear-gradient(to left, #000 55%, transparent);
 }
-.swb-face img {
+/* Scale the entire artwork window down together on narrower panels.
+   Both seats see the same part of the card. Only the fade changes sides. */
+.swb-portrait .swb-art {
+  position: relative;
+  width: 100%;
+  aspect-ratio: inherit;
+  overflow: hidden;
+}
+/* Feather the top and bottom only when the portrait is shorter than the banner. */
+@container (aspect-ratio < 1.15) {
+  .swb-portrait .swb-art {
+    mask-image: linear-gradient(transparent, #000 12%, #000 80%, transparent);
+  }
+}
+/* 199 × 172 window at (52, 63) on a 300px-wide Showcase back. */
+.swb-art img {
   position: absolute;
-  width: 146%;
-  height: auto;
+  width: calc(100% * 300 / 199);
   max-width: none;
-  transform: translateY(-13.5%);
+  height: auto;
   display: block;
-  top: 0;
-  left: -63%;
+  left: calc(-100% * 52 / 199);
+  top: calc(-100% * 63 / 172);
 }
-.swb-face .swb-wing:last-child img {
-  left: auto;
-  right: -39%;
+/* Chancellor Palpatine's landscape Showcase has the portrait on the right. */
+.swb-art img.swb-landscape {
+  width: calc(100% * 419 / 145);
+  left: calc(-100% * 214 / 145);
+  top: calc(-100% * 54 / 125);
 }
 .swb-face .swb-initials {
   display: grid;

@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { observer, type Observation } from '../src/capture.ts';
 import { advanceRecording, observationSchema, type Draft } from '../src/session.ts';
-import { recordingSchema, maxFrames } from '../../shared/karabast/recording.ts';
+import { recordingSchema, maxFrames, reachedRoundTwo } from '../../shared/karabast/recording.ts';
 import { panelView } from '../src/panel.ts';
 import {
   browserResult,
@@ -476,4 +476,50 @@ test('the frame limit preserves the latest bookmark and the terminal board', () 
   expect(draft.frames.at(-1)?.sequence).toBe(maxFrames);
   expect(draft.partial).toBe(true);
   expect(recordingSchema.safeParse(draft).success).toBe(true);
+});
+
+test('only games finishing in round two or later are queued, including after undo', () => {
+  const [, setup, play, end] = game();
+  if (setup.kind !== 'board' || play.kind !== 'board' || end.kind !== 'board') throw Error();
+  const start = advanceRecording(undefined, setup, now)!;
+  const first = advanceRecording(start, play, now)!;
+  const finished = advanceRecording(first, end, now)!;
+  expect(panelView('owner', start)).toMatchObject({ skipped: false, pending: false });
+  expect(panelView('owner', finished)).toMatchObject({ skipped: true, pending: false });
+  expect(reachedRoundTwo(start)).toBe(false);
+  const regroup = advanceRecording(
+    first,
+    {
+      ...play,
+      frame: { ...play.frame, phase: 'regroup' },
+      signals: { actions: [] },
+    },
+    now,
+  )!;
+  const second = advanceRecording(regroup, { ...end, signals: { actions: [] } }, now)!;
+  expect(panelView('owner', second)).toMatchObject({ round: 2, skipped: false, pending: true });
+  const undone = advanceRecording(
+    second,
+    {
+      ...end,
+      signals: { actions: [], rollback: { actor: 'p1', kind: 'phase', round: 1 } },
+    },
+    now,
+  )!;
+  expect(panelView('owner', undone)).toMatchObject({ round: 1, skipped: true, pending: false });
+  const unknown = advanceRecording(undefined, { ...end, signals: { actions: [] } }, now)!;
+  expect(panelView('owner', unknown)).toMatchObject({ round: null, partial: true, skipped: true });
+  expect(reachedRoundTwo({ version: 1, frames: [play.frame, end.frame] })).toBe(false);
+  expect(
+    reachedRoundTwo({ version: 1, frames: [{ ...play.frame, phase: 'regroup' }, end.frame] }),
+  ).toBe(true);
+});
+
+test('the current board round wins over stale phase announcements', () => {
+  const events: Observation[] = [];
+  const [lobby, setup, action] = gamePackets(crypto.randomUUID(), crypto.randomUUID());
+  const packet = JSON.parse(action.slice(2));
+  packet[1].roundNumber = 2;
+  observer(e => events.push(e))([lobby, setup, '42' + JSON.stringify(packet)].join('\x1e'));
+  expect(events.at(-1)).toMatchObject({ signals: { round: 2 } });
 });

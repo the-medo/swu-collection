@@ -41,12 +41,14 @@ export function CompanionGuide({ origin }: { origin: string }) {
           <li>
             For private replays and statistics, turn on <strong>Game recording</strong> in the popup
             before starting a new two-player game. Keep the lobby and game in the same tab.
+            Companion saves a game only if it can confirm that you reached round 2.
           </li>
           <li>
             Look above chat for the recording status or pin Companion to see REC in the toolbar.
             Save a private note or bookmark the current position. The game-over dialog shows your
             summary and lets you update your note. Today counts individual Karabast games since
-            local midnight. This deck counts games across its versions, including previous days.
+            local midnight. This deck counts games across its versions, including previous days. A
+            game reported by both Companion and your linked Karabast account counts once.
           </li>
           <li>
             After the game, choose <strong>Watch latest replay</strong> or open{' '}
@@ -56,6 +58,19 @@ export function CompanionGuide({ origin }: { origin: string }) {
             <strong>Card stats</strong>.
           </li>
         </ol>
+        <h3>Play with teammates</h3>
+        <p>
+          If you’re in a team, choose it in Companion. Turn on{' '}
+          <strong>Show online teammates</strong> to replace public lobbies on Karabast. Choose{' '}
+          <strong>Spectate</strong> beside a teammate to watch their live game. You can watch while
+          appearing offline. Games in progress still opens the spectator list.
+        </p>
+        <p>
+          Turn on <strong>Appear online</strong> to send and receive invitations. Choose a SWUBASE
+          deck and invite a teammate for a private match. If they accept during a game, leave both
+          tabs open until the match ends. Finish any Karabast prompts and mark yourself ready in the
+          lobby. You can cancel before joining.
+        </p>
         <h3>Missing deck or replay?</h3>
         <p>
           Check that the deck is accessible and Karabast supports the cards and format. The picker
@@ -63,15 +78,15 @@ export function CompanionGuide({ origin }: { origin: string }) {
         </p>
         <p>
           For a pending upload, restore the original account and choose{' '}
-          <strong>Retry uploads</strong> before closing Chrome. Reconnects, very long games and
-          changes to Karabast can cause gaps. Partial games may have a replay without detailed
+          <strong>Retry uploads</strong> or wait for an automatic retry. Reconnects, very long games
+          and changes to Karabast can cause gaps. Partial games may have a replay without detailed
           statistics.
         </p>
       </section>
       <section className="scroll-mt-6 space-y-4 [&_h3]:pt-2" id="privacy">
         <h2>SWUBASE Companion privacy policy</h2>
         <p>
-          Updated 12 December 2026. This policy covers the SWUBASE Companion Chrome extension. The{' '}
+          Updated 22 December 2026. This policy covers the SWUBASE Companion Chrome extension. The{' '}
           <a href={origin + '/privacy'}>website privacy policy</a> also applies when you visit
           SWUBASE.
         </p>
@@ -96,14 +111,36 @@ export function CompanionGuide({ origin }: { origin: string }) {
           exported list, including its name, identifier, cards and quantities. Karabast can read
           this information even for a private deck. This works independently of game recording.
         </p>
+        <h3>Optional team play</h3>
+        <p>
+          Team controls default to off and work independently of recording. With the panel on,
+          Companion requests the selected team’s roster, display names, avatars and availability.
+          Appear online shares your online or in-game status with that team while Karabast is open.
+          Share match details also sends your leader, base, format, game number and round when
+          available. Turn off Appear online to stop sharing and receiving invitations.
+        </p>
+        <p>
+          <strong>Let teammates spectate</strong> shares the lobby ID with SWUBASE during live games
+          that allow spectators, including private games. A teammate who selects Spectate receives
+          that ID to open Karabast’s spectator page. Karabast controls access. Turning this option
+          off removes the shortcut. It won’t disconnect existing spectators.
+        </p>
+        <p>
+          SWUBASE temporarily keeps a random tab identifier, presence and invitations in server
+          memory. Invitations include both players, format and match length. Only the accepted guest
+          receives the lobby ID to join as a player. Presence expires after 75 seconds without
+          updates. Unanswered invitations expire after 90 seconds. Accepted invitations can wait up
+          to 90 minutes for a match to finish. These features do not require a saved replay.
+        </p>
         <h3>Optional game recording</h3>
         <p>
           Recording starts off. If you enable it, Companion processes incoming game updates and
-          sends completed games to your SWUBASE account. These include game, lobby and series
-          identifiers, timestamps, format, results, visible board positions, your deck and
-          sideboard, hand, resources, mulligan, and observed actions and undo events. Opponent
-          information includes public cards and visible counts. The saved replay excludes chat,
-          player names, credentials, invite links and hidden opponent hand and resource card faces.
+          sends completed games to your SWUBASE account once it can confirm they reached round 2.
+          These include game, lobby and series identifiers, timestamps, format, results, visible
+          board positions, your deck and sideboard, hand, resources, mulligan, and observed actions
+          and undo events. Opponent information includes public cards and visible counts. The saved
+          replay excludes chat, player names, credentials, invite links and hidden opponent hand and
+          resource card faces.
         </p>
         <p>
           If you save a note or mark a position, SWUBASE stores your text and bookmarks with your
@@ -135,10 +172,15 @@ export function CompanionGuide({ origin }: { origin: string }) {
         <h3>Storage, controls and deletion</h3>
         <p>
           Chrome stores the recording account ID and preferences such as layout, last selected deck
-          and version IDs, automatic loading choice and dismissed notices locally. The current deck,
-          drafts, upload queue and latest replay reference are held in browser session storage.
-          Closing a tab can discard an unfinished game. Restarting Chrome, reloading the extension
-          or turning recording off can clear unsent games.
+          and version IDs, team choice and visibility, automatic loading choice and dismissed
+          notices locally. The current deck, unfinished game and latest replay reference stay in
+          browser session storage. Closing the tab or restarting Chrome can discard unfinished
+          games. Completed games awaiting upload, including notes and bookmarks, stay in the
+          extension’s local IndexedDB across restarts. Chrome wakes Companion to retry them for the
+          original account. Saving a game removes its queued copy. Confirming discard when you turn
+          off recording clears unsent games. If Chrome storage is unavailable, recording stops
+          immediately and Companion finishes deletion before you can enable recording again.
+          Uninstalling the extension also clears unsent games.
         </p>
         <p>
           Turn off recording in the popup to stop new recordings. Remove the extension to clear its

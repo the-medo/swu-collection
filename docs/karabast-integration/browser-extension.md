@@ -37,6 +37,18 @@ same browser profile, reopen the popup and follow the recording steps below.
 Reload open Karabast tabs. Finish pending uploads before updating the files and
 clicking **Reload** in Chrome. This installation requires no store submission.
 
+## Team play during deployment
+
+An admin can view aggregate team activity and control the countdown at
+`/admin?page=companion`. See the [Coolify setup](../deployment.md#companion-countdown-on-the-main-app).
+When the warning appears, new invitations and teammate spectator links pause
+immediately. A pending invite can still be accepted and an existing pair can
+join during the countdown, subject to normal invite expiry. At zero, Companion
+cancels outstanding pairs, including those waiting for another match to end,
+and removes unjoined lobby links. Hosts can close empty native lobbies in
+Karabast. Existing games and spectators continue. The deck picker, notes,
+bookmarks and recording remain enabled. Team tabs reconnect after cutover.
+
 ## Try it in a worktree
 
 Start the [worktree app and database](../../scripts/worktree-dev/README.md)
@@ -64,25 +76,101 @@ bun run extension:build "$BETTER_AUTH_URL"
    position. On supported dialog layouts, the game or series result appears
    above Karabast’s controls. The note stays editable after upload, alongside
    the session totals and **Watch replay** link.
-4. After the game, choose **Watch latest replay** or open **Statistics →
+4. After a game that reached round 2, choose **Watch latest replay** or open **Statistics →
    History** and select a replay. Use the arrow buttons to step, the slider
    to seek, or jump to a round or bookmark. Open **Private note** to review your text. Holding Shift with an arrow key
    moves five positions when the board has focus. For v2 games, turn on
    **Recorded timing** to replay the actual intervals at your chosen speed.
    The default advances one position per second at 1×.
-5. If an upload failed, restore the original account and choose **Retry
-   uploads** before closing the browser. Disabling recording clears local
+5. If an upload failed, sign back in to the original account. Companion
+   retries automatically. Choose **Retry uploads** for an immediate attempt.
+   Disabling recording clears local
    drafts and pending uploads after confirmation. It leaves already saved
    games on SWUBASE.
+
+Companion uploads a completed game only when its final position confirms round 2
+or later. A game ending in setup, round 1 or an unknown round shows **Not saved**.
+The note stays in the tab until the next game or tab closure. The game, note and
+bookmarks stay out of the upload queue, including after a best-of-three score
+change. The API rejects ineligible uploads with HTTP 422. Legacy v1 recordings lack
+round and undo data, so the API looks for a regroup-to-action transition
+anywhere in their history. Existing replays stay readable.
 
 The popup links to Karabast, your decks, history and deck statistics.
 **Today** counts individual, included standard Karabast games since local midnight,
 including each game in a set. **This deck** covers all dates and saved versions
 of the linked parent. The popup uses the last selection and the game summary
 uses the recorded deck. The API counts result rows once across both sources.
+The tracker and private deck statistics exclude earlier short games using the
+reported round or the calculated rounds of complete browser recordings. An old
+partial recording with no known round keeps its original result.
 **Last deck** opens the most recent picker selection in SWUBASE if you still
 have access. Only that deck summary is requested. Expand **Privacy & deck
 sharing** for details about automatic deck loading and saved games.
+
+## Teammate invitations
+
+Both players need Companion access and membership in the same SWUBASE team.
+In the extension popup, choose an active team if you have several. Team controls
+default to off. Switching teams resets the switches. **Show online teammates**
+replaces Public Games on Karabast’s homepage. **Games in progress** still opens
+the native spectator list. **Appear online** enables invitations and shares your
+availability while Karabast is open. **Share match details** optionally adds
+leader, base, format, game and round. These controls are separate from recording.
+
+Turn on **Appear online** and **Let teammates spectate** to share live games
+that allow spectators, including private games. The **Spectate** button appears
+beside **Invite** during play. It disappears between games and at game end.
+Viewers can appear offline. The roster carries a temporary reference. On click,
+SWUBASE checks current membership and the reference before returning the
+lobby ID. Companion opens Karabast’s own spectator page in the same tab.
+Karabast handles sign-in and spectator limits. Turning off sharing removes
+the shortcut but cannot revoke an ID already received or disconnect viewers.
+
+With the panel and presence enabled, select your deck, check Karabast’s format,
+then choose **Invite to game** and an available match length. The recipient
+can decline or accept for their next match. Leave the inviting tab open with
+the same deck. Companion waits until both players are available and submits
+the host’s verified private Create Game form once. Complete any native prompts.
+At match end it uses Return Home when available. If Karabast needs a manual
+exit, return home after the match. The guest opens the private lobby via its
+Karabast ID. Both players choose when to mark themselves ready. If Karabast
+rejects the join or the host reloads during creation, send a new invitation.
+When several Karabast tabs are open, the API prioritizes a running game,
+then the most recently focused eligible tab. Teammates never see tab activity.
+
+With either team switch enabled, the service worker opens one WebSocket per
+Karabast tab at `/api/ws/companion`. It obtains a single-use ticket from
+`POST /api/karabast-recordings/teams/socket` using the signed-in admin session
+and account header. A ticket expires in 15 seconds and is bound to the exact
+extension origin, session, account, team and tab. The first frame carries
+the ticket. Keep it out of URLs, logs and page messages.
+
+The worker sends changes and commands on the socket. Each tab gets its own
+view of the roster and its invitations. The server checks session, admin role
+and team membership before delivery. A 20-second heartbeat keeps the worker
+and tab lease alive. The worker checks the browser’s signed-in account on
+that heartbeat, sharing the check between tabs. The API also checks each
+active team every 20 seconds to detect membership and access changes even
+when players are idle. An explicit departure removes
+presence immediately. A broken connection can recover its tab lease for up
+to 75 seconds since the last update.
+
+If a socket is unavailable, the worker falls back to the existing HTTPS
+`/api/karabast-recordings/teams` endpoint at five-second intervals, or two
+seconds during invitations. It retries the socket with increasing delays.
+A lost command reply triggers a state refresh without repeating the command.
+Access denial stops the connection. Completed recordings still use HTTPS.
+
+The API keeps the team state in one process. Invitations expire after 90
+seconds without a reply, after 90 minutes waiting for a match, after 90 seconds
+creating a lobby or after two minutes waiting for the guest. The invitation
+delivers the lobby ID only to the accepted guest tab until joining, cancellation
+or expiry. Sharing a live game with spectators is a separate opt-in.
+A restart drops invitations. Use shared ephemeral storage before adding API
+replicas. Run `bun run test:browser:team` with the local extension build and
+worktree running to exercise two isolated profiles against fabricated Karabast
+controls and packets.
 
 ## Deck picker
 
@@ -152,8 +240,7 @@ original form stays available on unfamiliar layouts and when signed out of SWUBA
 The shortcut uses Karabast's current format and checks the Private and
 Best-of-Three radio buttons before submitting the native Create Game form.
 Karabast sign-in and format restrictions apply. Complete any native prompts,
-then use **Copy Invite Link** in the lobby. The extension does not store or
-share the invite link.
+then use **Copy Invite Link** in the lobby. This shortcut does not share the invite link.
 
 **Change lobby deck** opens the same library when Karabast enables deck
 changes. Use **Import deck** or Enter in search to send the selection
@@ -240,9 +327,20 @@ Capture depends on which updates the running server makes available.
   resources, counts, recognized events, game identifiers and score. It
   excludes chat, player names, credentials, deck order and private opponent
   hand and resource faces. A spectator does not receive the player's deck validation fields.
-- The worker keeps the selected deck per tab, active games and failed
-  uploads in browser session storage. Closing the game tab discards unfinished games. Browser restart,
-  extension reload or disabling recording can discard unsent games. Long
+- The worker keeps the selected deck per tab and active games in browser session
+  storage. Closing the game tab or restarting Chrome can discard unfinished games.
+  Before upload, eligible completed games go into the extension's IndexedDB,
+  scoped to SWUBASE origin, account and game. Pending edits replace that entry.
+  Chrome alarms retry one game per minute while the queue has work. Startup
+  and extension updates also check for pending games. The worker verifies the
+  original account before retrying and the API checks the pinned account on
+  every upload. Malformed, conflicting or oversized uploads require a manual
+  retry. If IndexedDB cannot be written, the worker still tries the upload
+  and warns the player to retry in the current browser session.
+  Successful uploads, short-game rejections and resumed games
+  leave the queue. Confirming discard disables recording and clears local games.
+  If Chrome cannot delete the records immediately, a local cleanup marker
+  blocks their upload until deletion succeeds. Uninstalling clears local data. Long
   games may lose intermediate positions or hit storage limits. Both formats
   accept up to 1,500 positions and 6 MiB of JSON per game.
 - The API initially stores compressed positions in `karabast_recording`. Only the
@@ -364,6 +462,7 @@ Game results and server-provided card counters are preserved.
 ```bash
 bun run extension:check
 bun run test:browser:extension
+bun run test:browser:team
 ```
 
 The browser check requires the running isolated worktree above, a matching
@@ -371,7 +470,8 @@ unpacked build and Playwright's full Chromium. Set `CHROMIUM_PATH` to the
 browser executable if necessary. It uses synthetic Karabast traffic, creates
 temporary local users and sessions, and removes them after the run. It covers
 admin access, role revocation, hidden controls, launching saved versions from deck detail, switching between versions,
-expired launch requests, recording status, end-game summaries, session counts,
+expired launch requests, recording status, end-game summaries, early concessions,
+Deck Stats provider messages, session counts,
 private notes, bookmarks, score corrections and retries after closing the tab.
 It also covers owner-only access, result reconciliation and playback from
 history on desktop and a mobile viewport. It checks private

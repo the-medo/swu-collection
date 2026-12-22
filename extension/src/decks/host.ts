@@ -4,7 +4,9 @@ import type { DeckChoice } from '../../../shared/karabast/decks.ts';
 import {
   available,
   controls,
-  createPrivateBo3,
+  createPrivate,
+  lobbyFormat,
+  modeAllowed,
   frame,
   importButton,
   surfaces,
@@ -153,7 +155,7 @@ function install(
           // Recheck the account and refetch any edits before creating the lobby.
           const json = await exportDeck(deck.versionId ?? deck.id);
           await writeDeck(json);
-          await createPrivateBo3(surface, () => matches(json));
+          await createPrivate(surface, () => matches(json));
         }
       : undefined,
     layout: layout => {
@@ -219,6 +221,29 @@ function install(
       if (!disposed && (!host.isConnected || !sync())) restore();
     },
     active: () => !disposed,
+    teamDeck: () => {
+      const deck = picker.current();
+      const format = lobbyFormat(surface);
+      if (!deck || !format || !submitted || !matches(submitted) || picker.showing()) return;
+      const json = submitted;
+      return {
+        owner,
+        deck,
+        format,
+        allows: (mode: 1 | 3) => modeAllowed(surface, mode),
+        create: (mode: 1 | 3, valid: () => boolean) =>
+          createPrivate(
+            surface,
+            () =>
+              valid() &&
+              matches(json) &&
+              picker.current() === deck &&
+              lobbyFormat(surface) === format &&
+              !picker.showing(),
+            mode,
+          ),
+      };
+    },
   };
 }
 
@@ -287,4 +312,10 @@ export function watchDeckForms() {
   }
   window.addEventListener('focus', refresh);
   document.addEventListener('visibilitychange', refresh);
+  return (owner: string) => {
+    for (const { picker, surface } of mounts.values()) {
+      if (!surface.lobby && picker?.owner === owner && surface.create) return picker.teamDeck();
+    }
+  };
 }
+export type TeamDeck = NonNullable<ReturnType<ReturnType<typeof watchDeckForms>>>;

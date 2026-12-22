@@ -46,6 +46,7 @@ import { entitiesRoute } from './routes/entity.ts';
 import { metaRoute } from './routes/meta.ts';
 import { cardStatsRoute } from './routes/card-stats.ts';
 import { setRoute } from './routes/set.ts';
+import { db } from './db';
 import { adminRoute } from './routes/admin.ts';
 import { shopRoute } from './routes/shop.ts';
 import { supportRoute } from './routes/support.ts';
@@ -154,6 +155,17 @@ const app = new Hono<AuthExtension>().onError((err, c) => {
   });
   Sentry.captureException(err);
   return c.json({ message: 'Internal Server Error' }, 500);
+});
+
+// The old process must stay ready while Companion invitations are paused.
+app.get('/api/health/ready', async c => {
+  c.header('Cache-Control', 'no-store');
+  try {
+    await db.$client`select 1`;
+    return c.json({ ready: true });
+  } catch {
+    return c.json({ ready: false }, 503);
+  }
 });
 
 // Calendar clients authenticate with the secret URL. Mount before session and

@@ -312,6 +312,12 @@ a {
 .draw {
   color: #ffd491;
 }
+.skipped {
+  color: #c8d7e1;
+  line-height: 1.4;
+  max-width: 22ch;
+  text-wrap: balance;
+}
 .dialog .actions {
   width: 36%;
   min-width: 215px;
