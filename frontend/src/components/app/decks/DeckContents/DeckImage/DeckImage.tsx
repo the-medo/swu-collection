@@ -1,3 +1,8 @@
+import {
+  DECK_IMAGE_BACKGROUND_URL,
+  DECK_IMAGE_FALLBACK,
+  DECK_IMAGE_TINT,
+} from '@/lib/deckImageStyle';
 import { useRef, useEffect, useState, forwardRef, useImperativeHandle } from 'react';
 import { useDeckData } from './../useDeckData';
 import { Skeleton } from '@/components/ui/skeleton.tsx';
@@ -29,8 +34,6 @@ interface DeckImageProps {
 export const DECK_IMAGE_CANVAS_WIDTH_DEFAULT = 2800;
 export const DECK_IMAGE_CANVAS_WIDTH_SCALED_DOWN = 2200;
 
-export const DECK_IMAGE_BACKGROUND_URL =
-  'https://images.swubase.com/thumbnails/empty-deck-background-2800x2100.png';
 export const DECK_IMAGE_LOGO_URL = 'https://images.swubase.com/logo-light.svg';
 
 const SWU_ASPECTS = Object.values(SwuAspect);
@@ -490,7 +493,7 @@ const DeckImage = forwardRef<
             }
           } else {
             // Fallback to solid color if image failed to load
-            ctx.fillStyle = '#1a1a1a';
+            ctx.fillStyle = DECK_IMAGE_FALLBACK;
             ctx.fillRect(0, 0, canvasWidth, canvasHeight);
           }
 
@@ -502,18 +505,18 @@ const DeckImage = forwardRef<
               const gradient = ctx.createLinearGradient(0, 0, canvasWidth, canvasHeight);
               gradient.addColorStop(
                 0,
-                `rgba(${leaderColor.r}, ${leaderColor.g}, ${leaderColor.b}, 0.35)`,
+                `rgba(${leaderColor.r}, ${leaderColor.g}, ${leaderColor.b}, ${DECK_IMAGE_TINT})`,
               );
               gradient.addColorStop(
                 0.32,
-                `rgba(${baseColor.r}, ${baseColor.g}, ${baseColor.b}, 0.35)`,
+                `rgba(${baseColor.r}, ${baseColor.g}, ${baseColor.b}, ${DECK_IMAGE_TINT})`,
               );
 
               ctx.fillStyle = gradient;
               ctx.fillRect(0, 0, canvasWidth, canvasHeight);
             } else {
               // Fallback to just leader color if base color is not available
-              ctx.fillStyle = `rgba(${leaderColor.r}, ${leaderColor.g}, ${leaderColor.b}, 0.35)`;
+              ctx.fillStyle = `rgba(${leaderColor.r}, ${leaderColor.g}, ${leaderColor.b}, ${DECK_IMAGE_TINT})`;
               ctx.fillRect(0, 0, canvasWidth, canvasHeight);
             }
           }

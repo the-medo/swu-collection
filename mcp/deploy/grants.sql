@@ -65,3 +65,14 @@ GRANT SELECT (set, description, custom, edited, created_at) ON card_pools TO swu
 
 -- Account-scoped summaries of the existing MCP ledger; no prompts or tokens.
 GRANT SELECT (client_id, tool, outcome, result_count, duration_ms) ON mcp_tool_usage TO swubase_mcp;
+
+-- Previous layouts are read-only. Link replacement runs inside a transaction
+-- with a locked parent. No canvas deletes or direct token or image reads.
+-- The service supplies the authenticated owner to the token lookup function.
+GRANT SELECT (id,user_id,title,document,revision,updated_at), INSERT,
+  UPDATE (title,document,revision,updated_at) ON canvas TO swubase_mcp;
+GRANT SELECT ON canvas_version TO swubase_mcp;
+GRANT SELECT, INSERT, DELETE, UPDATE (name) ON canvas_snapshot TO swubase_mcp;
+GRANT SELECT (canvas_id,scope,slide_count,page_id,live_revision,created_at), INSERT, DELETE ON canvas_share TO swubase_mcp;
+GRANT INSERT ON canvas_share_slide TO swubase_mcp;
+GRANT EXECUTE ON FUNCTION public.canvas_share_bytes(text), public.mcp_canvas_link_token(text,uuid) TO swubase_mcp;

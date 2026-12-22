@@ -24,7 +24,7 @@ export function UploadedImagePicker({
   onSelect,
 }: {
   userId: string;
-  purpose?: 'avatar' | 'header';
+  purpose?: 'avatar' | 'header' | 'background';
   upload: ReturnType<typeof useUploadUserFile>;
   selectedId?: string;
   disabled: boolean;
@@ -42,7 +42,7 @@ export function UploadedImagePicker({
   const tooSmallForPurpose = (file: Pick<UserFile, 'width' | 'height'>) =>
     purpose === 'header'
       ? file.width < minimumHeaderCropWidth
-      : Math.min(file.width, file.height) < minimumAvatarCropSize;
+      : purpose === 'avatar' && Math.min(file.width, file.height) < minimumAvatarCropSize;
   const uploadImage = async (file: File) => {
     if (busy || activeUpload.current) return;
     setError(undefined);
@@ -111,9 +111,11 @@ export function UploadedImagePicker({
       </div>
       <p className="text-xs text-muted-foreground">
         JPEG, PNG, WebP or still GIF, up to 10 MB.{' '}
-        {purpose === 'header'
-          ? '1500 pixels wide is recommended; smaller images can still be used.'
-          : 'At least 100 × 100 pixels.'}{' '}
+        {purpose === 'background'
+          ? 'Canvas centers the image in a 16:9 frame. Anyone with the image link can see the full picture.'
+          : purpose === 'header'
+            ? '1500 pixels wide is recommended; smaller images can still be used.'
+            : 'At least 100 × 100 pixels.'}{' '}
         New images are saved to your Uploads library and count toward its storage limit.
       </p>
       {query.isPending && (
@@ -186,7 +188,12 @@ export function UploadedImagePicker({
                       src={file.thumbnailUrl}
                       alt=""
                       loading="lazy"
-                      className="aspect-square w-full bg-muted object-contain p-2"
+                      className={cn(
+                        'w-full bg-muted',
+                        purpose === 'background'
+                          ? 'aspect-video object-cover'
+                          : 'aspect-square object-contain p-2',
+                      )}
                     />
                     <div className="space-y-1 p-2">
                       <p className="truncate text-sm">{file.fileName}</p>

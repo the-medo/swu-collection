@@ -1,4 +1,5 @@
 import { limitedStyles } from '@/components/app/limited/limitedStyles';
+import { CanvasImport } from '@/components/app/canvas/CanvasImport';
 import { cn } from '@/lib/utils';
 import React from 'react';
 import { useGetCardPool } from '@/api/card-pools/useGetCardPool.ts';
@@ -61,6 +62,7 @@ const CardPoolDetail: React.FC<CardPoolDetailProps> = ({ poolId, initialDeckVisi
             )}
             {pool?.type && cardPoolTypeRenderer(pool.type)}
             {pool?.visibility && cardPoolVisibilityRenderer(pool.visibility)}
+            {pool && <CanvasImport kind="pool" id={pool.id} compact />}
             {user && pool && user.id === pool.userId && (
               <EditCardPoolDialog
                 pool={pool}

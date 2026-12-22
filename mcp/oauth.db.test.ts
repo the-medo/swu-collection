@@ -1,3 +1,11 @@
+import { previewCard } from '../server/db/schema/preview_card.ts';
+import { canvas } from '../server/db/schema/canvas.ts';
+import { createPreviewCardPayloadTemplate } from '../server/lib/cards/previewCardPayload.ts';
+import { newCard } from '../shared/canvas/editing.ts';
+import { PDFDocument } from 'pdf-lib';
+import { toolSuccess } from './tools/results.ts';
+import { createCanvasTools } from './canvases.ts';
+import { blankCanvas } from '../shared/types/canvas.ts';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import postgres from 'postgres';
 import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
@@ -558,6 +566,31 @@ test.skipIf(!enabled)(
             'update_deck',
             'update_deck_cards',
             'export_deck',
+            'get_canvas_authoring_guide',
+            'select_canvas_objects',
+            'preview_canvas_sync',
+            'sync_canvas',
+            'name_canvas_version',
+            'save_canvas_template',
+            'list_canvas_templates',
+            'prepare_canvas_template',
+            'delete_canvas_snapshot',
+            'fork_canvas',
+            'list_my_canvases',
+            'get_canvas',
+            'prepare_canvas',
+            'create_canvas',
+            'preview_canvas_edit',
+            'update_canvas',
+            'preview_canvas',
+            'export_canvas',
+            'list_canvas_versions',
+            'compare_canvas_versions',
+            'restore_canvas_version',
+            'list_canvas_backgrounds',
+            'get_canvas_share',
+            'create_canvas_share',
+            'revoke_canvas_share',
             ...articleToolNames,
           ].sort(),
         );
@@ -965,6 +998,538 @@ test.skipIf(!enabled)(
           exp: now + 300,
         }),
       ).toEqual({ userId, clientId, scopes: [MCP_SCOPE] });
+      const canvasTools = createCanvasTools(repository.canvases!);
+      const getCanvas = canvasTools.find(t => t.name === 'get_canvas')!;
+      const prepareCanvas = canvasTools.find(t => t.name === 'prepare_canvas')!;
+      const createCanvas = canvasTools.find(t => t.name === 'create_canvas')!;
+      const previewCanvas = canvasTools.find(t => t.name === 'preview_canvas_edit')!;
+      const updateCanvas = canvasTools.find(t => t.name === 'update_canvas')!;
+      const ctx = {
+        actor: { userId, clientId, scopes: [...MCP_RESOURCE_SCOPES] },
+        websiteOrigin: 'https://example.invalid',
+      };
+      const draft = blankCanvas();
+      const firstPage = draft.document.pages[0];
+      const headline = firstPage.objects[0];
+      headline.locked = true;
+      firstPage.background.grain = false;
+      const request = { requestId: crypto.randomUUID(), draft };
+      const prepared = await prepareCanvas.execute(
+        prepareCanvas.inputSchema.parse({ deckId: deckIds.own, template: 'sideboard' }),
+        ctx,
+      );
+      expect(prepared.draft.document.pages[0].groups.map(g => g.header)).toEqual(['In', 'Out']);
+      const roundTrip = createCanvas.inputSchema.parse({
+        ...prepared,
+        requestId: crypto.randomUUID(),
+      });
+      const source = await createCanvas.execute(roundTrip, ctx);
+      expect(source.revision).toBe(0);
+      const made = await createCanvas.execute(request, ctx);
+      expect(await createCanvas.execute(request, ctx)).toEqual(made);
+      expect(await getCanvas.execute({ canvasId: made.canvasId }, ctx)).toMatchObject({
+        revision: 0,
+      });
+      await expect(
+        getCanvas.execute(
+          { canvasId: made.canvasId },
+          { ...ctx, actor: { ...ctx.actor, userId: foreignUserId } },
+        ),
+      ).rejects.toMatchObject({ status: 404 });
+      const patch = {
+        canvasId: made.canvasId,
+        expectedRevision: 0,
+        requestId: crypto.randomUUID(),
+        operations: [{ op: 'title' as const, title: 'Edited' }],
+      };
+      expect(await previewCanvas.execute(patch, ctx)).toMatchObject({ draft: { title: 'Edited' } });
+      expect(await getCanvas.execute({ canvasId: made.canvasId }, ctx)).toMatchObject({
+        revision: 0,
+      });
+      const edited = await updateCanvas.execute(patch, ctx);
+      expect(edited.revision).toBe(1);
+      expect(await updateCanvas.execute(patch, ctx)).toEqual(edited);
+      expect(
+        await sql`select revision from canvas_version where canvas_id = ${made.canvasId}`,
+      ).toMatchObject([{ revision: 0 }]);
+      await expect(
+        runtimeSql`delete from canvas_version where false`.execute(),
+      ).rejects.toMatchObject({ code: '42501' });
+      await expect(
+        updateCanvas.execute({ ...patch, requestId: crypto.randomUUID() }, ctx),
+      ).rejects.toMatchObject({ status: 409 });
+      await expect(
+        updateCanvas.execute(
+          {
+            ...patch,
+            expectedRevision: 1,
+            requestId: crypto.randomUUID(),
+            operations: [...patch.operations, { op: 'removePage', pageId: crypto.randomUUID() }],
+          },
+          ctx,
+        ),
+      ).rejects.toMatchObject({ status: 400 });
+      expect(await getCanvas.execute({ canvasId: made.canvasId }, ctx)).toMatchObject({
+        revision: 1,
+      });
+      await expect(
+        updateCanvas.execute(
+          {
+            ...patch,
+            expectedRevision: 1,
+            requestId: crypto.randomUUID(),
+            operations: [
+              {
+                op: 'putObject',
+                pageId: firstPage.id,
+                object: { ...headline, locked: false },
+              },
+            ],
+          },
+          ctx,
+        ),
+      ).rejects.toThrow('Unlock');
+      expect(await getCanvas.execute({ canvasId: made.canvasId }, ctx)).toMatchObject({
+        revision: 1,
+      });
+      await expect(
+        prepareCanvas.execute(prepareCanvas.inputSchema.parse({ deckId: deckIds.private }), ctx),
+      ).rejects.toMatchObject({ status: 404 });
+      expect(
+        (await prepareCanvas.execute(prepareCanvas.inputSchema.parse({ template: 'combo' }), ctx))
+          .draft.title,
+      ).toBe('Combo explanation');
+      const share = canvasTools.find(t => t.name === 'create_canvas_share')!;
+      const unshare = canvasTools.find(t => t.name === 'revoke_canvas_share')!;
+      const sharing = canvasTools.find(t => t.name === 'get_canvas_share')!;
+      const restore = canvasTools.find(t => t.name === 'restore_canvas_version')!;
+      const versions = canvasTools.find(t => t.name === 'list_canvas_versions')!;
+      const diff = canvasTools.find(t => t.name === 'compare_canvas_versions')!;
+      const preview = canvasTools.find(t => t.name === 'preview_canvas')!;
+      const download = canvasTools.find(t => t.name === 'export_canvas')!;
+      const backgrounds = canvasTools.find(t => t.name === 'list_canvas_backgrounds')!;
+      const own = { canvasId: made.canvasId };
+      const foreign = { ...ctx, actor: { ...ctx.actor, userId: foreignUserId } };
+      expect((await versions.execute(own, ctx)).items.map(item => item.revision)).toEqual([1, 0]);
+      expect(await diff.execute({ ...own, fromRevision: 0 }, ctx)).toMatchObject({
+        titleChanged: true,
+        toRevision: 1,
+      });
+      expect((await getCanvas.execute({ ...own, revision: 0 }, ctx)).draft.title).toBe(draft.title);
+      await expect(versions.execute(own, foreign)).rejects.toMatchObject({ status: 404 });
+      const nameVersion = canvasTools.find(t => t.name === 'name_canvas_version')!;
+      const fork = canvasTools.find(t => t.name === 'fork_canvas')!;
+      const saveTemplate = canvasTools.find(t => t.name === 'save_canvas_template')!;
+      const templates = canvasTools.find(t => t.name === 'list_canvas_templates')!;
+      const applyTemplate = canvasTools.find(t => t.name === 'prepare_canvas_template')!;
+      const removeSnapshot = canvasTools.find(t => t.name === 'delete_canvas_snapshot')!;
+      const select = canvasTools.find(t => t.name === 'select_canvas_objects')!;
+      const syncPreview = canvasTools.find(t => t.name === 'preview_canvas_sync')!;
+      const sync = canvasTools.find(t => t.name === 'sync_canvas')!;
+      const named = { ...own, revision: 0, requestId: crypto.randomUUID(), name: 'Before edits' };
+      const savedVersion = await nameVersion.execute(named, ctx);
+      expect(await nameVersion.execute(named, ctx)).toEqual(savedVersion);
+      expect((await versions.execute(own, ctx)).items[1]).toMatchObject({ name: named.name });
+      await expect(nameVersion.execute(named, foreign)).rejects.toMatchObject({ status: 404 });
+      const comparison = toolSuccess(
+        await diff.execute({ ...own, fromRevision: 0, visual: { scope: 'page' } }, ctx),
+      );
+      expect(comparison.content[1]).toMatchObject({ type: 'image', mimeType: 'image/jpeg' });
+      expect(comparison.structuredContent).toMatchObject({ review: [{ pageId: firstPage.id }] });
+      const branch = await fork.execute(
+        { ...own, revision: 0, requestId: crypto.randomUUID(), title: 'Private fork' },
+        ctx,
+      );
+      const branched = await getCanvas.execute({ canvasId: branch.canvasId }, ctx);
+      expect(branched.draft.document.pages[0].id).not.toBe(firstPage.id);
+      expect(branched.share).toBeNull();
+      const pinned = await nameVersion.execute(
+        { ...named, canvasId: branch.canvasId, requestId: crypto.randomUUID() },
+        ctx,
+      );
+      await sql`update canvas set revision=1 where id=${branch.canvasId}`;
+      await sql`delete from canvas_version where canvas_id=${branch.canvasId}`;
+      expect(
+        (await getCanvas.execute({ canvasId: branch.canvasId, revision: 0 }, ctx)).draft.title,
+      ).toBe('Private fork');
+      await removeSnapshot.execute(
+        { snapshotId: pinned.snapshotId, requestId: crypto.randomUUID() },
+        ctx,
+      );
+      await expect(
+        getCanvas.execute({ canvasId: branch.canvasId, revision: 0 }, ctx),
+      ).rejects.toMatchObject({ status: 404 });
+      const imported = await prepareCanvas.execute(
+        prepareCanvas.inputSchema.parse({ deckId: deckIds.own }),
+        ctx,
+      );
+      const importedPage = imported.draft.document.pages[0];
+      const guard = importedPage.objects.find(
+        o => o.kind === 'card' && o.cardId === 'coruscant-guard',
+      );
+      if (guard?.kind !== 'card') throw Error('Missing fixture');
+      guard.x = 714;
+      guard.amount = 1;
+      const importedCanvas = await createCanvas.execute(
+        { ...imported, requestId: crypto.randomUUID() },
+        ctx,
+      );
+      const linked = {
+        canvasId: importedCanvas.canvasId,
+        expectedRevision: 0,
+        source: { deckId: deckIds.own, pageId: importedPage.id },
+      };
+      const matches = await select.execute(
+        { canvasId: linked.canvasId, select: { group: 'main deck', kind: 'card' } },
+        ctx,
+      );
+      expect(matches.pages[0].ids).toEqual([guard.id]);
+      expect(syncPreview.requiredScopes(linked)).toContain('decks:read');
+      expect(
+        syncPreview.requiredScopes({
+          ...linked,
+          source: { poolId: poolIds[0], pageId: firstPage.id },
+        }),
+      ).toContain('card-pools:read');
+      const unlinked = {
+        ...own,
+        expectedRevision: 1,
+        source: { deckId: deckIds.own, pageId: firstPage.id },
+      };
+      await expect(syncPreview.execute(unlinked, ctx)).rejects.toThrow(
+        'Sync requires a page linked',
+      );
+      const mappedSource = {
+        ...linked.source,
+        slots: [{ groupId: importedPage.groups[0].id, section: importedPage.groups[0].header }],
+      };
+      expect(syncPreview.inputSchema.safeParse({ ...linked, source: mappedSource }).success).toBe(
+        false,
+      );
+      const plan = await syncPreview.execute(linked, ctx);
+      expect(plan.changes.counts).toEqual([
+        { id: guard.id, cardId: guard.cardId, before: 1, after: 3 },
+      ]);
+      expect(plan.draft.document.pages[0].objects.find(o => o.id === guard.id)).toMatchObject({
+        x: 714,
+        amount: 3,
+      });
+      const accept = { ...linked, syncKey: plan.syncKey, requestId: crypto.randomUUID() };
+      expect(sync.inputSchema.safeParse({ ...accept, source: mappedSource }).success).toBe(false);
+      await expect(
+        sync.execute({ ...unlinked, syncKey: plan.syncKey, requestId: crypto.randomUUID() }, ctx),
+      ).rejects.toThrow('Sync requires a page linked');
+      try {
+        await sql`update deck_card set quantity=2 where deck_id=${deckIds.own} and card_id='coruscant-guard'`;
+        await expect(sync.execute(accept, ctx)).rejects.toMatchObject({ status: 409 });
+      } finally {
+        await sql`update deck_card set quantity=3 where deck_id=${deckIds.own} and card_id='coruscant-guard'`;
+      }
+      expect((await sync.execute(accept, ctx)).revision).toBe(1);
+      expect((await sync.execute(accept, ctx)).revision).toBe(1);
+      expect((await getCanvas.execute({ canvasId: linked.canvasId }, ctx)).draft).toEqual(
+        plan.draft,
+      );
+      const template = await saveTemplate.execute(
+        { ...named, requestId: crypto.randomUUID(), canvasId: linked.canvasId },
+        ctx,
+      );
+      expect((await templates.execute({}, ctx)).items[0].snapshotId).toBe(template.snapshotId);
+      expect((await templates.execute({}, foreign)).items).toHaveLength(0);
+      const refill = {
+        snapshotId: template.snapshotId,
+        source: linked.source,
+        text: [{ id: importedPage.objects[0].id, text: 'New heading' }],
+      };
+      await expect(applyTemplate.execute(refill, foreign)).rejects.toMatchObject({ status: 404 });
+      const reused = await applyTemplate.execute(refill, ctx);
+      expect(reused.draft.document.pages[0].objects[0]).toMatchObject({ text: 'New heading' });
+      expect(
+        reused.draft.document.pages[0].objects.find(
+          o => o.kind === 'card' && o.cardId === guard.cardId,
+        ),
+      ).toMatchObject({ amount: 3, x: 714 });
+      const replaced = await applyTemplate.execute(
+        applyTemplate.inputSchema.parse({
+          ...refill,
+          source: { ...mappedSource, deckId: deckIds.literal },
+          text: [{ id: importedPage.groups[1].id, text: 'Renamed main deck' }],
+        }),
+        ctx,
+      );
+      expect(replaced.omittedText).toEqual([importedPage.groups[1].id]);
+      const refreshed = replaced.draft.document.pages[0];
+      expect(replaced.changes?.removed.some(o => o.cardId === guard.cardId)).toBe(true);
+      expect(refreshed.source?.id).toBe(deckIds.literal);
+      expect(refreshed.objects.filter(o => o.kind === 'card').map(o => o.cardId)).toEqual([
+        leader,
+        base,
+      ]);
+      expect(refreshed.background).toEqual(importedPage.background);
+      await removeSnapshot.execute(
+        { snapshotId: template.snapshotId, requestId: crypto.randomUUID() },
+        ctx,
+      );
+      await expect(applyTemplate.execute(refill, ctx)).rejects.toMatchObject({ status: 404 });
+      const previewed = toolSuccess(await preview.execute({ ...own, scope: 'page' }, ctx));
+      expect(previewed.content[1]).toMatchObject({ type: 'image', mimeType: 'image/jpeg' });
+      expect(previewed.structuredContent.size).toEqual({ width: 1280, height: 720 });
+      const poor = blankCanvas();
+      poor.document.pages[0].background = { grain: false, color: '#ffffff', aspects: [] };
+      const review = await preview.execute({ draft: poor, scope: 'page' }, ctx);
+      expect(review.pages[0].issues.some(i => i.code === 'contrast')).toBe(true);
+      const sourcePage = prepared.draft.document.pages[0];
+      const operation = {
+        op: 'copyFromCanvas' as const,
+        pageId: firstPage.id,
+        ids: sourcePage.groups[0].members,
+        sourcePageId: sourcePage.id,
+        sourceCanvasId: source.canvasId,
+        sourceRevision: 0,
+      };
+      const copying = { ...own, expectedRevision: 1, operations: [operation] };
+      const copied = await previewCanvas.execute(copying, ctx);
+      expect(copied.draft.document.pages[0].groups[0].members).toHaveLength(operation.ids.length);
+      await expect(
+        previewCanvas.execute(
+          { ...copying, operations: [{ ...operation, sourceRevision: 1 }] },
+          ctx,
+        ),
+      ).rejects.toMatchObject({ status: 409 });
+      const foreignCanvas = await createCanvas.execute(
+        { ...request, requestId: crypto.randomUUID() },
+        foreign,
+      );
+      await expect(
+        previewCanvas.execute(
+          { ...copying, operations: [{ ...operation, sourceCanvasId: foreignCanvas.canvasId }] },
+          ctx,
+        ),
+      ).rejects.toMatchObject({ status: 404 });
+      const publishing = {
+        ...own,
+        expectedRevision: 1,
+        scope: 'page' as const,
+        mode: 'live' as const,
+        requestId: crypto.randomUUID(),
+      };
+      expect(share.requiredScopes(publishing)).toContain('canvases:publish');
+      await expect(share.execute(publishing, foreign)).rejects.toMatchObject({ status: 404 });
+      const live = await share.execute(publishing, ctx);
+      expect(await share.execute(publishing, ctx)).toEqual(live);
+      expect(live.share?.url).toContain('/canvas/view#');
+      expect((await sharing.execute(own, ctx)).share?.url).toEqual(live.share?.url);
+      expect(JSON.stringify(await getCanvas.execute(own, ctx))).not.toContain('view#');
+      expect(
+        JSON.stringify(
+          await sql`select result from mcp_mutation where request_id=${publishing.requestId}`,
+        ),
+      ).not.toContain(live.share!.url!.split('#')[1]);
+      const [old] = await sql`select image from canvas_share where canvas_id=${made.canvasId}`;
+      const unlocked = {
+        ...own,
+        expectedRevision: 1,
+        requestId: crypto.randomUUID(),
+        operations: [
+          { op: 'unlock' as const, pageId: firstPage.id, ids: [headline.id] },
+          {
+            op: 'setText' as const,
+            pageId: firstPage.id,
+            ids: [headline.id],
+            text: 'Visible change',
+          },
+        ],
+      };
+      await expect(updateCanvas.execute(unlocked, ctx)).rejects.toMatchObject({ status: 409 });
+      const publish = { publishLive: true, expectedShareId: live.shareId };
+      expect(updateCanvas.requiredScopes({ ...unlocked, ...publish })).toContain(
+        'canvases:publish',
+      );
+      await expect(
+        updateCanvas.execute({ ...unlocked, ...publish, expectedShareId: '0'.repeat(64) }, ctx),
+      ).rejects.toMatchObject({ status: 409 });
+      const renderedEdit = toolSuccess(
+        await previewCanvas.execute({ ...unlocked, render: { scope: 'page' } }, ctx),
+      );
+      expect(renderedEdit.content[1]?.type).toBe('image');
+      const brokenImage = crypto.randomUUID();
+      await sql`insert into user_file(id,user_id,file_name,image_key,thumbnail_key,original_byte_size,byte_size,thumbnail_byte_size,width,height) values(${brokenImage},${userId},'test.png','invalid','thumb',1,1,1,1920,1080)`;
+      await expect(
+        updateCanvas.execute(
+          {
+            ...unlocked,
+            ...publish,
+            operations: [
+              {
+                op: 'background',
+                pageId: firstPage.id,
+                allPages: true,
+                background: { grain: false, aspects: [], imageId: brokenImage },
+              },
+            ],
+          },
+          ctx,
+        ),
+      ).rejects.toThrow('background is unavailable');
+      expect((await getCanvas.execute(own, ctx)).revision).toBe(1);
+      expect((await sharing.execute(own, ctx)).share?.liveRevision).toBe(1);
+      const saved = await updateCanvas.execute({ ...unlocked, ...publish }, ctx);
+      expect(saved).toMatchObject({ revision: 2, publishedLive: true });
+      expect((await sharing.execute(own, ctx)).share).toMatchObject({
+        url: live.share?.url,
+        liveRevision: 2,
+      });
+      const [changed] = await sql`select image from canvas_share where canvas_id=${made.canvasId}`;
+      expect(changed.image.equals(old.image)).toBe(false);
+      const reset = {
+        ...own,
+        ...publish,
+        expectedRevision: 2,
+        requestId: crypto.randomUUID(),
+        restoreRevision: 0,
+      };
+      expect((await restore.execute(reset, ctx)).revision).toBe(3);
+      expect((await getCanvas.execute(own, ctx)).draft).toEqual(draft);
+      const revoke = {
+        ...own,
+        shareId: live.shareId,
+        requestId: crypto.randomUUID(),
+      };
+      expect((await unshare.execute(revoke, ctx)).revoked).toBe(true);
+      expect((await unshare.execute(revoke, ctx)).revoked).toBe(true);
+      expect((await sharing.execute(own, ctx)).share).toBeNull();
+      const slides = {
+        ...own,
+        expectedRevision: 3,
+        requestId: crypto.randomUUID(),
+        operations: [
+          { op: 'type' as const, type: 'presentation' as const },
+          { op: 'duplicatePage' as const, pageId: firstPage.id },
+        ],
+      };
+      const proposed = await previewCanvas.execute(slides, ctx);
+      await updateCanvas.execute(slides, ctx);
+      expect((await getCanvas.execute(own, ctx)).draft).toEqual(proposed.draft);
+      const pdf = toolSuccess(
+        await download.execute({ ...own, scope: 'presentation', format: 'pdf' }, ctx),
+      ).content[1];
+      if (pdf?.type !== 'resource') throw Error('Missing PDF');
+      expect(
+        (await PDFDocument.load(Buffer.from(pdf.resource.blob, 'base64'))).getPageCount(),
+      ).toBe(2);
+      const fixed = await share.execute(
+        {
+          ...publishing,
+          expectedRevision: 4,
+          scope: 'presentation',
+          mode: 'fixed',
+          requestId: crypto.randomUUID(),
+        },
+        ctx,
+      );
+      expect(fixed.share?.slideCount).toBe(2);
+      expect((await share.execute(publishing, ctx)).share).toBeNull();
+      await expect(
+        unshare.execute({ ...revoke, requestId: crypto.randomUUID() }, ctx),
+      ).rejects.toMatchObject({ status: 409 });
+      const imageId = crypto.randomUUID();
+      await sql`insert into user_file(id,user_id,file_name,image_key,thumbnail_key,original_byte_size,byte_size,thumbnail_byte_size,width,height) values(${imageId},${userId},'test.png','test','thumb',1,1,1,1920,1080)`;
+      expect(
+        (await backgrounds.execute({ limit: 50, offset: 0 }, ctx)).items.some(
+          item => item.imageId === imageId,
+        ),
+      ).toBe(true);
+      const background = {
+        ...own,
+        expectedRevision: 4,
+        requestId: crypto.randomUUID(),
+        operations: [
+          {
+            op: 'background' as const,
+            pageId: firstPage.id,
+            allPages: true,
+            background: { grain: false, aspects: [], imageId },
+          },
+        ],
+      };
+      expect(updateCanvas.requiredScopes(background)).toContain('images:read');
+      await expect(
+        updateCanvas.execute(
+          {
+            ...background,
+            operations: [
+              {
+                ...background.operations[0],
+                background: {
+                  ...background.operations[0].background,
+                  imageId: crypto.randomUUID(),
+                },
+              },
+            ],
+          },
+          ctx,
+        ),
+      ).rejects.toMatchObject({ status: 404 });
+      await updateCanvas.execute(background, ctx);
+      expect(
+        (await getCanvas.execute(own, ctx)).draft.document.pages.every(
+          page => page.background.imageId === imageId,
+        ),
+      ).toBe(true);
+      expect((await sharing.execute(own, ctx)).share).toEqual(fixed.share);
+      await unshare.execute(
+        { ...revoke, requestId: crypto.randomUUID(), shareId: fixed.shareId },
+        ctx,
+      );
+      // A revision can outlive both a preview printing and a background.
+      const historic = blankCanvas();
+      const oldPage = historic.document.pages[0];
+      oldPage.background.imageId = crypto.randomUUID();
+      const previewId = 'canvas-preview-' + crypto.randomUUID();
+      const payload = { ...createPreviewCardPayloadTemplate(), cardId: previewId };
+      const card = newCard(oldPage, previewId, Object.keys(payload.variants)[0], {});
+      oldPage.objects.push(card);
+      try {
+        await database.insert(previewCard).values({
+          cardId: previewId,
+          status: 'migrated',
+          officialCardId: 'ahsoka-tano--snips',
+          payload,
+        });
+        const [historicRow] = await database
+          .insert(canvas)
+          .values({ userId, ...historic })
+          .returning({ id: canvas.id });
+        await database
+          .update(canvas)
+          .set({ document: blankCanvas().document, revision: 1 })
+          .where(eq(canvas.id, historicRow.id));
+        const recovered = await restore.execute(
+          {
+            canvasId: historicRow.id,
+            expectedRevision: 1,
+            restoreRevision: 0,
+            requestId: crypto.randomUUID(),
+          },
+          ctx,
+        );
+        expect(recovered).toMatchObject({ revision: 2, missingBackgrounds: 1 });
+        const restoredPage = (await getCanvas.execute({ canvasId: historicRow.id }, ctx)).draft
+          .document.pages[0];
+        expect(restoredPage.background.imageId).toBeUndefined();
+        expect(restoredPage.objects[1]).toMatchObject({
+          id: card.id,
+          cardId: 'ahsoka-tano--snips',
+        });
+      } finally {
+        await sql`delete from preview_card where card_id=${previewId}`;
+      }
+      await expect(runtimeSql`select image from canvas_share`.execute()).rejects.toMatchObject({
+        code: '42501',
+      });
+      await expect(runtimeSql`select token from canvas_share`.execute()).rejects.toMatchObject({
+        code: '42501',
+      });
       const listed = await repository.listDecks(userId, deckListInput.parse({}));
       expect(listed.decks).toHaveLength(4);
       expect(await repository.getDeck(userId, deckIds.own)).toMatchObject({
@@ -1008,6 +1573,7 @@ test.skipIf(!enabled)(
       }
     }
   },
+  30000,
 );
 
 test.skipIf(!enabled)(
@@ -1068,6 +1634,46 @@ test.skipIf(!enabled)(
       const denied = await rawCall(writer, name, args);
       expect(denied.status).toBe(403);
       for (const scope of scopes) expect(denied.headers.get('WWW-Authenticate')).toContain(scope);
+    }
+    const canvasReader = await signed(['canvases:read']);
+    expect(
+      (await rawCall(canvasReader, 'create_canvas_share')).headers.get('WWW-Authenticate'),
+    ).toContain('canvases:publish');
+    expect(
+      (await rawCall(canvasReader, 'list_canvas_backgrounds')).headers.get('WWW-Authenticate'),
+    ).toContain('images:read');
+    expect((await rawCall(cards, 'list_my_canvases')).status).toBe(403);
+    expect(
+      (await rawCall(canvasReader, 'create_canvas')).headers.get('WWW-Authenticate'),
+    ).toContain('canvases:write');
+    expect(
+      (await rawCall(canvasReader, 'prepare_canvas', { deckId: deckIds.own })).headers.get(
+        'WWW-Authenticate',
+      ),
+    ).toContain('decks:read');
+    expect(
+      (await rawCall(canvasReader, 'prepare_canvas', { poolId: poolIds[0] })).headers.get(
+        'WWW-Authenticate',
+      ),
+    ).toContain('card-pools:read');
+    const canvasClient = new Client({ name: 'canvas-reader', version: '1.0' });
+    await canvasClient.connect(
+      new StreamableHTTPClientTransport(new URL(resource), {
+        requestInit: { headers: { Authorization: `Bearer ${canvasReader}` } },
+      }),
+    );
+    try {
+      const draft = blankCanvas();
+      draft.document.pages[0].background.grain = false;
+      const preview = await canvasClient.callTool({ name: 'preview_canvas', arguments: { draft } });
+      expect(preview).toMatchObject({
+        content: [
+          { type: 'text' },
+          { type: 'image', mimeType: 'image/jpeg', data: expect.stringMatching(/^\/9j\//) },
+        ],
+      });
+    } finally {
+      await canvasClient.close();
     }
     const usageToken = await signed(['usage:read']);
     const deniedUsage = await rawCall(cards, 'get_my_mcp_usage');

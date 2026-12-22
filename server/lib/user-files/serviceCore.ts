@@ -5,6 +5,7 @@ import { userAlbum, userAlbumItem } from '../../db/schema/user_album.ts';
 import { userFilesPageSize, type UserFile, type UserFiles } from '../../../types/UserFile.ts';
 import { recommendedHeaderImageWidth } from '../../../types/ImageGallery.ts';
 import { UserFileError } from './errors.ts';
+import { canvasFileUsage, detachBackgrounds } from '../canvases/backgrounds.ts';
 import { optimizeUserImage } from './optimize.ts';
 import {
   createUserFileStorage,
@@ -139,12 +140,18 @@ export function createUserFileService(
       if (!row) throw new UserFileError('Image not found.', 404);
       return { redirect: storage.publicUrl(thumbnail ? row.thumbnailKey : row.imageKey) };
     },
-    async remove(userId: string, id: string) {
+    async canvasUsage(userId: string, id: string) {
+      const [row] = await db.select({ id: files.id }).from(files).where(owned(userId, id));
+      if (!row) throw new UserFileError('Image not found.', 404);
+      return canvasFileUsage(db, userId, row.id);
+    },
+    async remove(userId: string, id: string, confirmation?: string) {
       await db.transaction(async tx => {
         // Match upload lock ordering and keep metadata/quota on storage failure for retry.
         await tx.select().from(quotas).where(eq(quotas.userId, userId)).for('update');
         const [row] = await tx.select().from(files).where(owned(userId, id)).for('update');
         if (!row) throw new UserFileError('Image not found.', 404);
+        await detachBackgrounds(tx, userId, row.id, confirmation);
         for (const key of [row.imageKey, row.thumbnailKey]) await storage.remove(key);
         // Membership cascades and cover SET NULL happen with the file deletion.
         // Increment revisions first, while holding the same lock as album writes.

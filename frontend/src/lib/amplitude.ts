@@ -1,3 +1,4 @@
+import { isCanvasUrl } from '../../../shared/canvas/privacy.ts';
 import { isSensitiveAuthUrl } from '../../../shared/auth.ts';
 import { isSensitiveMcpUrl } from './mcpPrivacy.ts';
 
@@ -22,7 +23,10 @@ export function initAmplitude(
   build: { prod: boolean; mode: string; environment?: string },
 ) {
   const { location, document } = browser;
-  const isPrivatePage = () => isSensitiveAuthUrl(location.href) || isSensitiveMcpUrl(location.href);
+  const isPrivatePage = () =>
+    isCanvasUrl(location.href) ||
+    isSensitiveAuthUrl(location.href) ||
+    isSensitiveMcpUrl(location.href);
 
   if (
     !build.prod ||

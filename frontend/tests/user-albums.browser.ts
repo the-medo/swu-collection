@@ -8,6 +8,8 @@ import { serializeSignedCookie } from 'better-call';
 import { mkdir } from 'node:fs/promises';
 import { createUserFileService } from '../../server/lib/user-files/service.ts';
 import { db } from '../../server/db/index.ts';
+import { canvasService } from '../../server/lib/canvases/service.ts';
+import { blankCanvas } from '../../shared/types/canvas.ts';
 
 const database = new URL(process.env.DATABASE_URL!);
 const origin = process.env.BETTER_AUTH_URL!;
@@ -37,6 +39,10 @@ const expect = baseExpect.configure({ timeout: 20_000 });
 page.setDefaultTimeout(20_000);
 const errors: string[] = [];
 page.on('pageerror', error => errors.push(error.message));
+page.on('response', response => {
+  if (response.url().endsWith('/usage/canvases') && !response.ok())
+    errors.push(`Canvas usage check failed with HTTP ${response.status()}`);
+});
 visitor.on('pageerror', error => errors.push(error.message));
 const png = await sharp({ create: { width: 600, height: 400, channels: 3, background: '#4686c2' } })
   .png()
@@ -112,8 +118,8 @@ await context.route(/\/api\/user-files\/[^/?]+$/, async route => {
       json: { message: 'Could not delete the image. Please try again.' },
     });
   }
-  const id = new URL(route.request().url()).pathname.split('/').at(-1)!;
-  await testStorage.remove(owner, id);
+  const id = new URL(route.request().url()).pathname.split('/').pop()!;
+  await testStorage.remove(owner, id, route.request().headers()['x-canvas-confirmation']);
   return route.fulfill({ json: { data: { id } } });
 });
 await context.route('**/api/user-albums/*/images', route => {
@@ -423,6 +429,9 @@ try {
   const otherAlbum = crypto.randomUUID();
   const [sharedFile] =
     await sql`SELECT file_id FROM user_album_item WHERE album_id = ${albumId} ORDER BY position, file_id LIMIT 1`;
+  const draft = blankCanvas();
+  draft.document.pages[0].background.imageId = sharedFile.file_id;
+  const linked = await canvasService.create(owner, draft);
   await sql`INSERT INTO user_album (id, user_id, title) VALUES (${otherAlbum}, ${owner}, 'Another album')`;
   await sql`INSERT INTO user_album_item (album_id, file_id, position) VALUES (${otherAlbum}, ${sharedFile.file_id}, 0)`;
   await albumImages
@@ -432,9 +441,11 @@ try {
     .click();
   await removal.getByRole('checkbox', { name: 'Also delete the uploaded file' }).check();
   await expect(removal.getByText('2 albums use this file.', { exact: true })).toBeVisible();
+  await expect(removal).toContainText('Used by 1 canvas');
   failDelete = true;
   await removal.getByRole('button', { name: 'Delete file everywhere' }).click();
-  await expect(removal.getByRole('alert')).toContainText('Could not delete the image.');
+  await expect(removal).toContainText('Could not delete the image.');
+  await expect(removal).toContainText('Used by 1 canvas');
   expect(
     Number(
       (await sql`SELECT count(*) FROM user_album_item WHERE file_id = ${sharedFile.file_id}`)[0]
@@ -444,6 +455,10 @@ try {
   await removal.getByRole('button', { name: 'Delete file everywhere' }).click();
   await expect(removal).toBeHidden();
   await expect(editor.getByText('public · 13 images', { exact: true })).toBeVisible();
+  const [savedCanvas] =
+    await sql`SELECT document, revision FROM canvas WHERE id = ${linked.id} AND user_id = ${owner}`;
+  expect(savedCanvas.document.pages[0].background.imageId).toBeUndefined();
+  expect(savedCanvas.revision).toBe(linked.revision + 1);
   expect(
     Number(
       (await sql`SELECT count(*) FROM user_album_item WHERE file_id = ${sharedFile.file_id}`)[0]

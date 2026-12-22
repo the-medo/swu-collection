@@ -1,3 +1,4 @@
+import type { CanvasTools } from './canvases.ts';
 import { createAccountRepository, type AccountRepository } from './account.ts';
 import { createCardPoolRepository, type CardPoolRepository } from './card-pools.ts';
 import { createDeckWritingRepository, type DeckWritingRepository } from './deck-writing.ts';
@@ -36,6 +37,7 @@ const identityClaims = z.object({
 });
 export type Identity = { userId: string; clientId: string; scopes: string[] };
 export interface McpRepository extends DeckRepository {
+  canvases?: CanvasTools;
   articleServices?: ArticleServices;
   collections?: CollectionRepository;
   cardPools?: CardPoolRepository;
@@ -59,6 +61,7 @@ export function createMcpRepository(
 ): McpRepository {
   const assets = createArticleAssets(database);
   return {
+    canvases: { database },
     collections: createCollectionRepository(database),
     cardPools: createCardPoolRepository(database),
     account: createAccountRepository(database, resource, callsPerMinute),

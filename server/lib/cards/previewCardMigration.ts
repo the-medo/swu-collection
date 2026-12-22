@@ -1,4 +1,7 @@
+import { buildPreviewVariantIdMap } from './previewVariantMap.ts';
+export { buildPreviewVariantIdMap } from './previewVariantMap.ts';
 import { migrateVersionCard } from '../decks/migrateVersionCard.ts';
+import { migrateCanvasCards } from '../canvases/migration.ts';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { db } from '../../db';
 import { cardList } from '../../db/lists.ts';
@@ -95,33 +98,6 @@ export function replaceCardIdInCommaList(
   return uniqueIds.join(',');
 }
 
-export function buildPreviewVariantIdMap(
-  preview: CardDataWithVariants<CardListVariants>,
-  official: CardDataWithVariants<CardListVariants>,
-): Record<string, string> {
-  const officialVariants = Object.values(official.variants).filter(variant => !!variant);
-  const officialDefaultVariantId = selectDefaultVariant(official);
-  const previewDefaultVariantId = selectDefaultVariant(preview);
-
-  return Object.fromEntries(
-    Object.entries(preview.variants).map(([previewVariantId, previewVariant]) => {
-      const matchingOfficialVariant = officialVariants.find(
-        officialVariant => officialVariant.variantName === previewVariant?.variantName,
-      );
-
-      if (matchingOfficialVariant) {
-        return [previewVariantId, matchingOfficialVariant.variantId];
-      }
-
-      if (previewVariantId === previewDefaultVariantId && officialDefaultVariantId) {
-        return [previewVariantId, officialDefaultVariantId];
-      }
-
-      return [previewVariantId, officialDefaultVariantId ?? previewVariantId];
-    }),
-  );
-}
-
 function mapVariantId(variantMap: Record<string, string>, variantId: string): string {
   return variantMap[variantId] ?? variantId;
 }
@@ -172,6 +148,7 @@ export async function migratePreviewCardToOfficial(
     const nowIso = now.toISOString();
     const migration = createMigrationSummary(previewRow.id, fromCardId, officialCardId);
     const variantMap = buildPreviewVariantIdMap(previewPayload, officialCard);
+    await migrateCanvasCards(tx, fromCardId, officialCardId, variantMap);
 
     await migrateCardDiscussion(tx, fromCardId, officialCardId, officialCard.name);
 

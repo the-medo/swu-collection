@@ -1,3 +1,6 @@
+export const MCP_CANVAS_READ_SCOPE = 'canvases:read';
+export const MCP_CANVAS_WRITE_SCOPE = 'canvases:write';
+export const MCP_CANVAS_PUBLISH_SCOPE = 'canvases:publish';
 export const MCP_SCOPE = 'cards:read';
 export const MCP_USAGE_READ_SCOPE = 'usage:read';
 export const MCP_CARD_POOL_READ_SCOPE = 'card-pools:read';
@@ -17,6 +20,9 @@ export const MCP_RESOURCE_SCOPES = [
   MCP_COLLECTION_READ_SCOPE,
   MCP_CARD_POOL_READ_SCOPE,
   MCP_USAGE_READ_SCOPE,
+  MCP_CANVAS_READ_SCOPE,
+  MCP_CANVAS_WRITE_SCOPE,
+  MCP_CANVAS_PUBLISH_SCOPE,
   MCP_ARTICLE_READ_SCOPE,
   MCP_ARTICLE_WRITE_SCOPE,
   MCP_ARTICLE_PUBLISH_SCOPE,
@@ -36,6 +42,12 @@ export const MCP_SCOPE_DESCRIPTIONS: Record<(typeof MCP_RESOURCE_SCOPES)[number]
     'Create and duplicate normal decks, edit their cards and metadata, and change the visibility of decks you own.',
   'decks:read':
     'Read your saved decks, including private decks, and decks shared with you or available by link.',
+  'canvases:read':
+    'Read, render and export your canvases and previous versions, including notes, hidden slides and off-page objects.',
+  'canvases:write':
+    'Create and edit canvases you own, unlock objects and restore earlier versions.',
+  'canvases:publish':
+    'Create, view and revoke read-only links and publish changes to live canvases. Anyone with the link can view the shared content.',
   'articles:read':
     'Read your personal articles, managed creator articles, drafts and revisions, and private pool/album names for article references.',
   'articles:write':

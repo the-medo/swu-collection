@@ -3,6 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { Helmet } from 'react-helmet-async';
 import { useGetCardPoolDeckCards } from '@/api/card-pools/useGetCardPoolDeckCards.ts';
 import { useGetDeck } from '@/api/decks/useGetDeck.ts';
+import { CanvasImport } from '@/components/app/canvas/CanvasImport';
 import { useSidebar } from '@/components/ui/sidebar.tsx';
 import CPLeftFiltersAndPreview from '@/components/app/limited/CardPoolDeckDetail/CPLeftFiltersAndPreview/CPLeftFiltersAndPreview.tsx';
 import CPPoolAndDeckSection from '@/components/app/limited/CardPoolDeckDetail/CPContent/CPPoolAndDeckSection.tsx';
@@ -85,6 +86,7 @@ const CPDeckDetail: React.FC<DeckDetailProps> = ({ deckId }) => {
             <CPDeckExplainerTooltip />
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {deckId && deckData && <CanvasImport kind="deck" id={deckId} compact />}
             {user && owned && deckData?.deck && (
               <>
                 {deckPrivacyRenderer(deckData.deck.public)}

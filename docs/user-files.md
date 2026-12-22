@@ -16,6 +16,21 @@ the same optimization and quota enforcement. Header and article editors can
 use copied links. Profile headers also have dedicated upload and gallery selectors;
 article editors currently use copied links.
 
+## Canvas backgrounds
+
+Choose **Background → Choose image** in Canvas to upload a picture or
+reuse one from this library. Each upload counts once, including its preview.
+Applying it to more slides and copying a canvas reuse the same file ID.
+The image stays in Uploads until its owner deletes it.
+
+Before deleting a file from All images or an album, the editor checks
+`GET /api/user-files/:id/usage/canvases` for affected canvases and pages.
+The check includes slides hidden in Classic mode. Deletion requires the
+current confirmation when a file is in use. The server rechecks usage
+under a lock, removes the references and advances the canvas revisions
+within the deletion transaction. Fixed snapshots keep their rendered pixels.
+Live links show the last published image until the editor publishes the change.
+
 ## User albums
 
 At `/settings?page=uploads&uploadView=albums`, users create albums with a

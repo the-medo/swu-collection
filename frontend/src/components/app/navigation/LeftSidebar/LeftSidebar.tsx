@@ -4,6 +4,7 @@ import { useCrossfireInvitations } from '@/components/app/crossfire/invitationCo
 import {
   ChartPieIcon,
   ChartSpline,
+  PanelsTopLeft,
   LayoutGrid,
   Map,
   Plus,
@@ -39,6 +40,7 @@ import LogoLightTheme from '../../../../assets/logo-light-theme.svg';
 import LogoDarkTheme from '../../../../assets/logo-dark-theme.svg';
 import { useTheme } from '@/components/theme-provider.tsx';
 import NewDeckDialog from '@/components/app/dialogs/NewDeckDialog/NewDeckDialog.tsx';
+import { NewCanvasButton } from '@/components/app/canvas/NewCanvasButton.tsx';
 import NewTeamDialog from '@/components/app/dialogs/NewTeamDialog.tsx';
 import { useTeam, useTeams } from '@/api/teams';
 import CardSearchCommand from '@/components/app/global/CardSearchCommand/CardSearchCommand.tsx';
@@ -202,6 +204,12 @@ const getGroups = ({
                 ),
                 items: [{ title: 'Favorite decks', url: '/decks/favorite' }],
                 submenu: 'collapsed-only' as const,
+              },
+              {
+                title: 'Canvas',
+                url: '/canvas',
+                icon: PanelsTopLeft,
+                action: <NewCanvasButton sidebar />,
               },
             ]
           : []),

@@ -10,6 +10,8 @@ const server = Bun.serve({
   hostname: config.host,
   port: config.port,
   fetch: app.fetch,
+  // A before/after comparison performs two sequential 90-second renders.
+  idleTimeout: 210,
   maxRequestBodySize: 14_000_000,
 });
 console.log(`SWUBASE MCP listening on port ${server.port}`);
