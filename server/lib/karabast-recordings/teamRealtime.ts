@@ -13,6 +13,14 @@ import { session, user } from '../../db/schema/auth-schema.ts';
 import { team } from '../../db/schema/team.ts';
 import { teamMember } from '../../db/schema/team_member.ts';
 import { createIntegrationRateLimiter } from '../integration-apps/rateLimit.ts';
+import {
+  announce,
+  cancel,
+  channel,
+  consumeElapsed,
+  maintenanceWindow,
+  readDeadline,
+} from './deploymentGate.ts';
 import { teamRooms } from './team.ts';
 
 type Scope = { owner: string; sessionId: string; teamId: string; client: string; origin: string };
@@ -27,6 +35,73 @@ const subscribers = new Map<string, Set<Peer>>();
 const rooms = teamRooms();
 export const limitTeam = createIntegrationRateLimiter();
 export const onlineCount = rooms.online;
+
+let deadline = 0;
+let state: ReturnType<typeof maintenanceWindow>;
+let boundary: ReturnType<typeof setTimeout> | undefined;
+function updatePhase() {
+  const now = Date.now();
+  const next = maintenanceWindow(deadline, now);
+  if (next?.deadline === state?.deadline && next?.paused === state?.paused) return;
+  state = next;
+  clearTimeout(boundary);
+  rooms.setMaintenance(state, now);
+  if (state) {
+    const until = state.paused ? state.expiresAt : state.deadline;
+    const advance = () => {
+      // Runtime timers can fire slightly early.
+      if (Date.now() < until) boundary = setTimeout(advance, until - Date.now());
+      else updatePhase();
+    };
+    boundary = setTimeout(advance, until - now);
+  }
+  for (const id of subscribers.keys()) refresh(id);
+}
+
+let reload = Promise.resolve();
+let retry: ReturnType<typeof setTimeout> | undefined;
+function reconcile() {
+  const task = reload.then(async () => {
+    deadline = await readDeadline(db.$client);
+    updatePhase();
+  });
+  reload = task.catch(() => {
+    console.error('Could not refresh Companion maintenance.');
+    clearTimeout(retry);
+    retry = setTimeout(reconcile, 2000);
+  });
+  return task;
+}
+
+export async function startCompanionMaintenance() {
+  await consumeElapsed(db.$client);
+  // NOTIFY is only a wake-up. Re-read the authoritative value on reconnect too.
+  await db.$client.listen(channel, reconcile, reconcile);
+  await reload;
+}
+
+export function teamMaintenance() {
+  updatePhase();
+  return state && { ...state, serverNow: Date.now() };
+}
+// Attach the clock only after comparing snapshots. The timestamp must never
+// cause an otherwise unchanged roster to generate a push.
+function withClock(view: TeamView) {
+  if (view.maintenance) view.maintenance = { ...view.maintenance, serverNow: Date.now() };
+  return view;
+}
+export function companionStatus() {
+  return { now: Date.now(), maintenance: teamMaintenance() ?? null, ...rooms.stats() };
+}
+
+export async function changeMaintenance(
+  action: { type: 'start' } | { type: 'cancel'; deadline: number },
+) {
+  if (action.type === 'start') await announce(db.$client);
+  else await cancel(db.$client, action.deadline);
+  await reconcile();
+  return companionStatus();
+}
 
 // Unpacked builds have different extension IDs. Bind admission to the exact
 // Chrome origin that made the authenticated, account-pinned POST.
@@ -126,7 +201,10 @@ export function syncTeam(teamId: string, action?: { owner: string; input: TeamSy
         else if (authorized.get(peer.sessionId) !== peer.owner) close(peer, 4403, true);
       }
       if (action?.peer && !active(action.peer)) return;
+      // Also enforce the exact boundary if a timer is delayed by a busy loop.
+      updatePhase();
       const result = action && rooms.sync(team, members, action.owner, action.input);
+      if (result) withClock(result);
       for (const peer of peers) {
         if (!active(peer)) continue;
         const view = rooms.view(team, members, peer.owner, peer.client);
@@ -137,7 +215,7 @@ export function syncTeam(teamId: string, action?: { owner: string; input: TeamSy
           peer.online = action.input.activity.state !== 'offline';
           send(peer, { v: 1, type: 'team.reply', data: result });
         } else if (peer.previous !== undefined && peer.previous !== value) {
-          send(peer, { v: 1, type: 'team.changed', data: view });
+          send(peer, { v: 1, type: 'team.changed', data: withClock(view) });
         } else if (peer.previous === undefined) continue;
         peer.previous = value;
       }

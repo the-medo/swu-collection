@@ -37,6 +37,18 @@ same browser profile, reopen the popup and follow the recording steps below.
 Reload open Karabast tabs. Finish pending uploads before updating the files and
 clicking **Reload** in Chrome. This installation requires no store submission.
 
+## Team play during deployment
+
+An admin can view aggregate team activity and control the countdown at
+`/admin?page=companion`. See the [Coolify setup](../deployment.md#companion-countdown-on-the-main-app).
+When the warning appears, new invitations and teammate spectator links pause
+immediately. A pending invite can still be accepted and an existing pair can
+join during the countdown, subject to normal invite expiry. At zero, Companion
+cancels outstanding pairs, including those waiting for another match to end,
+and removes unjoined lobby links. Hosts can close empty native lobbies in
+Karabast. Existing games and spectators continue. The deck picker, notes,
+bookmarks and recording remain enabled. Team tabs reconnect after cutover.
+
 ## Try it in a worktree
 
 Start the [worktree app and database](../../scripts/worktree-dev/README.md)
@@ -70,8 +82,9 @@ bun run extension:build "$BETTER_AUTH_URL"
    moves five positions when the board has focus. For v2 games, turn on
    **Recorded timing** to replay the actual intervals at your chosen speed.
    The default advances one position per second at 1×.
-5. If an upload failed, restore the original account and choose **Retry
-   uploads** before closing the browser. Disabling recording clears local
+5. If an upload failed, sign back in to the original account. Companion
+   retries automatically. Choose **Retry uploads** for an immediate attempt.
+   Disabling recording clears local
    drafts and pending uploads after confirmation. It leaves already saved
    games on SWUBASE.
 
@@ -314,9 +327,20 @@ Capture depends on which updates the running server makes available.
   resources, counts, recognized events, game identifiers and score. It
   excludes chat, player names, credentials, deck order and private opponent
   hand and resource faces. A spectator does not receive the player's deck validation fields.
-- The worker keeps the selected deck per tab, active games and failed
-  uploads in browser session storage. Closing the game tab discards unfinished games. Browser restart,
-  extension reload or disabling recording can discard unsent games. Long
+- The worker keeps the selected deck per tab and active games in browser session
+  storage. Closing the game tab or restarting Chrome can discard unfinished games.
+  Before upload, eligible completed games go into the extension's IndexedDB,
+  scoped to SWUBASE origin, account and game. Pending edits replace that entry.
+  Chrome alarms retry one game per minute while the queue has work. Startup
+  and extension updates also check for pending games. The worker verifies the
+  original account before retrying and the API checks the pinned account on
+  every upload. Malformed, conflicting or oversized uploads require a manual
+  retry. If IndexedDB cannot be written, the worker still tries the upload
+  and warns the player to retry in the current browser session.
+  Successful uploads, short-game rejections and resumed games
+  leave the queue. Confirming discard disables recording and clears local games.
+  If Chrome cannot delete the records immediately, a local cleanup marker
+  blocks their upload until deletion succeeds. Uninstalling clears local data. Long
   games may lose intermediate positions or hit storage limits. Both formats
   accept up to 1,500 positions and 6 MiB of JSON per game.
 - The API initially stores compressed positions in `karabast_recording`. Only the

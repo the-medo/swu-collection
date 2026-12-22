@@ -1,7 +1,8 @@
-import { stopTeamSocket, syncSocket } from './socket.ts';
+import { localWindow, stopTeamSocket, syncSocket } from './socket.ts';
 import {
   teamSync,
   type TeamInfo,
+  type TeamMaintenance,
   type TeamSync,
   type TeamView,
 } from '../../../shared/karabast/team.ts';
@@ -44,11 +45,16 @@ async function request(owner: string, body?: TeamSync) {
     body: body ? JSON.stringify(body) : undefined,
   });
 }
-export async function listTeams(owner: string): Promise<(TeamInfo & { online: number })[]> {
+export async function listTeams(
+  owner: string,
+): Promise<{ teams: (TeamInfo & { online: number })[]; maintenance?: TeamMaintenance }> {
   const res = await request(owner);
-  if (!res.ok) return [];
-  const { data } = await res.json();
-  return Array.isArray(data) ? data : [];
+  if (!res.ok) return { teams: [] };
+  const { data, maintenance } = await res.json();
+  return {
+    teams: Array.isArray(data) ? data : [],
+    maintenance: maintenance && localWindow(maintenance),
+  };
 }
 export async function leaveTeam(tab: number) {
   stopTeamSocket(tab);
@@ -117,12 +123,18 @@ export async function teamMessage(message: TeamMessage, tab: number): Promise<Te
     const response = await request(owner, body.data);
     if (!response.ok) return { error: response.status };
     view = (await response.json()).data;
+    if (view.maintenance) view.maintenance = localWindow(view.maintenance);
   }
   const invitation = view.invitation;
   // Bind the selected deck and version to this invitation across page loads.
   // This reference stays in extension session storage and never enters teamSync.
   if (invitation?.host && !view.error && command?.type === 'invite' && message.deck) {
     lease.sent = { id: invitation.id, deck: message.deck };
+    await storage.set({ [id]: lease });
+  }
+  if (view.maintenance?.paused && (lease.sent || lease.joining)) {
+    delete lease.joining;
+    delete lease.sent;
     await storage.set({ [id]: lease });
   }
   if (lease.sent && lease.sent.id !== invitation?.id) {

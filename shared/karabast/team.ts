@@ -63,10 +63,24 @@ export type Invitation = {
   bestOf: 1 | 3;
   format: string;
   status:
-    'pending' | 'accepted' | 'opening' | 'ready' | 'joined' | 'cancelled' | 'declined' | 'expired';
+    | 'pending'
+    | 'accepted'
+    | 'opening'
+    | 'ready'
+    | 'joined'
+    | 'cancelled'
+    | 'declined'
+    | 'expired';
   lobbyId?: string;
 };
+export type TeamMaintenance = {
+  serverNow?: number;
+  deadline: number;
+  expiresAt: number;
+  paused: boolean;
+};
 export type TeamView = {
+  maintenance?: TeamMaintenance;
   team: TeamInfo;
   members: Teammate[];
   invitation?: Invitation;
@@ -84,5 +98,6 @@ export const teamSocketMessage = z.discriminatedUnion('type', [
 ]);
 export type TeamSocketMessage = z.infer<typeof teamSocketMessage>;
 export type TeamSocketEvent = { v: 1 } & (
-  { type: 'team.connected' | 'team.pong' } | { type: 'team.reply' | 'team.changed'; data: TeamView }
+  | { type: 'team.connected' | 'team.pong' }
+  | { type: 'team.reply' | 'team.changed'; data: TeamView }
 );

@@ -3,6 +3,7 @@ import type {
   Invitation,
   Member,
   TeamInfo,
+  TeamMaintenance,
   TeamSync,
   TeamView,
   Teammate,
@@ -237,6 +238,45 @@ class Room {
 }
 
 export function teamRooms() {
+  let maintenance: TeamMaintenance | undefined;
+  function setMaintenance(next: TeamMaintenance | undefined, now = Date.now()) {
+    maintenance = next;
+    if (!next?.paused) return;
+    for (const room of rooms.values()) {
+      for (const request of room.invites.values())
+        if (!terminal(request)) room.finish(request, 'cancelled', now);
+    }
+  }
+  function stats(now = Date.now()) {
+    const users = new Set<string>(),
+      playing = new Set<string>();
+    let tabs = 0;
+    const waiting = { pending: 0, accepted: 0, opening: 0, ready: 0 };
+    for (const room of rooms.values()) {
+      for (const p of room.presence.values()) {
+        if (p.expires <= now) continue;
+        users.add(p.user);
+        tabs++;
+        if (p.activity.state === 'playing') playing.add(p.user);
+      }
+      for (const r of room.invites.values()) {
+        const s = r.status;
+        if (
+          r.expires > now &&
+          (s === 'pending' || s === 'accepted' || s === 'opening' || s === 'ready')
+        )
+          waiting[s]++;
+      }
+    }
+    return { online: users.size, playing: playing.size, tabs, waiting };
+  }
+  function project(view: TeamView) {
+    if (maintenance) {
+      view.maintenance = maintenance;
+      for (const member of view.members) delete member.spectateKey;
+    }
+    return view;
+  }
   const rooms = new Map<string, Room>();
   function prune(now: number) {
     const changed: string[] = [];
@@ -251,7 +291,19 @@ export function teamRooms() {
     const room = rooms.get(team.id) ?? new Room();
     room.prune(now);
     rooms.set(team.id, room);
-    return room.sync(team, roster, user, input, now);
+    const blocked =
+      maintenance &&
+      input.command &&
+      (maintenance.paused || input.command.type === 'invite' || input.command.type === 'spectate');
+    const result = room.sync(
+      team,
+      roster,
+      user,
+      blocked ? { ...input, command: undefined } : input,
+      now,
+    );
+    if (blocked) result.error = 'Team matchmaking is paused for maintenance.';
+    return project(result);
   }
   function online(teamId: string, except: string) {
     const peers = rooms.get(teamId)?.presence.values() ?? [];
@@ -261,7 +313,7 @@ export function teamRooms() {
   }
   function view(team: TeamInfo, roster: Member[], user: string, client: string) {
     if (!roster.some(m => m.id === user)) return;
-    return (rooms.get(team.id) ?? new Room()).view(team, roster, { user, client });
+    return project((rooms.get(team.id) ?? new Room()).view(team, roster, { user, client }));
   }
   function touch(teamId: string, user: string, client: string, now = Date.now()) {
     const presence = rooms.get(teamId)?.presence.get(client);
@@ -276,5 +328,5 @@ export function teamRooms() {
     room.prune(now);
     return true;
   }
-  return { sync, prune, online, view, touch, leave };
+  return { sync, prune, online, view, touch, leave, stats, setMaintenance };
 }

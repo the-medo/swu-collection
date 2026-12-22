@@ -9,7 +9,10 @@ export async function showTeamSettings(owner?: string) {
   box.replaceChildren();
   if (!owner) return;
   const key = keyFor(owner);
-  const [teams, stored] = await Promise.all([listTeams(owner), chrome.storage.local.get(key)]);
+  const [{ teams, maintenance }, stored] = await Promise.all([
+    listTeams(owner),
+    chrome.storage.local.get(key),
+  ]);
   if (current !== revision || !teams.length) return;
   const saved = stored[key] as Settings | undefined;
   const initial = teams.find(t => t.id === saved?.teamId);
@@ -35,6 +38,27 @@ export async function showTeamSettings(owner?: string) {
   help.setAttribute('role', 'status');
   const switches = new Map<keyof Omit<Settings, 'teamId'>, HTMLButtonElement>();
   box.append(heading);
+  if (maintenance) {
+    const note = el('p');
+    box.append(note);
+    const tick = () => {
+      if (current !== revision) return;
+      const seconds = Math.ceil((maintenance.deadline - Date.now()) / 1000);
+      if (maintenance.paused || seconds <= 0) {
+        note.textContent =
+          'Team matchmaking paused for maintenance. Decks and recordings stay available.';
+      } else {
+        note.textContent =
+          'Invites paused. Waiting pairs clear in ' +
+          Math.floor(seconds / 60) +
+          ':' +
+          String(seconds % 60).padStart(2, '0') +
+          '.';
+        setTimeout(tick, 1000);
+      }
+    };
+    tick();
+  }
   for (const [key, text] of [
     ['show', 'Show online teammates'],
     ['online', 'Appear online'],

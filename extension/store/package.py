@@ -36,7 +36,7 @@ def build(folder):
     manifest = loads(files["manifest.json"])
     scripts = manifest["content_scripts"]
     hosts = {"https://karabast.net/*", "https://www.karabast.net/*"}
-    if (manifest["manifest_version"] != 3 or manifest["permissions"] != ["storage"]
+    if (manifest["manifest_version"] != 3 or manifest["permissions"] != ["storage", "alarms"]
             or manifest["host_permissions"] != [ORIGIN + "/*"]
             or {js for rule in scripts for js in rule["js"]} != {"main.js", "bridge.js", "picker.js", "launch.js"}
             or any(set(rule["matches"]) != ({ORIGIN + "/*"} if rule["js"] == ["launch.js"] else hosts) for rule in scripts)

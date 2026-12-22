@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { localWindow } from '../src/team/socket.ts';
 import { teamPayload } from '../src/team/service.ts';
 import { teamRooms } from '../../server/lib/karabast-recordings/team.ts';
 import {
@@ -413,3 +414,63 @@ test('WebSocket sync uses the existing strict privacy contract', () => {
     expect(teamSocketMessage.safeParse(other).success).toBe(false);
   }
 });
+
+test('server countdown survives a client clock several minutes fast or slow', () => {
+  for (const now of [1_000, 900_000]) {
+    const value = localWindow(
+      { serverNow: 400_000, deadline: 520_000, expiresAt: 940_000, paused: false },
+      now,
+    );
+    expect(value.deadline - now).toBe(120_000);
+    expect(value.expiresAt - now).toBe(540_000);
+  }
+});
+
+test('maintenance drains existing pairs and blocks new invites or spectator handoffs', () => {
+  const { rooms, send, host, guest, id } = fixture();
+  const window = { deadline: 180000, expiresAt: 600000, paused: false };
+  const shared = {
+    teamId: room.id,
+    client: c,
+    activity: playing,
+    spectateLobbyId: crypto.randomUUID(),
+  };
+  rooms.sync(room, members, 'c', shared, 0);
+  const key = host().members.find(m => m.id === 'c')!.spectateKey!;
+  expect(key).toBeTruthy();
+  rooms.setMaintenance(window, 0);
+  expect(host().members.find(m => m.id === 'c')!.spectateKey).toBeUndefined();
+  expect(rooms.view(room, members, 'a', a)?.maintenance).toEqual(window);
+  expect(send('c', c, available, invite)?.error).toContain('maintenance');
+  expect(host({ type: 'spectate', target: 'c', key }).error).toContain('maintenance');
+  expect(guest({ type: 'accept', id }).invitation?.status).toBe('accepted');
+  host({ type: 'open', id });
+  const lobbyId = crypto.randomUUID();
+  host({ type: 'lobby', id, lobbyId });
+  expect(guest({ type: 'joined', id, lobbyId }).invitation?.status).toBe('joined');
+  expect(rooms.stats(0).waiting.ready).toBe(0);
+  rooms.setMaintenance(undefined);
+  expect(host().maintenance).toBeUndefined();
+});
+
+for (const stage of ['pending', 'accepted', 'opening', 'ready'] as const) {
+  test('zero clears ' + stage + ' pairs without ending a game or exposing lobby IDs', () => {
+    const { rooms, host, guest, id } = fixture();
+    const lobbyId = crypto.randomUUID();
+    if (stage !== 'pending')
+      guest({ type: 'accept', id }, stage === 'accepted' ? playing : available);
+    if (stage === 'opening' || stage === 'ready') host({ type: 'open', id });
+    if (stage === 'ready') host({ type: 'lobby', id, lobbyId });
+    expect(rooms.stats(0).waiting[stage]).toBe(1);
+    expect(rooms.stats(0).online).toBe(2);
+    expect(JSON.stringify(rooms.stats(0))).not.toContain(lobbyId);
+    rooms.setMaintenance({ deadline: 1000, expiresAt: 421000, paused: true }, 1000);
+    expect(rooms.stats(1000).waiting[stage]).toBe(0);
+    if (stage === 'accepted') expect(rooms.stats(1000).playing).toBe(1);
+    expect(guest().invitation?.status).toBe('cancelled');
+    expect(guest().invitation?.lobbyId).toBeUndefined();
+    expect(host({ type: 'lobby', id, lobbyId }).error).toContain('maintenance');
+    rooms.setMaintenance(undefined);
+    expect(guest({ type: 'joined', id, lobbyId }).error).toContain('no longer available');
+  });
+}

@@ -77,8 +77,15 @@ export function watchTeam(getDeck: (owner: string) => TeamDeck | undefined) {
       render(model);
     }
   }
+  function clearNewRequests() {
+    if (queued?.type === 'invite' || queued?.type === 'spectate') queued = undefined;
+  }
+  function paused() {
+    const m = model?.view.maintenance;
+    return !!m && (m.paused || Date.now() >= m.deadline);
+  }
   function compose(player?: Teammate, mode?: 1 | 3) {
-    if (!model || model.busy) return;
+    if (!model || model.busy || model.view.maintenance) return;
     model.message = undefined;
     model.composing = undefined;
     if (player) {
@@ -91,7 +98,8 @@ export function watchTeam(getDeck: (owner: string) => TeamDeck | undefined) {
     render(model);
   }
   function command(cmd: TeamCommand) {
-    if (!model || model.busy || !settings) return;
+    if (!model || model.busy || !settings || paused()) return;
+    if (model.view.maintenance && (cmd.type === 'invite' || cmd.type === 'spectate')) return;
     if (cmd.type === 'spectate' ? !settings.show || !home() : !settings.online) return;
     if (cmd.type === 'invite') {
       const chosen = model.composing?.choice;
@@ -141,7 +149,7 @@ export function watchTeam(getDeck: (owner: string) => TeamDeck | undefined) {
     attempted: boolean,
   ) {
     const { id, status, host, format, bestOf } = i;
-    if (terminal(i) || status === 'pending' || queued) return;
+    if (paused() || terminal(i) || status === 'pending' || queued) return;
     const mine = signal?.privateLobby;
     if (host) {
       if (status === 'accepted' && i.other.state === 'available' && home()) {
@@ -183,7 +191,12 @@ export function watchTeam(getDeck: (owner: string) => TeamDeck | undefined) {
         try {
           await choice.create(
             bestOf,
-            () => revision === epoch && home() && !queued && model?.view.invitation?.id === id,
+            () =>
+              revision === epoch &&
+              !paused() &&
+              home() &&
+              !queued &&
+              model?.view.invitation?.id === id,
           );
         } catch {
           if (epoch !== revision) return;
@@ -285,7 +298,7 @@ export function watchTeam(getDeck: (owner: string) => TeamDeck | undefined) {
       }
       if (reply.live) wait = 45000;
       const view = reply.view;
-      if (cmd?.type === 'spectate' && home() && !view.error) {
+      if (cmd?.type === 'spectate' && home() && !view.error && !view.maintenance) {
         const lobbyId = z.uuid().safeParse(view.spectateLobbyId);
         if (lobbyId.success) {
           // Let Karabast authenticate the viewer and enforce the lobby rules.
@@ -295,6 +308,13 @@ export function watchTeam(getDeck: (owner: string) => TeamDeck | undefined) {
         view.error = 'This game is no longer available to spectate.';
       }
       if (view.invitation?.id === dismissed) delete view.invitation;
+      if (view.maintenance) {
+        if (view.maintenance.paused) {
+          sent = undefined;
+          creating = joining = '';
+          queued = undefined;
+        } else clearNewRequests();
+      }
       const i = view.invitation;
       if (i?.host && reply.deck) sent = reply.deck;
       const live =
@@ -306,7 +326,7 @@ export function watchTeam(getDeck: (owner: string) => TeamDeck | undefined) {
         online: settings.online,
         show: settings.show,
         busy: !!queued,
-        composing: !i && home() ? model?.composing : undefined,
+        composing: !view.maintenance && !i && home() ? model?.composing : undefined,
         message:
           view.error ??
           (model?.message === unreachable || (model?.message === selectAgain && !i)

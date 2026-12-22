@@ -3,6 +3,7 @@ import { getCookies } from 'better-auth/cookies';
 import { serializeSignedCookie } from 'better-call';
 import postgres from 'postgres';
 import { resolve } from 'node:path';
+import { announce, cancel } from '../../server/lib/karabast-recordings/deploymentGate.ts';
 import { gamePackets } from './game.ts';
 
 const origin = process.env.BETTER_AUTH_URL!;
@@ -26,6 +27,9 @@ const team = crypto.randomUUID(),
   lobbyId = crypto.randomUUID();
 const users = ['RebelPilot', 'MiraSol', 'Jett'].map(name => name + team.slice(0, 5));
 const api = origin + '/api/karabast-recordings/teams';
+const admin = origin + '/api/admin/companion';
+const adminHeaders = { 'X-Requested-With': 'swubase' };
+let testDeadline: number | undefined;
 const script = await Bun.build({
   entrypoints: ['frontend/tests/karabast-deck-form.tsx'],
   target: 'browser',
@@ -320,6 +324,63 @@ try {
   await h.see(watch);
   await g.details.click();
   await h.see('Bo3 · G1');
+  // Exercise an actual dashboard start, pushes to both players and an HTTP
+  // fallback command. Avoid changing an already announced maintenance window.
+  expect((await h.context.request.get(admin)).status()).toBe(403);
+  const getStatus = async () =>
+    (await (await h.context.request.get(admin, { headers: adminHeaders })).json()).data;
+  expect((await getStatus()).maintenance).toBeNull();
+  const dashboard = await h.context.newPage();
+  await dashboard.goto(origin + '/admin?page=companion');
+  const start = dashboard.getByRole('button', { name: 'Start 3-minute countdown' });
+  await expect(start).toBeVisible({ timeout: 30000 });
+  await start.click();
+  await dashboard
+    .getByRole('alertdialog')
+    .getByRole('button', { name: 'Start 3-minute countdown' })
+    .click();
+  const stop = dashboard.getByRole('button', { name: 'Cancel countdown' });
+  await expect(stop).toBeVisible();
+  const status = await getStatus();
+  testDeadline = status.maintenance.deadline;
+  expect(await Promise.all([announce(sql), announce(sql)])).toEqual([testDeadline, testDeadline]);
+  await cancel(sql, status.maintenance.deadline - 1);
+  expect((await getStatus()).maintenance.deadline).toBe(testDeadline);
+  expect(status.online).toBeGreaterThanOrEqual(2);
+  expect(status.playing).toBeGreaterThanOrEqual(1);
+  expect(status.maintenance.paused).toBe(false);
+  await h.see('Team maintenance in');
+  await g.see('Team maintenance in');
+  expect(await h.find(watch)).toBeUndefined();
+  expect(await h.find('Invite ' + users[1] + ' to game')).toBeUndefined();
+  await expect(h.page.locator('input[type=text]').first()).toHaveValue(/Sabine Rush/);
+  const fallback = await h.context.request.post(api, {
+    headers: { 'X-Swubase-Account': h.id },
+    data: {
+      teamId: team,
+      client: crypto.randomUUID(),
+      activity: { state: 'available' },
+      command: { type: 'invite', target: g.id, format: 'premier', bestOf: 3 },
+    },
+  });
+  expect((await fallback.json()).data.error).toContain('maintenance');
+  await h.popup.reload();
+  await expect(h.popup.locator('#team')).toContainText('Invites paused');
+  await dashboard.screenshot({ path: '.swubase/maintenance-admin.png' });
+  await dashboard.setViewportSize({ width: 390, height: 844 });
+  await expect(stop).toBeVisible();
+  expect(await dashboard.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+    390,
+  );
+  await stop.click();
+  await dashboard
+    .getByRole('alertdialog')
+    .getByRole('button', { name: 'Cancel countdown' })
+    .click();
+  await expect(start).toBeVisible();
+  await dashboard.close();
+  testDeadline = undefined;
+  await h.see(watch);
   await h.press('Invite ' + users[1] + ' to game');
   await h.press('Send invite');
   await h.see('INVITATION SENT');
@@ -444,6 +505,25 @@ try {
   await expect(h.page.getByText('Public Games')).toBeVisible();
   await h.show.click();
   await h.see('Nova Squadron');
+  // Simulate the last second of a deployment with a native lobby opening.
+  await inviteFromHome();
+  expect((await getStatus()).waiting.opening).toBeGreaterThanOrEqual(1);
+  testDeadline = Date.now() + 1500;
+  await sql`insert into application_configuration(key, value)
+    values ('companionMaintenanceDeadline', ${String(testDeadline)}) returning pg_notify('companion_maintenance', 'start')`;
+  await h.see('Invitation cancelled');
+  await g.see('Team matchmaking paused');
+  expect((await getStatus()).waiting.opening).toBe(0);
+  expect((await h.context.request.get(origin + '/api/health/ready')).status()).toBe(200);
+  expect(
+    (
+      await h.context.request.post(admin, {
+        headers: adminHeaders,
+        data: { type: 'cancel', deadline: testDeadline },
+      })
+    ).status(),
+  ).toBe(200);
+  testDeadline = undefined;
   // A second team must not inherit active sharing switches.
   await sql`insert into team(id,name) values(${otherTeam},'Other Squadron')`;
   await sql`insert into team_member(team_id,user_id) values(${otherTeam},${users[1]})`;
@@ -495,11 +575,23 @@ try {
       data: { teamId: team, client: crypto.randomUUID() },
     });
     expect(response.status()).toBe(status);
+    expect((await player.context.request.get(admin, { headers: adminHeaders })).status()).toBe(
+      status,
+    );
+    expect(
+      (
+        await player.context.request.post(admin, { headers: adminHeaders, data: { type: 'start' } })
+      ).status(),
+    ).toBe(status);
   }
   console.log(
     'WebSocket push, heartbeat, HTTP fallback, reconnect, cookie and membership revocation, spectator opt-in, Bo3 deferral, native host and guest handoff passed.',
   );
 } finally {
+  if (testDeadline)
+    await sql`delete from application_configuration
+    where key = 'companionMaintenanceDeadline' and value = ${String(testDeadline)}
+    returning pg_notify('companion_maintenance', 'cancel')`;
   for (const context of contexts) await context.close();
   await sql`delete from team where id in (${team},${otherTeam})`;
   await sql`delete from deck_card where deck_id=${deck}`;

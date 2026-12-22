@@ -38,5 +38,9 @@ COPY --from=build /app /app
 # Install Playwright Chromium and its runtime dependencies for the server screenshotter
 RUN bunx playwright install --with-deps chromium
 
+# Per-container writable layer. An in-place restart of the announcing API
+# must keep serving during the build rather than waiting on its own deadline.
+ENV SWUBASE_COMPANION_MARKER=/tmp/swubase-companion-deadline
 EXPOSE 3010
-CMD [ "bun", "run", "start" ]
+# Only the remainder of the announced countdown delays normal startup.
+CMD ["sh", "-c", "bun run companion:maintenance-wait && exec bun run start"]

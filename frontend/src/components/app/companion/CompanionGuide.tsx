@@ -78,8 +78,8 @@ export function CompanionGuide({ origin }: { origin: string }) {
         </p>
         <p>
           For a pending upload, restore the original account and choose{' '}
-          <strong>Retry uploads</strong> before closing Chrome. Reconnects, very long games and
-          changes to Karabast can cause gaps. Partial games may have a replay without detailed
+          <strong>Retry uploads</strong> or wait for an automatic retry. Reconnects, very long games
+          and changes to Karabast can cause gaps. Partial games may have a replay without detailed
           statistics.
         </p>
       </section>
@@ -173,9 +173,14 @@ export function CompanionGuide({ origin }: { origin: string }) {
         <p>
           Chrome stores the recording account ID and preferences such as layout, last selected deck
           and version IDs, team choice and visibility, automatic loading choice and dismissed
-          notices locally. The current deck, drafts, upload queue and latest replay reference are
-          held in browser session storage. Closing a tab can discard an unfinished game. Restarting
-          Chrome, reloading the extension or turning recording off can clear unsent games.
+          notices locally. The current deck, unfinished game and latest replay reference stay in
+          browser session storage. Closing the tab or restarting Chrome can discard unfinished
+          games. Completed games awaiting upload, including notes and bookmarks, stay in the
+          extension’s local IndexedDB across restarts. Chrome wakes Companion to retry them for the
+          original account. Saving a game removes its queued copy. Confirming discard when you turn
+          off recording clears unsent games. If Chrome storage is unavailable, recording stops
+          immediately and Companion finishes deletion before you can enable recording again.
+          Uninstalling the extension also clears unsent games.
         </p>
         <p>
           Turn off recording in the popup to stop new recordings. Remove the extension to clear its

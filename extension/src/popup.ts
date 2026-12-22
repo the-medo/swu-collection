@@ -14,6 +14,8 @@ type Status = {
   enabled: boolean;
   connected?: boolean;
   pending?: boolean;
+  sessionOnly?: boolean;
+  discardPending?: boolean;
   last?: string;
   notice?: string;
 };
@@ -133,13 +135,17 @@ function render(status: Status) {
       : void chrome.tabs.create({ url: status.denied ? SWUBASE_ORIGIN : signIn });
   get('#recorder').hidden = action.hidden = !user && !enabled;
   state.textContent = !enabled
-    ? 'Off · Send your board, deck, hand, resources and actions to SWUBASE for replays and stats.'
+    ? status.discardPending
+      ? 'Off · Pending local deletion. Try enabling again when storage is available to finish cleanup.'
+      : 'Off · Send your board, deck, hand, resources and actions to SWUBASE for replays and stats.'
     : error
       ? 'Couldn’t check recording status.'
       : !connected
         ? 'Recording paused. Sign in to the original account.'
         : pending
-          ? 'Upload pending. Your game is still in this browser.'
+          ? status.sessionOnly
+            ? 'Local storage unavailable. Retry before closing Chrome.'
+            : 'Upload pending. Your game is still in this browser.'
           : status.notice || 'Ready for your next game.';
   action.setAttribute('aria-checked', String(enabled));
   action.title = enabled ? 'Disable recording' : 'Enable recording';

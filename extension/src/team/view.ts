@@ -135,7 +135,7 @@ function roster(model: Model, events: Controls) {
         'invite',
       );
       invite.setAttribute('aria-label', 'Invite ' + p.name + ' to game');
-      invite.disabled = !model.online || model.busy || !!view.invitation;
+      invite.disabled = !!view.maintenance || !model.online || model.busy || !!view.invitation;
       const controls = el('div', 'row-actions');
       if (key) {
         const watch = action(
@@ -327,6 +327,7 @@ export function teamUI(events: Controls) {
     watch = false,
     previous = '',
     model: Model | undefined;
+  let countdown = 0;
   const hidden = new Map<HTMLElement, string>();
   function restore() {
     for (const [node, display] of hidden) node.style.display = display;
@@ -341,6 +342,7 @@ export function teamUI(events: Controls) {
   function render(next?: Model, force = false) {
     model = next;
     if (!model) {
+      clearTimeout(countdown);
       restore();
       floating.host.remove();
       previous = '';
@@ -409,6 +411,36 @@ export function teamUI(events: Controls) {
       overlay.setAttribute('aria-label', 'Team invitation');
       if (model.busy) overlay.querySelectorAll('button').forEach(b => (b.disabled = true));
     }
+    clearTimeout(countdown);
+    let warning: HTMLElement | undefined;
+    const maintenance = model.view.maintenance;
+    if (maintenance) {
+      const title = el('strong');
+      const detail = sub('');
+      warning = el('div', 'maintenance', icon('recent'), stack(title, detail));
+      const tick = () => {
+        const seconds = Math.ceil((maintenance.deadline - Date.now()) / 1000);
+        if (maintenance.paused || seconds <= 0) {
+          title.textContent = 'Team matchmaking paused';
+          detail.textContent =
+            model?.inLobby && invitation?.host && invitation.status === 'cancelled'
+              ? 'Invite cancelled. Close any empty lobby in Karabast.'
+              : 'Waiting invites cleared. Current games continue.';
+        } else {
+          title.textContent =
+            'Team maintenance in ' +
+            Math.floor(seconds / 60) +
+            ':' +
+            String(seconds % 60).padStart(2, '0');
+          detail.textContent =
+            invitation && !terminal(invitation)
+              ? 'Join before the countdown ends or this invite will close.'
+              : 'New invites and spectator links paused. Current games continue.';
+          countdown = window.setTimeout(tick, 1000);
+        }
+      };
+      tick();
+    }
     if (valid) {
       native = content;
       for (const [node, display] of hidden) node.style.display = display;
@@ -427,6 +459,10 @@ export function teamUI(events: Controls) {
       } else {
         hide(content);
         const team = roster(model, events);
+        if (warning && (!overlay || (invitation && terminal(invitation)))) {
+          team.querySelector('.roster')!.prepend(warning);
+          warning = undefined;
+        }
         const spectator = action('Games in progress', toggle, 'spectate', 'watch');
         spectator.append(el('span', '', count), icon('arrow'));
         team.append(spectator);
@@ -457,9 +493,10 @@ export function teamUI(events: Controls) {
             'px;';
       if (!watch) card.scrollTop = 0;
     }
-    if (model.message || overlay) {
+    if (model.message || overlay || warning) {
       const layer = el('div', 'float ' + (model.live ? 'board' : model.inLobby ? 'lobby' : 'home'));
       if (overlay) layer.append(overlay);
+      if (warning) layer.append(warning);
       if (model.message)
         layer.append(
           el(

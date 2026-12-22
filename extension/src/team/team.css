@@ -644,3 +644,27 @@ header h2 {
     transform: scale(0.74);
   }
 }
+.maintenance {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  color: #fee1a4;
+  border: 1px solid #e8b96257;
+  background: #282319;
+  border-radius: 12px;
+  padding: 12px 16px;
+  pointer-events: none;
+}
+.maintenance .muted {
+  color: #e2d6c1;
+  white-space: normal;
+  font-size: 13px;
+}
+.float > .maintenance {
+  width: min(360px, 85vw);
+}
+.float:has(> .maintenance:only-child) {
+  pointer-events: none;
+}

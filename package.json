@@ -4,6 +4,8 @@
   "type": "module",
   "scripts": {
     "prices:backfill": "bun scripts/backfill-batch-prices.ts",
+    "companion:maintenance-start": "bun server/lib/karabast-recordings/maintenance-cli.ts start",
+    "companion:maintenance-wait": "bun server/lib/karabast-recordings/maintenance-cli.ts wait",
     "extension:store": "python3 extension/store/package.py",
     "extension:preview": "bun extension/testing/preview-build.ts",
     "extension:build": "bun extension/build.ts",

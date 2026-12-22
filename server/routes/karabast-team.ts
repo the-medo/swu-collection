@@ -13,6 +13,7 @@ import {
   limitTeam,
   onlineCount,
   syncTeam,
+  teamMaintenance,
 } from '../lib/karabast-recordings/teamRealtime.ts';
 
 // Mounted inside the Companion admin gate. Both owners and members may play.
@@ -32,7 +33,10 @@ export const karabastTeamRoute = new Hono<AuthExtension>()
       .where(eq(teamMember.userId, c.get('user')!.id))
       .orderBy(teamMember.joinedAt, team.id);
     const owner = c.get('user')!.id;
-    return c.json({ data: data.map(t => ({ ...t, online: onlineCount(t.id, owner) })) });
+    return c.json({
+      maintenance: teamMaintenance(),
+      data: data.map(t => ({ ...t, online: onlineCount(t.id, owner) })),
+    });
   })
   .post('/socket', bodyLimit({ maxSize: 512 }), zValidator('json', teamSocketScope), async c => {
     const owner = c.get('user')!.id;

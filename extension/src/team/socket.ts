@@ -1,4 +1,5 @@
 import type {
+  TeamMaintenance,
   TeamSync,
   TeamView,
   TeamSocketMessage,
@@ -11,6 +12,16 @@ type Reply = { view?: TeamView; error?: number; live?: boolean };
 const channels = new Map<number, Channel>();
 const retries = new Map<number, { at: number; delay: number }>();
 
+// Express deadlines in the local clock used by the tab and popup, even if
+// the browser clock is minutes ahead of or behind the API.
+export function localWindow(value: TeamMaintenance, now = Date.now()): TeamMaintenance {
+  const offset = now - (value.serverNow ?? now);
+  return {
+    deadline: value.deadline + offset,
+    expiresAt: value.expiresAt + offset,
+    paused: value.paused,
+  };
+}
 function backoff(tab: number) {
   const delay = Math.min(60000, (retries.get(tab)?.delay ?? 1000) * 2);
   retries.set(tab, { at: Date.now() + delay, delay });
@@ -145,6 +156,7 @@ class Channel {
       !Array.isArray(event.data.members)
     )
       return this.stop();
+    if (event.data.maintenance) event.data.maintenance = localWindow(event.data.maintenance);
     if (event.type === 'team.changed') {
       // Wake the normal controller so its account, deck and one-shot join
       // checks also apply to pushes. Coalesce bursts into the latest snapshot.

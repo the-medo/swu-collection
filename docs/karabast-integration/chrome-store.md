@@ -112,7 +112,13 @@ Connect a player’s SWUBASE deck to their Karabast games so they can play that 
 ### Storage permission
 
 ~~~text
-Local extension storage remembers the recording account ID and per-account deck and version choice, automatic loading preference, team choice, visibility, layout and dismissed notices. Session storage keeps a temporary team tab ID, selected deck, in-progress recording, pending uploads and latest replay reference across page reloads and service worker restarts. This avoids losing a game on a reconnect. Recording can be turned off in the popup.
+Local extension storage remembers the recording account ID and per-account deck and version choice, automatic loading preference, team choice, visibility, layout and dismissed notices. Session storage keeps a temporary team tab ID, selected deck, in-progress recording and latest replay reference across page reloads and service worker restarts. Completed games awaiting upload are stored in extension IndexedDB for the recording account until saved or discarded. Recording can be turned off in the popup. If local deletion fails, Companion retains a cleanup marker to prevent future uploads of discarded games.
+~~~
+
+### Alarms permission
+
+~~~text
+Chrome wakes the extension worker to retry pending game uploads after a network interruption, browser restart or SWUBASE deployment. The worker verifies the original recording account before retrying. It clears the alarm when the queue is empty.
 ~~~
 
 ### Host permissions and content scripts

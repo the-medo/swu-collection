@@ -126,6 +126,31 @@ try {
   await expect(toggle).not.toBeChecked();
   await toggle.click();
   await expect(toggle).toBeChecked();
+  // Losing access to IndexedDB cannot prevent a confirmed recording opt-out.
+  await worker.evaluate(() => {
+    const proto = IDBObjectStore.prototype;
+    const getAllKeys = proto.getAllKeys,
+      remove = proto.delete;
+    proto.getAllKeys = function () {
+      proto.getAllKeys = getAllKeys;
+      throw new Error('Queue unavailable');
+    };
+    proto.delete = function () {
+      proto.delete = remove;
+      throw new Error('Cannot delete');
+    };
+  });
+  await toggle.click();
+  await popup.locator('#discard').click();
+  await expect(toggle).not.toBeChecked();
+  await expect(popup.locator('#state')).toContainText('Pending local deletion');
+  await toggle.click();
+  await expect(toggle).toBeChecked();
+  expect(
+    await worker.evaluate(async () =>
+      (await chrome.storage.local.getKeys()).some(k => k.includes(':cleanup:')),
+    ),
+  ).toBe(false);
   let page = await context.newPage();
   const packets = gamePackets(gameId, lobbyId, 2);
   // No external game, login, or Karabast server is used.
@@ -252,6 +277,14 @@ try {
   await modal.evaluate(node => node.setAttribute('hidden', ''));
   await expect(page.locator('iframe[title="SWUBASE game summary"]')).toHaveCount(0);
   await expect(page.locator('.swb-face')).toHaveCount(0);
+  // A full IndexedDB must still allow an immediate upload and session retry.
+  await worker.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function () {
+      IDBObjectStore.prototype.put = put;
+      throw new DOMException('No space', 'QuotaExceededError');
+    };
+  });
   // Simulate session expiry at the terminal position, then retry with the dialog open.
   const cookies = await context.cookies(origin);
   await context.clearCookies();
@@ -262,6 +295,8 @@ try {
   finish!();
   expect((await rejected).status()).toBe(401);
   await context.addCookies(cookies);
+  await popup.reload();
+  await expect(popup.locator('#state')).toContainText('Retry before closing Chrome');
   await modal.evaluate(node => {
     node.querySelector('button')!.textContent = 'Requeue';
     node.removeAttribute('hidden');
@@ -280,6 +315,7 @@ try {
   expect(await badge()).toBe('');
   await popup.reload();
   await expect(popup.locator('#retry')).toBeVisible();
+  await expect(popup.locator('#state')).toContainText('Upload pending');
   await toggle.click();
   await expect(popup.locator('#confirm')).toBeVisible();
   await popup.locator('#cancel').click();
@@ -335,8 +371,33 @@ try {
   await modal.evaluate(node => node.setAttribute('hidden', ''));
   await expect(chat.getByLabel('Private game note')).toHaveValue('  Check the opening  ');
   await page.close();
+  // Simulate Chrome losing every session key on restart. The only remaining
+  // copy of the pending score correction must be in the owner's IndexedDB.
+  const alarm = 'retry-completed-games';
+  await worker.evaluate(async other => {
+    await chrome.storage.session.clear();
+    await chrome.storage.local.set({ owner: other });
+  }, ids[1]);
   await popup.reload();
-  await popup.locator('#retry').click();
+  await expect(popup.locator('#state')).toContainText('paused');
+  await expect(popup.locator('#retry')).toBeHidden();
+  await worker.evaluate(async owner => chrome.storage.local.set({ owner }), ids[0]);
+  await popup.reload();
+  await expect(popup.locator('#retry')).toBeVisible();
+  await toggle.click();
+  await expect(popup.locator('#confirm')).toBeVisible();
+  await popup.locator('#cancel').click();
+  const recovered = context.waitForEvent(
+    'response',
+    r => r.url() === api && r.request().method() === 'POST',
+  );
+  expect(await worker.evaluate(name => chrome.alarms.get(name), alarm)).toBeTruthy();
+  await worker.evaluate(name => chrome.alarms.create(name, { when: Date.now() + 200 }), alarm);
+  expect((await recovered).ok()).toBe(true);
+  await expect
+    .poll(() => worker.evaluate(async () => (await chrome.storage.session.get('message')).message))
+    .toBe('Game saved privately.');
+  await popup.reload();
   await expect(popup.locator('#state')).toHaveText('Game saved privately.');
   await expect(popup.locator('#retry')).toBeHidden();
   await expect(popup.locator('#tracker')).toContainText('1W');

@@ -82,11 +82,11 @@ await Bun.write(
     {
       manifest_version: 3,
       name: 'SWUBASE Companion',
-      version: '0.12.0',
+      version: '0.13.0',
       icons,
       description:
         'Choose SWUBASE decks on Karabast and record Star Wars: Unlimited games for private replays and deck statistics.',
-      permissions: ['storage'],
+      permissions: ['storage', 'alarms'],
       host_permissions: [origin.protocol + '//' + origin.hostname + '/*'],
       action: {
         default_popup: 'popup.html',
