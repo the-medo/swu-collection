@@ -186,21 +186,79 @@ export async function maintainRecordings(limit: number, archive?: Archive, moveP
   return summary;
 }
 
-// One sample per retained player recording, independent of upload retries.
-export async function recordingReport() {
-  const [report] = await db.execute(sql`
-    SELECT count(*)::int AS recordings, count(uploaded_bytes)::int AS measured,
-      count(*) FILTER(WHERE metadata->>'partial'='true')::int AS partial,
-      round(100.0*count(*) FILTER(WHERE metadata->>'partial'='true')/nullif(count(*),0),2) AS partial_percent,
-      round(avg(positions)) AS avg_positions,round(avg(raw_bytes)) AS avg_raw_bytes,
-      round(avg(uploaded_bytes)) AS avg_upload_bytes,round(avg(stored_bytes)) AS avg_stored_bytes,
-      percentile_disc(0.95) within group (order by stored_bytes) AS p95_stored_bytes,
-      round(sum(raw_bytes)::numeric/nullif(sum(uploaded_bytes),0),2) AS upload_compression_ratio,
-      count(*) FILTER(WHERE payload is null)::int AS archived,
-      count(*) FILTER(WHERE retry_at IS NOT NULL)::int AS recording_retries,
+// One sample per retained result. Keep the CLI's all-time field names. Neither
+// the payload nor any identifiers need to leave PostgreSQL for this report.
+export const recordingPeriods = ['7d', '30d', 'all'] as const;
+type RecordingReport = {
+  recordings: number;
+  measured: number;
+  partial: number;
+  partial_percent: number | null;
+  position_samples: number;
+  storage_samples: number;
+  avg_positions: number | null;
+  avg_raw_bytes: number | null;
+  avg_upload_bytes: number | null;
+  avg_stored_bytes: number | null;
+  p95_stored_bytes: number | null;
+  upload_compression_ratio: number | null;
+  local_count: number;
+  local_bytes: number;
+  local_unmeasured: number;
+  archived: number;
+  archived_bytes: number;
+  archived_unmeasured: number;
+  recording_retries: number;
+  delete_retries: number;
+  pending_rebuilds: number;
+  pending_deletes: number;
+};
+
+export async function recordingReport(
+  period: (typeof recordingPeriods)[number] = 'all',
+  database: Pick<typeof db, 'execute'> = db,
+) {
+  // Today and the preceding UTC calendar days. Include undated legacy
+  // recordings only in all-time figures. Queue and storage loads are global.
+  const selected =
+    period === 'all'
+      ? sql`true`
+      : sql`played_at >=
+    (SELECT date_trunc('day',now(),'UTC') - ${period === '7d' ? 6 : 29} * interval '24 hours')
+    AND played_at <= now()`;
+  const [report] = await database.execute<RecordingReport>(sql`
+    SELECT
+      count(*) FILTER (WHERE selected)::int AS recordings,
+      count(*) FILTER (WHERE selected AND measured)::int AS measured,
+      count(*) FILTER (WHERE selected AND metadata->>'partial'='true')::int AS partial,
+      round(100.0 * count(*) FILTER (WHERE selected AND metadata->>'partial'='true')
+        / nullif(count(*) FILTER (WHERE selected),0),2)::float8 AS partial_percent,
+      count(positions) FILTER (WHERE selected)::int AS position_samples,
+      count(stored_bytes) FILTER (WHERE selected)::int AS storage_samples,
+      round(avg(positions) FILTER (WHERE selected))::float8 AS avg_positions,
+      round(avg(raw_bytes) FILTER (WHERE selected AND measured))::float8 AS avg_raw_bytes,
+      round(avg(uploaded_bytes) FILTER (WHERE selected AND measured))::float8 AS avg_upload_bytes,
+      round(avg(stored_bytes) FILTER (WHERE selected))::float8 AS avg_stored_bytes,
+      percentile_disc(0.95) WITHIN GROUP (ORDER BY stored_bytes)
+        FILTER (WHERE selected) AS p95_stored_bytes,
+      round((sum(raw_bytes) FILTER (WHERE selected AND measured))::numeric
+        / nullif(sum(uploaded_bytes) FILTER (WHERE selected AND measured),0),2)::float8
+        AS upload_compression_ratio,
+      count(*) FILTER (WHERE local_payload)::int AS local_count,
+      coalesce(sum(stored_bytes) FILTER (WHERE local_payload),0)::float8 AS local_bytes,
+      count(*) FILTER (WHERE local_payload AND stored_bytes IS NULL)::int AS local_unmeasured,
+      count(*) FILTER (WHERE NOT local_payload)::int AS archived,
+      coalesce(sum(stored_bytes) FILTER (WHERE NOT local_payload),0)::float8 AS archived_bytes,
+      count(*) FILTER (WHERE NOT local_payload AND stored_bytes IS NULL)::int AS archived_unmeasured,
+      count(retry_at)::int AS recording_retries,
+      count(*) FILTER (WHERE stats_version < ${calculationVersion})::int AS pending_rebuilds,
       (SELECT count(*)::int FROM karabast_replay_object WHERE retry_at IS NOT NULL) AS delete_retries,
-      count(*) FILTER(WHERE stats_version<${calculationVersion})::int AS pending_rebuilds,
       (SELECT count(*)::int FROM karabast_replay_object WHERE result_id IS NULL) AS pending_deletes
-    FROM karabast_recording`);
+    FROM (
+      SELECT metadata, positions, raw_bytes, uploaded_bytes, stored_bytes, retry_at, stats_version,
+        payload IS NOT NULL AS local_payload, (${selected}) AS selected,
+        raw_bytes IS NOT NULL AND uploaded_bytes > 0 AS measured
+      FROM karabast_recording
+    ) AS retained`);
   return report;
 }

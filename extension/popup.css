@@ -591,3 +591,36 @@ body:has(#team:not([hidden])) {
 #team strong {
   min-width: 0;
 }
+#update {
+  padding: 8px 12px 10px;
+  color: var(--accent);
+  border: 1px solid #476549;
+  border-radius: 12px;
+  background: linear-gradient(110deg, #213b2f, #15251c);
+}
+#update-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 650;
+}
+#update-link:hover {
+  text-decoration: underline;
+}
+#update-link svg {
+  width: 15px;
+}
+#dismiss-update {
+  margin-left: auto;
+  border-radius: 5px;
+  padding: 4px;
+  display: grid;
+}
+#dismiss-update:hover {
+  background: #ffffff14;
+}
+#update p {
+  margin-top: 2px;
+  font-size: 12px;
+  color: #d3ded5;
+}

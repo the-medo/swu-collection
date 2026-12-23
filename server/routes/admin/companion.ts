@@ -4,6 +4,7 @@ import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
 import type { AuthExtension } from '../../auth/auth.ts';
 import { requireAdmin } from '../../auth/requireAdmin.ts';
+import { recordingPeriods, recordingReport } from '../../lib/karabast-recordings/maintenance.ts';
 import { changeMaintenance, companionStatus } from '../../lib/karabast-recordings/teamRealtime.ts';
 
 const command = z.discriminatedUnion('type', [
@@ -20,6 +21,11 @@ export const companionAdminRoute = new Hono<AuthExtension>()
       return c.json({ message: 'Invalid request origin.' }, 403);
     await next();
   })
+  .get(
+    '/recordings',
+    zValidator('query', z.strictObject({ period: z.enum(recordingPeriods).optional() })),
+    async c => c.json({ data: await recordingReport(c.req.valid('query').period) }),
+  )
   .get('/', c => c.json({ data: companionStatus() }))
   .post('/', bodyLimit({ maxSize: 512 }), zValidator('json', command), async c =>
     c.json({ data: await changeMaintenance(c.req.valid('json')) }),

@@ -1,3 +1,4 @@
+import { useLocation } from '@tanstack/react-router';
 import { useState } from 'react';
 import { Helmet } from 'react-helmet-async';
 import { ArrowUpRight, Check, Chrome, Copy, Download, Layers, Video, Users } from 'lucide-react';
@@ -69,7 +70,7 @@ const tips = [
   [
     Users,
     'Team sharing is on',
-    'If you’re on a team, teammates can see your status and match details, invite you and spectate eligible games. Adjust sharing in the popup.',
+    'Teammates can see your status and match details, invite you and spectate games that allow it, including private games. Adjust sharing in the popup before opening Karabast.',
   ],
   [
     Layers,
@@ -85,6 +86,7 @@ const tips = [
 
 export default function ExtensionPage() {
   const release = useCompanionRelease();
+  const updating = useLocation({ select: location => location.hash === 'update' });
   if (release.isPending)
     return (
       <p className="p-8" role="status">
@@ -136,6 +138,9 @@ export default function ExtensionPage() {
               <span className="text-sm text-white/85">
                 v{version} · {Math.ceil(bytes / 1024)} KB
               </span>
+              <a className="text-sm underline underline-offset-4" href="/companion#privacy">
+                Privacy and sharing
+              </a>
             </>
           ) : (
             <>
@@ -172,15 +177,22 @@ export default function ExtensionPage() {
               </li>
             ))}
           </ol>
-          <Accordion type="single" collapsible className="mt-5 border-t">
+          <Accordion
+            id="update"
+            type="single"
+            defaultValue={updating ? 'update' : undefined}
+            collapsible
+            className="mt-5 border-t"
+          >
             <AccordionItem value="update">
               <AccordionTrigger className="pt-4 text-base text-left">
                 Updating an existing installation
               </AccordionTrigger>
               <AccordionContent className="leading-6 text-muted-foreground">
-                Updates are manual. Finish your game and wait for pending uploads to complete.
-                Download the latest ZIP, replace the files in the original folder, then click Reload
-                on Companion in <code>{extensionsUrl}</code>. Refresh Karabast and SWUBASE.
+                For this ZIP, updates are manual. Finish your game and wait for pending uploads to
+                complete. Download the latest ZIP, replace the files in the original folder, then
+                click Reload on Companion in <code>{extensionsUrl}</code>. Refresh Karabast and
+                SWUBASE.
               </AccordionContent>
             </AccordionItem>
           </Accordion>

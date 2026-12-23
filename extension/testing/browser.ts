@@ -101,9 +101,53 @@ try {
   await expect(policy.getByRole('heading', { name: /Privacy policy/i }).first()).toBeVisible({
     timeout: 30000,
   });
-  await expect(policy.locator('a[href*="/companion"]')).toHaveCount(0);
-  await expect(policy.getByText('SWUBASE Companion', { exact: false })).toHaveCount(0);
   await expect(policy.locator('a[href="/extension"]')).toHaveCount(0);
+  await policy.locator('a[href="/companion#privacy"]').click();
+  await expect(policy.locator('article #privacy h2')).toBeInViewport();
+  for (const section of ['contact', 'help', 'privacy']) {
+    await policy.goto(origin + '/companion#' + section);
+    await policy.reload();
+    await expect(policy.locator('article #' + section + ' h2')).toBeInViewport({ timeout: 15000 });
+    await expect(policy.locator('a[href="/extension"]')).toHaveCount(0);
+  }
+  expect(
+    (
+      await context.request.get(origin + '/api/admin/companion/recordings', {
+        headers: { 'X-Requested-With': 'swubase' },
+      })
+    ).status(),
+  ).toBe(401);
+  // A fresh cache entry simulates the next ZIP without modifying the running server.
+  const releaseKey = 'release:' + origin;
+  await worker.evaluate(
+    async key =>
+      chrome.storage.local.set({
+        [key]: { checkedAt: Date.now(), release: { version: '99.0.0', bytes: 1000 } },
+      }),
+    releaseKey,
+  );
+  await popup.reload();
+  await expect(popup.locator('#update-link')).toHaveText(/99.0.0/);
+  await expect(popup.locator('#update-link')).toHaveAttribute('href', origin + '/extension#update');
+  const [updates] = await Promise.all([
+    context.waitForEvent('page'),
+    popup.locator('#update-link').click(),
+  ]);
+  await expect(updates.getByText(/replace the files in the original folder/)).toBeVisible();
+  await updates.close();
+  await popup.locator('#dismiss-update').click();
+  await expect
+    .poll(() =>
+      worker.evaluate(
+        async key => (await chrome.storage.local.get(key))[key],
+        'dismissed-release:' + origin,
+      ),
+    )
+    .toBe('99.0.0');
+  await popup.reload();
+  await expect(popup.locator('#account')).toHaveText('Welcome!');
+  await expect(popup.locator('#update')).toBeHidden();
+  await worker.evaluate(async key => chrome.storage.local.remove(key), releaseKey);
   await policy.goto(origin + '/extension');
   await expect(policy.locator('meta[name=robots]').first()).toHaveAttribute('content', /noindex/);
   const download = policy.getByRole('link', { name: 'Download ZIP' });
@@ -340,7 +384,19 @@ try {
   await expect(chat.getByLabel('Private game note')).toHaveValue('Review during retry');
   await expect(summary.locator('.note-status')).toHaveText('Saved locally');
   expect(await badge()).toBe('');
+  // A subsequent release should still appear despite an earlier dismissal.
+  // A pending upload must stay actionable alongside the notice.
+  await worker.evaluate(
+    async key =>
+      chrome.storage.local.set({
+        [key]: { checkedAt: Date.now(), release: { version: '99.0.1', bytes: 1000 } },
+      }),
+    releaseKey,
+  );
   await popup.reload();
+  await expect(popup.locator('#update-link')).toHaveText(/99.0.1/);
+  await expect(popup.locator('#update')).toContainText('wait for uploads');
+  await worker.evaluate(async key => chrome.storage.local.remove(key), releaseKey);
   await expect(popup.locator('#retry')).toBeVisible();
   await expect(popup.locator('#state')).toContainText('Upload pending');
   await toggle.click();

@@ -1,10 +1,10 @@
 # SWUBASE Companion for the Chrome Web Store
 
 **Release candidate.** The current build is for [unlisted testing](browser-extension.md#unlisted-production-test).
-Before submission, enable access for the intended audience on the server and
-website, publish the bundled guide at `/companion` with its help, privacy and
-contact anchors, and restore the link from `/privacy`. Use a non-admin reviewer
-account. Never share an administrator account. Complete the launch checks below.
+Before submission, deploy the guide at `/companion` and check its help, privacy
+and contact anchors while signed out. Verify the policy link from `/privacy`.
+The download page stays unlisted. Use a non-admin reviewer account. Never
+share an administrator account. Complete the launch checks below.
 The publisher owns the declarations and the decision to release. This guide
 contains no passwords. The text blocks are ready to copy into the dashboard.
 
@@ -29,12 +29,12 @@ Choose your deck
 • Inspect the main deck and sideboard with card images and copy counts.
 • Explore available tournament brackets and top-cut lists from the current Premier meta. Favorite a list or play it directly.
 • Use Play on Karabast on a SWUBASE deck page to open a new tab with that list ready. Choose Current or a saved version in the picker.
-• Join Quick Match or start a private best-of-three lobby with your selected deck. Change decks in the lobby when deck changes are available.
+• Use Join queue for Quick Match or Private Bo3 to start a private best-of-three lobby. Change decks in the lobby when deck changes are available.
 
 Play with your team
 • Show your SWUBASE teammates on Karabast and invite one to a private match, even while they’re playing.
 • Spectate teammates who share their live games when Karabast allows spectators.
-• All four team settings start on for team members. Use the popup to change teams or turn off the roster, online status, match details or spectating, including for private games.
+• Team sharing starts on. Teammates can see your status and match details and watch eligible private games. Before opening Karabast, use the popup to change teams or turn off the roster, online status, match details or spectating.
 • Accept during a match to join your teammate’s private lobby after the match ends.
 
 Review your games
@@ -47,7 +47,7 @@ Review your games
 How it works
 Sign in to SWUBASE in the same Chrome profile and open or reload karabast.net. Companion uses your SWUBASE profile and deck library. Choosing a deck shares its name, ID, cards and quantities with Karabast, even for private decks. Your last choice loads automatically on future visits. Deck selection works with recording off.
 
-With recording on, Companion reads incoming game updates on Karabast and sends completed games to SWUBASE only when it can confirm they reached round 2. These include the visible board, your deck, hand, resources, actions, timing, result and any private notes and bookmarks you save. Saved replays exclude chat and hidden opponent cards. Existing team sharing settings can apply to results and card totals.
+With recording on, Companion reads incoming game updates on Karabast and sends completed games to SWUBASE only when it can confirm they reached round 2. These include the visible board, your deck, hand, resources, actions, timing, result and any private notes and bookmarks you save. Saved replays exclude chat and hidden opponent cards. Delete the saved game in SWUBASE to remove replay access and queue deletion of any archived copy. Existing team sharing settings can apply to results and card totals.
 
 Replays show observed positions. Reconnects or changes to Karabast can leave gaps. Karabast account and format restrictions apply. Screenshots use sample data.
 
@@ -85,8 +85,8 @@ and [image rules](https://developer.chrome.com/docs/webstore/images).
 | File | Size | What it shows |
 | --- | --- | --- |
 | icon-128.png | 128 × 128 | Manifest icon with transparent margins |
-| 01-companion.png | 1280 × 800 | Signed-in popup after recording a game |
-| 02-karabast.png | 1280 × 800 | Karabast home screen with the SWUBASE deck selector and Private Bo3 shortcut |
+| 01-companion.png | 1280 × 800 | Signed-in popup with team settings, recent results and a saved replay |
+| 02-karabast.png | 1280 × 800 | Karabast with teammates, deck selection, Join queue and Private Bo3 |
 | 03-decks.png | 1280 × 800 | Gallery with recent decks, favorites and folders |
 | 04-replay.png | 1280 × 800 | Private Crossfire playback on SWUBASE |
 | small-440x280.png | 440 × 280 | Small promotional tile |
@@ -112,7 +112,7 @@ Connect a player’s SWUBASE deck to their Karabast games so they can play that 
 ### Storage permission
 
 ~~~text
-Local extension storage remembers the recording account ID and per-account deck and version choice, automatic loading preference, team choice, visibility, layout and dismissed notices. Session storage keeps a temporary team tab ID, selected deck, in-progress recording and latest replay reference across page reloads and service worker restarts. Completed games awaiting upload are stored in extension IndexedDB for the recording account until saved or discarded. Recording can be turned off in the popup. If local deletion fails, Companion retains a cleanup marker to prevent future uploads of discarded games.
+Local extension storage remembers the recording account ID and per-account deck and version choice, automatic loading preference, team choice, visibility, layout and dismissed notices. Unpacked versions also cache release details for six hours and remember dismissed versions. Session storage keeps a temporary team tab ID, selected deck, in-progress recording and latest replay reference across page reloads and service worker restarts. Completed games awaiting upload are stored in extension IndexedDB for the recording account until saved or discarded. Recording can be turned off in the popup. If local deletion fails, Companion retains a cleanup marker to prevent future uploads of discarded games.
 ~~~
 
 ### Alarms permission
@@ -124,7 +124,7 @@ Chrome wakes the extension worker to retry pending game uploads after a network 
 ### Host permissions and content scripts
 
 ~~~text
-https://swubase.com/* lets Companion use the existing signed-in session to get the profile, decks, tournament lists and favorites, update favorites, retrieve personal game totals and save completed games, private notes and bookmarks over HTTPS. Team play uses a secure WebSocket to SWUBASE with HTTPS fallback for presence, invitations and lobby IDs for accepted matches and spectating when enabled. Chrome manages the session cookie. A content script on this origin enables Play on Karabast after in-app navigation. It handles a click on the deck page and opens a new Karabast tab for that deck.
+https://swubase.com/* lets Companion use the existing signed-in session to get the profile, decks, tournament lists and favorites, update favorites, retrieve personal game totals and save completed games, private notes and bookmarks over HTTPS. Team play uses a secure WebSocket to SWUBASE with HTTPS fallback for presence, invitations and lobby IDs for accepted matches and spectating when enabled. Unpacked copies check the latest release on popup open without cookies, account details or installed version. Chrome handles Store updates and manages the session cookie. A content script on this origin enables Play on Karabast after in-app navigation. It handles a click on the deck page and opens a new Karabast tab for that deck.
 
 Content scripts on https://karabast.net/* and https://www.karabast.net/* integrate a deck picker into supported forms and insert the selected deck. They position an extension page above chat and inside the end-game dialog for status, private notes, bookmarks and game summaries. When enabled, team controls display teammates and invites, create a private lobby and join the accepted lobby. For SWUBASE team members all four settings start on. The spectator setting shares the lobby ID for live games that allow spectators, including private games. Spectate opens Karabast’s spectator page. With recording or online presence enabled, a packaged main-world script observes inbound game updates on the game WebSocket or polling connection. It must load at document start to see the connection. It extracts structured observations for enabled replays and statistics. Online presence uses a separate projection of game status and optional leader, base, format, game and round. It does not send raw network traffic, chat or credentials to SWUBASE.
 ~~~
@@ -155,7 +155,8 @@ against the final deployment. Proposed answers for this build follow.
 
 Check the certifications only after the publisher confirms there is no
 sale or transfer outside permitted uses, no unrelated use and no credit
-or lending use. Verify providers, support access, log and backup retention,
+or lending use. Verify providers including private Cloudflare R2
+replay storage, support access, log and backup retention,
 and removal procedures against the public policy. Restrict human access
 to allowed cases. Check [Limited Use](https://developer.chrome.com/docs/webstore/program-policies/limited-use)
 and [disclosure requirements](https://developer.chrome.com/docs/webstore/program-policies/disclosure-requirements).
@@ -176,7 +177,7 @@ steps to match the live test account before submitting.
 
 ~~~text
 1. Open SWUBASE Companion. Click Sign in to SWUBASE and use the supplied test account in the same Chrome profile. Reopen the popup. Recording is off by default.
-2. Open https://karabast.net/ and go to Quick Match. Open the deck picker. Review the sharing notice, choose a deck, open View list, close the list and click Select deck. Reload to see the selection restored. No need to join a queue.
+2. If the account belongs to a team, inspect the four sharing switches in the popup first. Open https://karabast.net/ and go to Quick Match. Open the deck picker. Review the sharing notice, choose a deck, open View list, close the list and click Select deck. Reload to see the selection restored. No need to join a queue.
 3. In My decks, open the test deck and click Play on Karabast. Check the preselection in the new tab. If versions are available, switch between Current and a saved version.
 4. In the popup, open History. Choose the saved replay. Step forward, seek and jump to a round. Open Statistics, the linked deck and Card stats. This works without an opponent.
 5. To test capture, enable Game recording before a new two-player game. Look above chat for Recording. Save a note and bookmark a position. Reach round 2 and play to completion with a consenting partner in the same tab. Check the summary and totals in the end-game dialog. Open the saved replay, review your note and jump to the bookmark. Karabast may require its own login for private lobbies. Reopen Companion and click Watch latest replay. Turn recording off when finished.
@@ -188,8 +189,8 @@ steps to match the live test account before submitting.
    [account setup](https://developer.chrome.com/docs/webstore/set-up-account), two-step verification,
    contact verification and the publisher's [trader declaration](https://developer.chrome.com/docs/webstore/program-policies/trader-verification-faq).
    Confirm use of the SWUBASE mark, card art, game names and Karabast integration is permitted.
-2. **Deploy.** Apply the recording migration `0101_karabast_recordings` and deploy the API,
-   history, statistics, Crossfire player and public help/privacy page together.
+2. **Deploy.** Confirm the API, history, statistics, Crossfire player and public
+   help/privacy page are deployed. This candidate needs no new migration.
    Open the three URLs above while signed out. Confirm real policy text is visible.
    Check the API responses below on the actual production origin. A successful
    HTML fallback indicates the recordings API is missing.
@@ -213,7 +214,7 @@ steps to match the live test account before submitting.
 6. **Expand.** Keep compressed PostgreSQL storage for the pilot. Review upload
    size, partial games and failed retries. Complete the [private R2 rollout](browser-extension.md#private-r2-rollout-before-general-release)
    and verify archive deletion before public distribution. For updates, bump
-   the version in `extension/build.ts`, rebuild, recapture affected images and
+   the version in `extension/version.ts`, rebuild, recapture affected images and
    submit a new package to the existing item.
 
 ### Signed-out production check
@@ -232,8 +233,15 @@ run the following. The commands leave the local unpacked extension untouched.
 
 ~~~bash
 bun run extension:check
+bun test extension/testing/updates.test.ts
 bun run extension:store
 ~~~
+
+For a byte-for-byte comparison with the deployed ZIP, pass
+`--build-bun /path/to/bun` to `bun run extension:store` using the version
+pinned by the API Dockerfile. The offline guide still uses a recent Bun
+with `Bun.markdown` on PATH. Record the commit, manifest version and
+SHA-256 of the ZIP. Recheck the deployed download before submission.
 
 The upload ZIP and the larger operator kit are written to `.swubase/chrome-store/`.
 Open the kit’s `index.html` after extraction. Only the smaller ZIP, with

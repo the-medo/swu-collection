@@ -1,3 +1,4 @@
+import { availableUpdate } from './updates.ts';
 import { showTeamSettings } from './team/settings.ts';
 import { showTracker } from './tracker.ts';
 import type { CompanionUser } from './worker.ts';
@@ -204,3 +205,20 @@ cancel.onclick = () => {
 discard.onclick = () => void refresh('discard');
 retry.onclick = () => void refresh('retry');
 void refresh();
+
+// Run independently so an offline release check never blocks recorder controls.
+void availableUpdate(SWUBASE_ORIGIN)
+  .then(update => {
+    if (!update) return;
+    const banner = get('#update');
+    const dismiss = get<HTMLButtonElement>('#dismiss-update');
+    link('#update-link', '/extension#update').append(icon('external'));
+    get('#update-version').textContent = 'v' + update.version;
+    dismiss.append(icon('x'));
+    dismiss.onclick = () => {
+      banner.hidden = true;
+      void update.dismiss().catch(() => {});
+    };
+    banner.hidden = false;
+  })
+  .catch(() => {});

@@ -14,7 +14,9 @@ Share the unlisted `/extension` page directly.
 Anyone with the URL can download the ZIP, including signed-out visitors.
 Keep it out of navigation, search and sitemaps. The page and ZIP both use
 `X-Robots-Tag: noindex, nofollow`. The URL can be forwarded. The popup includes help and privacy.
-There is no public `/companion` listing during this test.
+The signed-out `/companion` guide shares its source with the packaged help.
+The website privacy policy links to `/companion#privacy`. Neither page
+links to the unlisted ZIP.
 
 The app image runs `python3 extension/store/package.py --download-only` before
 removing the frontend sources. Run that command locally to prepare the download
@@ -22,7 +24,13 @@ for a worktree too. It builds for **https://swubase.com**, even on a preview.
 Bump `extension/version.ts` when shipping changes. The manifest, file name and
 download endpoint use the same version. Only the production extension ZIP is
 served, through `/api/extension/download`. The store kit stays outside the web root.
-An unpacked installation must be updated manually.
+Unpacked builds from 0.15.0 check for a newer ZIP on popup open, even when
+signed out. The anonymous check caches a successful release for six hours
+per origin. Dismissal applies to that version. It never replaces files.
+Testers on 0.14.2 need one manual upgrade to receive notices. Finish the game
+and wait for uploads before following `/extension#update`. Keep the original
+directory to retain settings and refresh both tabs after reloading Companion.
+Chrome handles Store updates separately.
 
 Any signed-in SWUBASE account can use Companion. A signed-out request to
 `/api/karabast-recordings/account` must get HTTP 401. Team features require
@@ -433,6 +441,13 @@ bun run server/crons/karabast-recordings.ts --rebuild "$RESULT_UUID"
 The report counts one latest accepted recording per retained player result.
 It gives averages, p95 stored size, the partial percentage, the ratio of
 total raw bytes to transferred bytes, and archive and rebuild counts.
+The admin-only **Administration → Companion** page uses the same query via
+`GET /api/admin/companion/recordings?period=30d`. Choose `7d`, `30d` or `all`
+(the API and CLI default). Date filters include today and the preceding
+UTC calendar days up to now. Undated games only appear under All time.
+The report refreshes once per minute while visible or on demand.
+Storage counts, compressed payload bytes and queues always cover all retained
+games. The ratio uses only recordings with both wire measurements.
 Historical uploads lack wire measurements. The partial rate excludes
 recordings that never reached SWUBASE. To estimate monthly replay storage,
 multiply average stored bytes by expected player recordings per month.
@@ -448,18 +463,39 @@ Game results and server-provided card counters are preserved.
 
 ## Private R2 rollout before general release
 
-1. Provision a dedicated private bucket for the environment. Disable public
-   access and avoid expiration rules for active objects. Plan backups and
-   recovery for both the database and objects. Keep credentials server-side.
-2. Configure `KARABAST_REPLAY_R2_ACCOUNT_ID`, `KARABAST_REPLAY_R2_BUCKET`,
-   `KARABAST_REPLAY_R2_ACCESS_KEY_ID` and
-   `KARABAST_REPLAY_R2_SECRET_ACCESS_KEY`. Give the API read access and
-   the maintenance job read, write and delete access to the same bucket.
-   Deploy archive-aware readers everywhere before moving any payloads.
-3. Set `KARABAST_REPLAY_STORAGE=r2` for the job. Test with `--limit 1` in
-   staging. Verify owner playback, other-account denial, recalculation and
-   object removal after deleting a game. Schedule the bounded command in
-   Coolify, for example every five minutes with `--limit 50` per operation.
+1. Use dedicated private buckets. Production uses `swu-replays` and the
+   isolated integration test uses `swu-replays-dev`. Keep public domains and
+   r2.dev access off. Avoid expiration rules on active objects. Plan recovery
+   for matching database and object snapshots. Keep credentials server-side.
+2. On the existing production Coolify app set `KARABAST_REPLAY_STORAGE=postgres`
+   and the four runtime variables `KARABAST_REPLAY_R2_ACCOUNT_ID`,
+   `KARABAST_REPLAY_R2_BUCKET`, `KARABAST_REPLAY_R2_ACCESS_KEY_ID` and
+   `KARABAST_REPLAY_R2_SECRET_ACCESS_KEY`. Exclude builds and previews.
+   The API and scheduled command run in the same container. They share a
+   single object read/write key restricted to the production replay bucket.
+   This also grants the API object deletion privileges. The API reads archived
+   games using those credentials regardless of the worker mode.
+3. Leave **Companion replay archive** disabled through merge and deployment.
+   Check the deployed API can read the archive and record the all-time report.
+   With approval for the first production transfer, run a small batch in the
+   deployed container. Each limit applies separately to deletions, statistics
+   rebuilds and transfers.
+
+   ```bash
+   bun run server/crons/karabast-recordings.ts --report
+   env KARABAST_REPLAY_STORAGE=r2 bun run server/crons/karabast-recordings.ts --limit 1
+   bun run server/crons/karabast-recordings.ts --report
+   ```
+
+   Verify playback with the owner, cross-account denial and counts against
+   Administration → Companion. Verify deletion on a disposable game. Once
+   verified, enable the existing five-minute job. Its command overrides the
+   mode only for that process.
+
+   ```bash
+   env KARABAST_REPLAY_STORAGE=r2 bun run server/crons/karabast-recordings.ts --limit 50
+   ```
+
    Monitor the `karabast-recordings` Sentry check-in, exit status, pending
    deletes and pending rebuilds. Failed items wait 15 minutes before
    becoming eligible again. Check `recording_retries` and `delete_retries`
@@ -471,7 +507,7 @@ Game results and server-provided card counters are preserved.
    Deletion or replacement detaches the old key for asynchronous removal
    by the job. Keep the job running until the queue drains.
 5. To pause new transfers after cutover, use `KARABAST_REPLAY_STORAGE=cleanup`
-   on the job. Keep both sets of credentials and the schedule so archived
+   in the scheduled command. Keep the shared key and the schedule so archived
    games remain readable and deletions continue. Switching modes does not
    restore moved files to PostgreSQL. The scheduled job refuses plain
    `postgres` mode while any replay object keys remain.
@@ -480,8 +516,22 @@ Game results and server-provided card counters are preserved.
 
 ```bash
 bun run extension:check
+bun test extension/testing/updates.test.ts
 bun run test:browser:extension
 bun run test:browser:team
+COMPANION_REPORT_TEST=1 bun --env-file=.env --env-file=.env.worktree test server/lib/karabast-recordings/report.db.test.ts
+```
+
+The report test uses temporary tables on the local worktree database. To
+exercise real storage, supply only short-lived credentials scoped to the
+development bucket in the process environment. Never copy production secrets.
+The following opt-in smoke test creates a synthetic game, verifies owner-only
+playback and recalculation, restores a paired recording and object snapshot,
+and checks deletion. It leaves unrelated games and queues alone.
+
+```bash
+COMPANION_R2_TEST=1 KARABAST_REPLAY_R2_BUCKET=swu-replays-dev \
+  bun --env-file=.env --env-file=.env.worktree extension/testing/r2-smoke.ts
 ```
 
 The browser check requires the running isolated worktree above, a matching

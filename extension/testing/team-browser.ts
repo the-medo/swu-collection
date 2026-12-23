@@ -270,6 +270,18 @@ try {
   const h = await player(users[0]),
     g = await player(users[1]);
   expect((await g.context.request.get(admin, { headers: adminHeaders })).status()).toBe(403);
+  const health = admin + '/recordings';
+  expect((await g.context.request.get(health, { headers: adminHeaders })).status()).toBe(403);
+  expect((await h.context.request.get(health)).status()).toBe(403);
+  expect(
+    (await h.context.request.get(health + '?period=bad', { headers: adminHeaders })).status(),
+  ).toBe(400);
+  const aggregate = await h.context.request.get(health + '?period=7d', { headers: adminHeaders });
+  expect(aggregate.status()).toBe(200);
+  expect(aggregate.headers()['cache-control']).toContain('no-store');
+  const report = (await aggregate.json()).data;
+  expect(typeof report.recordings).toBe('number');
+  expect(Object.values(report).every(v => v === null || typeof v === 'number')).toBe(true);
   await h.press('Games in progress');
   await expect(h.page.getByText('Spectate')).toBeVisible();
   await expect(h.page.getByText('Available Lobbies')).toBeHidden();
@@ -326,6 +338,56 @@ try {
   await dashboard.goto(origin + '/admin?page=companion');
   const start = dashboard.getByRole('button', { name: 'Start 3-minute countdown' });
   await expect(start).toBeVisible({ timeout: 30000 });
+  const panel = dashboard.getByRole('region', { name: 'Recording health' });
+  await expect(panel.getByText('Replay storage · all time')).toBeVisible();
+  await dashboard.route('**/companion/recordings?period=7d', route =>
+    route.fulfill({
+      json: {
+        data: {
+          ...report,
+          recordings: 825,
+          partial: 33,
+          partial_percent: 4,
+          avg_positions: 230,
+          position_samples: 825,
+          avg_stored_bytes: 42000,
+          p95_stored_bytes: 87000,
+          storage_samples: 825,
+          upload_compression_ratio: 8.5,
+          measured: 809,
+          local_count: 6000,
+          local_bytes: 300000000,
+          archived: 24000,
+          archived_bytes: 1200000000,
+          pending_rebuilds: 23,
+          pending_deletes: 4,
+          recording_retries: 1,
+        },
+      },
+    }),
+  );
+  await panel.getByRole('button', { name: '7 days' }).click();
+  await expect(panel.getByRole('button', { name: '7 days' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(panel.getByText('33 partial · 4%')).toBeVisible();
+  await expect(panel.getByText(/1[.,]5 GB measured/)).toBeVisible();
+  await expect(panel.getByText(/8[.,]5×/)).toBeVisible();
+  await dashboard.screenshot({ path: '.swubase/recording-health.png', fullPage: true });
+  await dashboard.unroute('**/companion/recordings?period=7d');
+  await dashboard.route('**/companion/recordings?*', route =>
+    route.fulfill({ status: 503, json: { message: 'unavailable' } }),
+  );
+  await panel.getByRole('button', { name: 'Refresh recording health' }).click();
+  await expect(panel.getByRole('alert')).toContainText('Showing the last successful report.');
+  await expect(panel.getByText('33 partial · 4%')).toBeVisible();
+  await expect(start).toBeEnabled();
+  await dashboard.unroute('**/companion/recordings?*');
+  await panel.getByRole('button', { name: 'Refresh recording health' }).click();
+  await expect(panel.getByRole('alert')).toBeHidden();
+  await panel.getByRole('button', { name: 'All time' }).click();
+  await expect(panel.getByText('Worker queues · all time')).toBeVisible();
   await start.click();
   await dashboard
     .getByRole('alertdialog')
