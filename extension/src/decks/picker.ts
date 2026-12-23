@@ -16,7 +16,7 @@ import type {
   TopCut,
 } from '../../../shared/karabast/decks.ts';
 import css from './picker.css' with { type: 'text' };
-import { icon, button, el, art, flag, brand, cardImage } from './elements.ts';
+import { attachKarabastUI, icon, button, el, art, flag, brand, cardImage } from './elements.ts';
 import { bracketView } from './bracket.ts';
 
 declare const SWUBASE_ORIGIN: string;
@@ -67,10 +67,7 @@ type Actions = {
   native: () => void;
 };
 export function mountPicker(host: HTMLElement, shelf: Shelf, actions: Actions) {
-  const shadow = host.attachShadow({ mode: 'closed' });
-  const sheet = new CSSStyleSheet();
-  sheet.replaceSync(css);
-  shadow.adoptedStyleSheets = [sheet];
+  const shadow = attachKarabastUI(host, css);
   const box = el('div', 'picker');
   const inline = el('div', 'inline');
   const dialog = el('dialog');
@@ -304,14 +301,16 @@ export function mountPicker(host: HTMLElement, shelf: Shelf, actions: Actions) {
     if (active && applied && (actions.joinQueue || actions.privateBo3)) {
       const shortcuts = el('div', 'shortcuts');
       const add = (
-        run: Shortcut,
+        action: 'joinQueue' | 'privateBo3',
         name: string,
         title: string,
         symbol: 'swords' | 'lock',
         label = name,
       ) => {
+        const run = actions[action];
+        if (!run) return;
         const quick = button(
-          'quick',
+          action === 'joinQueue' ? 'quick queue' : 'quick',
           label,
           e => void launch(e, run, shortcuts),
           icon(symbol),
@@ -320,21 +319,19 @@ export function mountPicker(host: HTMLElement, shelf: Shelf, actions: Actions) {
         quick.title = title;
         shortcuts.append(quick);
       };
-      if (actions.joinQueue)
-        add(
-          actions.joinQueue,
-          'Join queue',
-          'Join Quick Match with this deck',
-          'swords',
-          'Join queue with selected deck',
-        );
-      if (actions.privateBo3)
-        add(
-          actions.privateBo3,
-          'Private Bo3',
-          'Create a private best-of-three lobby with this deck',
-          'lock',
-        );
+      add(
+        'joinQueue',
+        'Join queue',
+        'Join Quick Match with this deck',
+        'swords',
+        'Join queue with selected deck',
+      );
+      add(
+        'privateBo3',
+        'Private Bo3',
+        'Create a private best-of-three lobby with this deck',
+        'lock',
+      );
       line.append(shortcuts);
     }
     inline.replaceChildren(el('div', 'meta', brand(), badge, native), line);

@@ -5,7 +5,15 @@ import type {
   Teammate,
   TeamView,
 } from '../../../shared/karabast/team.ts';
-import { art, brandMark, button, cardImage, el, icon } from '../decks/elements.ts';
+import {
+  art,
+  attachKarabastUI,
+  brandMark,
+  button,
+  cardImage,
+  el,
+  icon,
+} from '../decks/elements.ts';
 import type { TeamDeck } from '../decks/host.ts';
 import css from './team.css' with { type: 'text' };
 import skyline from '../../skyline.svg' with { type: 'text' };
@@ -312,10 +320,7 @@ function notice(model: Model, events: Controls, i: Invitation) {
 
 function surface() {
   const host = el('div');
-  const shadow = host.attachShadow({ mode: 'closed' });
-  const sheet = new CSSStyleSheet();
-  sheet.replaceSync(css);
-  shadow.adoptedStyleSheets = [sheet];
+  const shadow = attachKarabastUI(host, css);
   return { host, shadow };
 }
 // Hide only the known homepage card. Keep its original nodes mounted for
