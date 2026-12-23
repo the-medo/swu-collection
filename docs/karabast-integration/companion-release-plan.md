@@ -69,15 +69,19 @@ also shows live team activity and maintenance.
 
 Use the [existing rollout runbook](browser-extension.md#private-r2-rollout-before-general-release),
 [storage adapter](../../server/lib/karabast-recordings/archive.ts) and
-[maintenance job](../../server/crons/karabast-recordings.ts). Uploads continue
-to commit to PostgreSQL first. Keep metadata, results and derived statistics
-there. The worker verifies the remote bytes before releasing the local payload.
+[maintenance job](../../server/crons/karabast-recordings.ts). Keep metadata,
+results and derived statistics in PostgreSQL. When enabled the API uploads
+the compressed replay directly to R2 and verifies it before committing a link.
+
+- [x] Save a local copy for retry when R2 is unavailable, corrupt, slow
+  or busy. Check concurrent submissions, replacement, cleanup after rollback
+  and recovery of fallback games. Keep the existing replay read contract.
 
 - [x] Capture the production baseline and provision private development and
   production buckets. Disable both [public access paths](https://developers.cloudflare.com/r2/buckets/public-buckets/)
   and avoid expiry rules on live objects. Use [bucket-scoped credentials](https://developers.cloudflare.com/r2/api/tokens/).
   The API and job share one runtime-only production object read/write key
-  in the existing Coolify app. Keep the five-minute job disabled and the
+  in the existing Coolify app. Keep the 15-minute job disabled and the
   default mode set to `postgres` until the new readers are deployed.
 - [x] Run the local [archive fixtures](../../extension/testing/archive.ts), then
   verify a [disposable staging replay](../../extension/testing/r2-smoke.ts)
@@ -92,9 +96,11 @@ there. The worker verifies the remote bytes before releasing the local payload.
 - [ ] After merge, check the deployed reader and job environment. Verify
   backup coverage, then use the runbook to transfer one production replay.
   Compare the dashboard with the report before enabling the bounded Coolify
-  schedule, initially `--limit 50` per operation every five minutes. Monitor
+  schedule, initially `--limit 50` per operation every 15 minutes.
+- [ ] Switch the API runtime to `KARABAST_REPLAY_STORAGE=r2` and redeploy.
+  Verify a fresh recording is archived before the next job. Monitor
   `karabast-recordings` in Sentry, retries and pending deletions.
-- [ ] If verification or playback fails, pause transfers with `cleanup`, keep
+- [ ] If verification or playback fails, use `cleanup` on both the API and job, keep
   archive reads and deletions working and investigate before resuming.
   Switching to `postgres` alone cannot restore archived bytes. Keep rollback
   images compatible with mixed storage.

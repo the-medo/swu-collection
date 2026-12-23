@@ -211,7 +211,7 @@ steps to match the live test account before submitting.
    disclosures and private test account. Choose deferred publication to
    control launch after [submission](https://developer.chrome.com/docs/webstore/publish).
    Save the assigned item ID and monitor publisher email for decisions.
-6. **Expand.** Keep compressed PostgreSQL storage for the pilot. Review upload
+6. **Expand.** Review direct R2 uploads, fallback copies, upload
    size, partial games and failed retries. Complete the [private R2 rollout](browser-extension.md#private-r2-rollout-before-general-release)
    and verify archive deletion before public distribution. For updates, bump
    the version in `extension/version.ts`, rebuild, recapture affected images and

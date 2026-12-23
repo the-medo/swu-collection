@@ -35,8 +35,8 @@ Chrome handles Store updates separately.
 Any signed-in SWUBASE account can use Companion. A signed-out request to
 `/api/karabast-recordings/account` must get HTTP 401. Team features require
 current membership. Recordings, notes and detailed statistics are owner-only.
-The maintenance dashboard remains admin-only. Keep PostgreSQL replay storage
-for this pilot.
+The maintenance dashboard remains admin-only. Leave storage on PostgreSQL
+until the [archive rollout](#private-r2-rollout-before-general-release).
 
 To build an unpacked production copy from the repository root with root and
 frontend dependencies installed, run the following command.
@@ -370,8 +370,8 @@ Capture depends on which updates the running server makes available.
   blocks their upload until deletion succeeds. Uninstalling clears local data. Long
   games may lose intermediate positions or hit storage limits. Both formats
   accept up to 1,500 positions and 6 MiB of JSON per game.
-- The API initially stores compressed positions in `karabast_recording`. Only the
-  result owner can fetch them. Deleting the underlying game result removes
+- The API saves the compressed replay in private R2 or PostgreSQL. Only the
+  result owner can fetch it. Deleting the underlying game result removes
   the recording. Personal history includes only replay metadata. Team views
   omit replay links. Existing sharing rules still apply to game statistics.
 - The [server integration](integration-workflow.md) takes precedence for
@@ -427,6 +427,35 @@ smaller. The API accepts older JSON clients and limits both upload and
 uncompressed JSON to 6 MiB. It records both lengths, position count, compressed
 storage size and the partial flag. Stored gzip includes SWUBASE card mappings
 and can differ from the upload.
+
+The API and the scheduled job each read `KARABAST_REPLAY_STORAGE` from
+their own environment. Credentials alone do not enable uploads.
+
+| Mode | API saves | Scheduled maintenance |
+| --- | --- | --- |
+| `postgres` (default) | PostgreSQL only | Rebuilds statistics before cutover. Refuses a batch if any object records exist. |
+| `r2` | Direct private R2 upload with PostgreSQL fallback | Retries local copies, migrates older games, rebuilds statistics and removes detached files. |
+| `cleanup` | PostgreSQL only | Continues rebuilds and deletion without moving new replays. |
+
+In `r2` mode, the API reserves an opaque object ID before the recording
+transaction. It checks the result and deck version under the usual locks,
+compresses the replay without the private note, writes it to R2 and reads
+it back to verify its SHA-256 digest. Only verified files are attached.
+The transaction commits the result, metadata, statistics and file reference
+together. An identical retry can reuse a verified file.
+
+The API allows three direct uploads at a time per process. Upload and
+verification share a three-second deadline. If those slots are busy, storage
+configuration is missing, or writing or verification fails, the same
+transaction saves the compressed data in PostgreSQL and marks it ready for
+retry. The game is immediately playable from the database. A database failure
+still fails the request so the extension can retry.
+
+A reserved key starts detached. A row lock keeps cleanup away during the
+upload. A rollback or interrupted request leaves the key eligible for deletion
+after a one-minute grace period. Reservations can briefly appear in the
+deletion counters. Replacements and game deletion detach existing files for
+cleanup. Access to the old replay ends when the transaction commits.
 
 Run the following from the server with the intended database configured.
 For a local worktree, load the worktree environment as above and check the
@@ -487,30 +516,27 @@ Game results and server-provided card counters are preserved.
    bun run server/crons/karabast-recordings.ts --report
    ```
 
-   Verify playback with the owner, cross-account denial and counts against
-   Administration → Companion. Verify deletion on a disposable game. Once
-   verified, enable the existing five-minute job. Its command overrides the
-   mode only for that process.
+   Verify owner playback, other-account denial and counts against
+   Administration → Companion. Verify deletion on a disposable game.
+4. Enable **Companion replay archive** in Coolify every 15 minutes
+   (`*/15 * * * *`). This command sets the mode for the job only.
 
    ```bash
    env KARABAST_REPLAY_STORAGE=r2 bun run server/crons/karabast-recordings.ts --limit 50
    ```
 
-   Monitor the `karabast-recordings` Sentry check-in, exit status, pending
-   deletes and pending rebuilds. Failed items wait 15 minutes before
-   becoming eligible again. Check `recording_retries` and `delete_retries`
-   for persistent failures. The standalone job uses its own database pool.
-4. Each upload first commits to PostgreSQL. The job writes the compressed
-   file under an opaque key, reads it back and verifies SHA-256 before
-   clearing the database payload. The API authenticates every replay read.
-   Deleting a game immediately removes access, derived rows and local bytes.
-   Deletion or replacement detaches the old key for asynchronous removal
-   by the job. Keep the job running until the queue drains.
-5. To pause new transfers after cutover, use `KARABAST_REPLAY_STORAGE=cleanup`
-   in the scheduled command. Keep the shared key and the schedule so archived
-   games remain readable and deletions continue. Switching modes does not
-   restore moved files to PostgreSQL. The scheduled job refuses plain
-   `postgres` mode while any replay object keys remain.
+   Set **the application's runtime** `KARABAST_REPLAY_STORAGE=r2` and
+   redeploy to enable direct uploads. Save a new game and check that its
+   replay is in R2 before the next job. The worker now handles historical
+   games, fallback uploads, recalculation and deletion. It verifies remote
+   bytes before releasing a local copy. Monitor the `karabast-recordings`
+   Sentry check-in, exit status, pending work and retry counts. Failed
+   worker items wait 15 minutes before becoming eligible again.
+5. To pause transfers, set the runtime mode to `cleanup` and redeploy.
+   Also change the scheduled command's explicit override to `cleanup`.
+   Keep the shared key and the schedule so archived games remain readable
+   and deletions continue. Switching modes does not restore moved files
+   to PostgreSQL.
 
 ## Run checks
 
@@ -520,12 +546,14 @@ bun test extension/testing/updates.test.ts
 bun run test:browser:extension
 bun run test:browser:team
 COMPANION_REPORT_TEST=1 bun --env-file=.env --env-file=.env.worktree test server/lib/karabast-recordings/report.db.test.ts
+COMPANION_ARCHIVE_TEST=1 bun --env-file=.env --env-file=.env.worktree test extension/testing/direct-upload.db.test.ts
 ```
 
-The report test uses temporary tables on the local worktree database. To
-exercise real storage, supply only short-lived credentials scoped to the
+The report test uses temporary tables on the local worktree database.
+The direct upload tests use disposable games and an in-memory archive.
+To exercise real storage, supply only short-lived credentials scoped to the
 development bucket in the process environment. Never copy production secrets.
-The following opt-in smoke test creates a synthetic game, verifies owner-only
+The following opt-in smoke test uploads a synthetic game directly, verifies owner-only
 playback and recalculation, restores a paired recording and object snapshot,
 and checks deletion. It leaves unrelated games and queues alone.
 

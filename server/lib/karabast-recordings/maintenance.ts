@@ -4,7 +4,7 @@ import {
   karabastRecording as recording,
   replayObject as object,
 } from '../../db/schema/karabast_recording.ts';
-import { decodePayload, digest, type Archive } from './archive.ts';
+import { decodePayload, digest, uploadVerified, type Archive } from './archive.ts';
 import { replaceStatistics, type Transaction } from './derived.ts';
 import { calculationVersion, extractStatistics } from './statistics.ts';
 
@@ -81,8 +81,7 @@ export async function archiveOne(id: string, archive: Archive) {
     if (!row?.payload) return false;
     const sha = digest(row.payload);
     if (row.digest && row.digest !== sha) throw Error('Local replay integrity check failed');
-    await archive.put(key, row.payload);
-    if (digest(await archive.get(key)) !== sha) throw Error('R2 verification failed');
+    await uploadVerified(archive, key, row.payload, sha);
     const [current] = await tx
       .select({ digest: recording.digest })
       .from(recording)
@@ -104,7 +103,9 @@ export async function removeOne(id: string, archive: Archive) {
     const [row] = await tx
       .select()
       .from(object)
-      .where(and(eq(object.id, id), isNull(object.resultId)));
+      .where(and(eq(object.id, id), isNull(object.resultId)))
+      // An API upload holds this row until the verified key is attached.
+      .for('update', { skipLocked: true });
     if (!row) return false;
     await archive.remove(row.id);
     await tx.delete(object).where(eq(object.id, row.id));
