@@ -24,6 +24,19 @@
       </div>
     </header>
     <main>
+      <section id="update" aria-label="Companion update" hidden>
+        <div class="line">
+          <a id="update-link" target="_blank" rel="noopener">
+            Update available · <span id="update-version"></span>
+          </a>
+          <button
+            id="dismiss-update"
+            aria-label="Dismiss this update"
+            title="Dismiss this version"
+          ></button>
+        </div>
+        <p>Finish your game and wait for uploads before updating.</p>
+      </section>
       <section id="recorder" hidden>
         <div class="line">
           <span id="indicator" aria-hidden="true"></span>

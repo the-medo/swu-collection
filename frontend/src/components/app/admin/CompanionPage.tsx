@@ -1,3 +1,4 @@
+import { CompanionRecordingHealth } from './CompanionRecordingHealth';
 import { useEffect, useState } from 'react';
 import { Activity, Clock3, Gamepad2, Monitor, Users } from 'lucide-react';
 import { useCompanionMaintenance } from '@/api/admin/useCompanionMaintenance';
@@ -29,6 +30,15 @@ function Countdown({ remaining, updated }: { remaining: number; updated: number 
 }
 
 export function CompanionPage() {
+  return (
+    <div className="space-y-6">
+      <TeamActivity />
+      <CompanionRecordingHealth />
+    </div>
+  );
+}
+
+function TeamActivity() {
   const { status, control } = useCompanionMaintenance();
   if (status.isPending) return <p role="status">Loading team activity…</p>;
   if (status.isError)

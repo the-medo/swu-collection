@@ -31,8 +31,8 @@ def write_archive(path, files):
             raise ValueError(f"Invalid archive {path.name}")
 
 
-def build(folder):
-    run(["bun", "extension/build.ts", ORIGIN, str(folder)], cwd=ROOT, check=True)
+def build(folder, build_bun):
+    run([build_bun, "extension/build.ts", ORIGIN, str(folder)], cwd=ROOT, check=True)
     files = {name: (folder / name).read_bytes() for name in FILES}
     manifest = loads(files["manifest.json"])
     scripts = manifest["content_scripts"]
@@ -122,12 +122,13 @@ def guide(manifest, upload, icon):
 def package():
     parser = ArgumentParser()
     parser.add_argument("--download-only", action="store_true", help="Skip the offline store kit")
+    parser.add_argument("--build-bun", default="bun", help="Bun executable for the extension build, matching the API image")
     args = parser.parse_args()
     output = ROOT / ".swubase/chrome-store"
     output.mkdir(exist_ok=True, parents=True)
     with TemporaryDirectory(dir=output) as temp:
         folder = Path(temp)
-        manifest, files = build(folder)
+        manifest, files = build(folder, args.build_bun)
         upload = folder / f"swubase-companion-{manifest['version']}.zip"
         kit = folder / f"{upload.stem}-store-kit.zip"
         write_archive(upload, files)

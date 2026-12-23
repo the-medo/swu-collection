@@ -546,6 +546,18 @@ export function getAboutMetaTags() {
   }
 }
 
+export function getCompanionMetaTags() {
+  const description = 'Help, privacy and support for SWUBASE Companion. Learn about sharing decks, playing with teammates, recording games and deleting replays.';
+  return {
+    description,
+    'og:title': 'SWUBASE Companion | Help and privacy',
+    'og:description': description,
+    'og:image': 'https://images.swubase.com/thumbnails/base-thumbnail.webp',
+    'og:url': 'https://swubase.com/companion',
+    'og:type': 'website',
+  };
+}
+
 export function getExtensionMetaTags() {
   const description = 'Install SWUBASE Companion for Chrome to play your decks on Karabast, invite teammates and review private replays.';
   return {

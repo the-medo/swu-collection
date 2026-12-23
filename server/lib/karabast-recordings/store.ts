@@ -1,4 +1,4 @@
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
 import type { Recording } from '../../../shared/karabast/recording.ts';
@@ -12,11 +12,17 @@ import { prepareSelection } from './selection.ts';
 import { browserResult, resolveRecording } from './results.ts';
 
 import { decodePayload, digest, type Archive } from './archive.ts';
+import { recordingTransaction } from './directUpload.ts';
 import { extractStatistics, calculationVersion } from './statistics.ts';
 import { replaceStatistics } from './derived.ts';
 import type { UploadSizes } from './upload.ts';
 
-export async function saveRecording(userId: string, recording: Recording, sizes: UploadSizes) {
+export async function saveRecording(
+  userId: string,
+  recording: Recording,
+  sizes: UploadSizes,
+  getArchive?: () => Archive,
+) {
   const resolve = await createKarabastCardIdResolver();
   const replay = resolveRecording(recording, resolve);
   const catalog = replay.version === 2 && replay.selection ? await getMergedCardList() : null;
@@ -31,7 +37,7 @@ export async function saveRecording(userId: string, recording: Recording, sizes:
   };
   const fallback = browserResult(userId, replay, resolve);
   const stats = extractStatistics(replay, fallback.cardMetrics);
-  const result = await db.transaction(async tx => {
+  const result = await recordingTransaction(async (tx, upload) => {
     // Take the deck lock before the result lock, as in processKarabastGame.
     const finalize =
       replay.version === 2 && catalog ? await prepareSelection(tx, userId, replay, catalog) : null;
@@ -56,6 +62,8 @@ export async function saveRecording(userId: string, recording: Recording, sizes:
     const [prior] = await tx
       .select({
         metadata: karabastRecording.metadata,
+        archived: sql<boolean>`${karabastRecording.payload} is null`,
+        digest: karabastRecording.digest,
         note: sql<string | null>`${karabastRecording.metadata}->>'note'`,
       })
       .from(karabastRecording)
@@ -74,18 +82,22 @@ export async function saveRecording(userId: string, recording: Recording, sizes:
     const note = prior?.note ?? (replay.version === 2 ? replay.note : undefined);
     if (replay.version === 2) delete replay.note;
     const payload = await promisify(gzip)(JSON.stringify(replay));
+    const sha = digest(payload);
+    // Retrying a lost response must not replace an identical, verified object.
+    const reuse = !!upload && prior?.archived && prior.digest === sha;
+    const key = reuse ? undefined : await upload?.(payload, sha);
     const values = {
       metadata: { ...metadata, note, hasNote: !!note },
-      payload,
+      payload: reuse || key ? null : payload,
       ...sizes,
-      digest: digest(payload),
+      digest: sha,
       storedBytes: payload.length,
       positions: replay.frames.length,
       playedAt: new Date(replay.startedAt),
       statsVersion: calculationVersion,
-      retryAt: null,
+      retryAt: key === null ? sql`now()` : null,
     };
-    if (prior)
+    if (prior && !reuse)
       await tx
         .update(replayObject)
         .set({ resultId: null })
@@ -94,6 +106,14 @@ export async function saveRecording(userId: string, recording: Recording, sizes:
       .insert(karabastRecording)
       .values({ resultId: existing.id, ...values })
       .onConflictDoUpdate({ target: karabastRecording.resultId, set: values });
+    if (key) {
+      const [linked] = await tx
+        .update(replayObject)
+        .set({ resultId: existing.id, retryAt: null })
+        .where(and(eq(replayObject.id, key), isNull(replayObject.resultId)))
+        .returning({ id: replayObject.id });
+      if (!linked) throw Error('Replay upload reservation lost');
+    }
     await replaceStatistics(tx, existing.id, stats);
     const [updated] = await tx
       .update(gameResult)
@@ -107,7 +127,7 @@ export async function saveRecording(userId: string, recording: Recording, sizes:
       .where(eq(gameResult.id, existing.id))
       .returning();
     return { id: updated.id, selection };
-  });
+  }, getArchive);
   if (result) invalidateGameResultSockets({ userId });
   return result;
 }

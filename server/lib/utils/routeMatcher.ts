@@ -11,6 +11,7 @@ import {
   getDeckFormatConverterMetaTags,
   getAboutMetaTags,
   getExtensionMetaTags,
+  getCompanionMetaTags,
   getPrivacyMetaTags,
   getTermsMetaTags,
   getDefaultMetaTags,
@@ -59,6 +60,11 @@ const routes: RoutePattern[] = [
     getParams: matches => matches[1],
   },
   // Static routes (no parameters)
+  {
+    pattern: /^\/companion\/?$/,
+    fetcher: async () => getCompanionMetaTags(),
+    getParams: () => '',
+  },
   {
     pattern: /^\/extension\/?$/,
     fetcher: async () => getExtensionMetaTags(),

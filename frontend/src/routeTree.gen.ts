@@ -19,6 +19,7 @@ import { Route as SearchRouteImport } from './routes/search'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as ExtensionRouteImport } from './routes/extension'
 import { Route as DevelopersRouteImport } from './routes/developers'
+import { Route as CompanionRouteImport } from './routes/companion'
 import { Route as BattlefieldShowcaseRouteImport } from './routes/battlefield-showcase'
 import { Route as AboutRouteImport } from './routes/about'
 import { Route as AuthenticatedRouteImport } from './routes/_authenticated'
@@ -176,6 +177,11 @@ const ExtensionRoute = ExtensionRouteImport.update({
 const DevelopersRoute = DevelopersRouteImport.update({
   id: '/developers',
   path: '/developers',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CompanionRoute = CompanionRouteImport.update({
+  id: '/companion',
+  path: '/companion',
   getParentRoute: () => rootRouteImport,
 } as any)
 const BattlefieldShowcaseRoute = BattlefieldShowcaseRouteImport.update({
@@ -804,6 +810,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
   '/battlefield-showcase': typeof BattlefieldShowcaseRoute
+  '/companion': typeof CompanionRoute
   '/developers': typeof DevelopersRoute
   '/extension': typeof ExtensionRoute
   '/privacy': typeof PrivacyRoute
@@ -926,6 +933,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
   '/battlefield-showcase': typeof BattlefieldShowcaseRoute
+  '/companion': typeof CompanionRoute
   '/developers': typeof DevelopersRoute
   '/extension': typeof ExtensionRoute
   '/privacy': typeof PrivacyRoute
@@ -1045,6 +1053,7 @@ export interface FileRoutesById {
   '/_authenticated': typeof AuthenticatedRouteWithChildren
   '/about': typeof AboutRoute
   '/battlefield-showcase': typeof BattlefieldShowcaseRoute
+  '/companion': typeof CompanionRoute
   '/developers': typeof DevelopersRoute
   '/extension': typeof ExtensionRoute
   '/privacy': typeof PrivacyRoute
@@ -1171,6 +1180,7 @@ export interface FileRouteTypes {
     | '/'
     | '/about'
     | '/battlefield-showcase'
+    | '/companion'
     | '/developers'
     | '/extension'
     | '/privacy'
@@ -1293,6 +1303,7 @@ export interface FileRouteTypes {
     | '/'
     | '/about'
     | '/battlefield-showcase'
+    | '/companion'
     | '/developers'
     | '/extension'
     | '/privacy'
@@ -1411,6 +1422,7 @@ export interface FileRouteTypes {
     | '/_authenticated'
     | '/about'
     | '/battlefield-showcase'
+    | '/companion'
     | '/developers'
     | '/extension'
     | '/privacy'
@@ -1537,6 +1549,7 @@ export interface RootRouteChildren {
   AuthenticatedRoute: typeof AuthenticatedRouteWithChildren
   AboutRoute: typeof AboutRoute
   BattlefieldShowcaseRoute: typeof BattlefieldShowcaseRoute
+  CompanionRoute: typeof CompanionRoute
   DevelopersRoute: typeof DevelopersRoute
   ExtensionRoute: typeof ExtensionRoute
   PrivacyRoute: typeof PrivacyRoute
@@ -1667,6 +1680,13 @@ declare module '@tanstack/react-router' {
       path: '/developers'
       fullPath: '/developers'
       preLoaderRoute: typeof DevelopersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/companion': {
+      id: '/companion'
+      path: '/companion'
+      fullPath: '/companion'
+      preLoaderRoute: typeof CompanionRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/battlefield-showcase': {
@@ -2686,6 +2706,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthenticatedRoute: AuthenticatedRouteWithChildren,
   AboutRoute: AboutRoute,
   BattlefieldShowcaseRoute: BattlefieldShowcaseRoute,
+  CompanionRoute: CompanionRoute,
   DevelopersRoute: DevelopersRoute,
   ExtensionRoute: ExtensionRoute,
   PrivacyRoute: PrivacyRoute,

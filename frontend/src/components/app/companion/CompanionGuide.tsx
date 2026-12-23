@@ -1,4 +1,4 @@
-// Rendered only in the unpacked extension while access is private.
+// Keep the web and offline copies of the policy in sync.
 export function CompanionGuide({ origin }: { origin: string }) {
   return (
     <article className="container mx-auto max-w-4xl space-y-10 px-4 py-8 [&_a]:underline [&_a]:underline-offset-4">
@@ -72,6 +72,14 @@ export function CompanionGuide({ origin }: { origin: string }) {
           tabs open until the match ends. Finish any Karabast prompts and mark yourself ready in the
           lobby. You can cancel before joining.
         </p>
+        <h3>Updating Companion</h3>
+        <p>
+          Chrome updates Web Store installations automatically. If you loaded Companion from a ZIP,
+          follow the update link in the popup. Finish your game and wait for pending uploads.
+          Extract the new ZIP into the original folder, click Reload on Companion in{' '}
+          <code>chrome://extensions</code> and refresh SWUBASE and Karabast. If you switch to the
+          Store version, disable the unpacked copy first and check your settings again.
+        </p>
         <h3>Missing deck or replay?</h3>
         <p>
           Check that the deck is accessible and Karabast supports the cards and format. The picker
@@ -87,7 +95,7 @@ export function CompanionGuide({ origin }: { origin: string }) {
       <section className="scroll-mt-6 space-y-4 [&_h3]:pt-2" id="privacy">
         <h2>SWUBASE Companion privacy policy</h2>
         <p>
-          Updated 22 December 2026. This policy covers the SWUBASE Companion Chrome extension. The{' '}
+          Updated 23 December 2026. This policy covers the SWUBASE Companion Chrome extension. The{' '}
           <a href={origin + '/privacy'}>website privacy policy</a> also applies when you visit
           SWUBASE.
         </p>
@@ -135,6 +143,12 @@ export function CompanionGuide({ origin }: { origin: string }) {
           updates. Unanswered invitations expire after 90 seconds. Accepted invitations can wait up
           to 90 minutes for a match to finish. These features do not require a saved replay.
         </p>
+        <h3>Version checks</h3>
+        <p>
+          When you open the popup of an unpacked installation, Companion checks SWUBASE for a new
+          download. The check sends no account details, cookies or installed version. Chrome stores
+          the release information locally for six hours and remembers which update you dismissed.
+        </p>
         <h3>Optional game recording</h3>
         <p>
           Recording starts off. If you enable it, Companion processes incoming game updates and
@@ -160,9 +174,11 @@ export function CompanionGuide({ origin }: { origin: string }) {
         <h3>Providers and permitted use</h3>
         <p>
           SWUBASE and its hosting and storage providers process the data to operate the service.
-          Image requests for cards, flags or avatars go to SWUBASE’s image host or your avatar
-          provider, such as Google or GitHub. Those hosts receive normal request information such as
-          your IP address. Companion uses no advertising or analytics SDK.
+          Compressed replays can be stored in a private Cloudflare R2 bucket. Administrators can see
+          aggregate recording sizes, completion rates and storage queues. Image requests for cards,
+          flags or avatars go to SWUBASE’s image host or your avatar provider, such as Google or
+          GitHub. Those hosts receive normal request information such as your IP address. Companion
+          uses no advertising or analytics SDK.
         </p>
         <p>
           SWUBASE’s use and transfer of data received through Companion follow the{' '}
