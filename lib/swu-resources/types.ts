@@ -1,7 +1,7 @@
 import { SwuArena, SwuAspect, SwuRarity, SwuSet } from '../../types/enums.ts';
 
 export interface ParsedCardData {
-  swuId: number;
+  swuId: number | string;
   cardId: string;
   cardUid: string[];
   updatedAt: string;
@@ -10,7 +10,6 @@ export interface ParsedCardData {
   name: string;
   artist: string;
   cardNo: number;
-  thumbnail: string;
   hp: number | null;
   power: number | null;
   upgradeHp: number | null;
@@ -40,7 +39,8 @@ export interface ParsedCardData {
 
 export interface CardVariant {
   variantId: string;
-  swuId: number;
+  // Retain numeric IDs for migrated printings. New printings only have a string ID.
+  swuId: number | string;
   set: SwuSet;
   fullSetName: string;
   cardNo: number;

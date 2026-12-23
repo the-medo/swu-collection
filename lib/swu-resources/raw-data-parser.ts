@@ -1,148 +1,104 @@
-import * as fs from 'fs';
-import { processCard } from './lib/processCard.ts';
-import { setInfo } from './set-info.ts';
-import type { SwuSet } from '../../types/enums.ts';
+import { mkdir, readFile, rm, writeFile } from 'fs/promises';
+import { join } from 'path';
+import { createCardProcessor } from './lib/processCard.ts';
 import { processArguments } from './lib/processArguments.ts';
-import { fetchWithRetry } from './lib/fetchWithRetry.ts';
+import { fetchWithRetry, ImportPausedError, type OfficialRequest } from './lib/fetchWithRetry.ts';
+import { listCards, resolveSets } from './lib/officialApi.ts';
+import { cardName } from './lib/mapOfficialCard.ts';
+import { transformToId } from './lib/transformToId.ts';
+import type { CardList } from './types.ts';
 
-const imagePath = './lib/swu-resources/output/images';
-export const pngImagePath = `${imagePath}/png`;
-export const webpImagePath = `${imagePath}/webp`;
+function positiveInteger(value: string, name: string) {
+  const number = Number(value);
+  if (!Number.isSafeInteger(number) || number < 1) throw new Error(`Invalid --${name}=${value}`);
+  return number;
+}
 
-// Parse command line arguments
-
-const params = processArguments();
-
-const expansionsToProcess = params.expansions
-  ? params.expansions.split(',').map(e => setInfo[e as SwuSet]?.expansionId ?? e)
-  : [108];
-
-async function main() {
-  const failureLogPath = './lib/swu-resources/output/logs/failed-cards.json';
-  const failedCards = new Map<
-    string,
-    { cardId: string; cardName: string; swuId: string; error: unknown }
-  >();
-  try {
-    let cardCounter = 0;
-    const startFrom = params.start ? parseInt(params.start) : 0;
-    for (const expansionId of expansionsToProcess) {
-      let totalPages = 1;
-
-      for (let page = 1; page <= totalPages; page++) {
-        let url;
-        if (params.url) {
-          console.log('Getting cards from url: ', params.url, '');
-          url = params.url;
-          url = url
-            .replace('{expansionId}', expansionId.toString())
-            .replace('{page}', page.toString());
-        } else if (params.urlfile) {
-          // Read URL from the specified file
-          try {
-            const urlFromFile = fs.readFileSync(params.urlfile, 'utf8').trim();
-            url = urlFromFile
-              .replace('{expansionId}', expansionId.toString())
-              .replace('{page}', page.toString());
-            console.log('URL loaded from file:', params.urlfile);
-          } catch (error) {
-            console.error(`Error reading URL from file ${params.urlfile}:`, error);
-            process.exit(1);
-          }
-        } else {
-          url = `https://admin.starwarsunlimited.com/api/card-list?locale=en&orderBy[expansion][id]=asc&sort[0]=type.sortValue%3Aasc%2C%20expansion.sortValue%3Adesc%2CcardNumber%3Aasc%2C&filters[$and][0][variantOf][id][$null]=true&filters[$and][1][expansion][id][$in][0]=${expansionId}&aspectMethod=0&traitMethod=0&pagination[page]=${page}&pagination[pageSize]=50`;
-        }
-        console.log('Getting cards from url: ', url, '');
-        const cardsResponse = await fetchWithRetry(url);
-
-        const cards = (await cardsResponse.json()) as any;
-
-        const { data, meta } = cards;
-        totalPages = meta.pagination.pageCount;
-
-        for (const card of data) {
-          cardCounter++;
-          if (params.start && cardCounter < startFrom) continue;
-          console.log(`==================== CARD ${cardCounter} ====================`);
-          let skipExisting = true;
-          if (params.skipExisting) {
-            if (params.skipExisting === 'true') {
-              skipExisting = true;
-            } else if (params.skipExisting === 'false') {
-              skipExisting = false;
-            } else {
-              console.error(
-                `Invalid value for --skipExisting: ${params.skipExisting}. Must be true or false.`,
-              );
-              process.exit(1);
-            }
-          }
-          const result = await processCard(card, skipExisting);
-          if (result.success) failedCards.delete(result.cardId);
-          else failedCards.set(result.cardId, result);
-          console.log(`=============================================================`);
-        }
-      }
-    }
-
-    if (failedCards.size > 0) {
-      fs.mkdirSync('./lib/swu-resources/output/logs', { recursive: true });
-      fs.writeFileSync(
-        failureLogPath,
-        JSON.stringify(
-          [...failedCards.values()].map(({ cardId, cardName, swuId, error }) => ({
-            cardId,
-            cardName,
-            swuId,
-            error: error instanceof Error ? error.message : String(error),
-          })),
-          null,
-          2,
-        ),
-      );
-      console.error(`\n\x1b[31m${failedCards.size} card(s) failed after all retries:\x1b[0m`);
-      for (const failedCard of failedCards.values()) {
-        console.error(
-          `\x1b[31m- ${failedCard.cardName} (SWU ID ${failedCard.swuId}): ${String(failedCard.error)}\x1b[0m`,
-        );
-      }
-      console.error(`\x1b[31mFailure details written to ${failureLogPath}.\x1b[0m`);
-      process.exitCode = 1;
-      return;
-    }
-
-    if (fs.existsSync(failureLogPath)) fs.rmSync(failureLogPath);
-    console.log('Finished processing all cards successfully.');
-  } catch (error) {
-    console.error('Error loading JSON:', error);
-    process.exitCode = 1;
+export async function runImport(
+  params: Record<string, string>,
+  catalog: CardList,
+  output = './lib/swu-resources/output',
+  request: OfficialRequest = fetchWithRetry,
+) {
+  const expansions = params.expansions?.split(',').map(s => s.trim());
+  if (!expansions?.length || expansions.some(e => !e))
+    throw new Error('Specify --expansions=... before importing.');
+  const start = positiveInteger(params.start ?? '1', 'start');
+  const limit = params.limit ? positiveInteger(params.limit, 'limit') : undefined;
+  if (params.skipExisting && !['true', 'false'].includes(params.skipExisting)) {
+    throw new Error('Use --skipExisting=true or --skipExisting=false');
   }
+  const template =
+    params.url ?? (params.urlfile ? (await readFile(params.urlfile, 'utf8')).trim() : undefined);
+  const setIds = await resolveSets(expansions, request);
+  const cards = await listCards(setIds, request, {
+    template,
+    maxCards: limit ? start - 1 + limit : undefined,
+  });
+  if (start > cards.size) throw new Error(`Start ${start} exceeds ${cards.size} cards`);
+  const processCard = createCardProcessor(catalog, output, request);
+  const failureLog = join(output, 'logs', 'failed-cards.json');
+  // A bounded trial or a different expansion must not clear unrelated failed cards.
+  type Failure = { cardId: string; cardName: string; swuId: string; error: string };
+  const log = Bun.file(failureLog);
+  const prior: Failure[] = (await log.exists()) ? await log.json() : [];
+  const failures = new Map(prior.map(f => [f.cardId, f]));
+  let failedThisRun = 0;
+  let index = 0;
+  for (const rows of cards.values()) {
+    if (++index < start) continue;
+    const row = rows[0];
+    const name = cardName(row.card);
+    console.log(`[${index}/${cards.size}] ${name}`);
+    const cardId = transformToId(name);
+    try {
+      await processCard(rows, params.skipExisting !== 'false' && !failures.has(cardId));
+      failures.delete(cardId);
+    } catch (error) {
+      console.error(`Failed to stage ${name}`, error);
+      failedThisRun++;
+      failures.set(cardId, {
+        cardId,
+        cardName: name,
+        swuId: row.id,
+        error: String(error),
+      });
+      if (error instanceof ImportPausedError) break;
+    }
+  }
+  if (failures.size) {
+    await mkdir(join(output, 'logs'), { recursive: true });
+    await writeFile(failureLog, JSON.stringify([...failures.values()], null, 2));
+    if (failedThisRun) throw new Error(`${failedThisRun} card(s) failed. See ${failureLog}`);
+    console.warn(`${failures.size} earlier failures remain in ${failureLog}`);
+  } else {
+    await rm(failureLog, { force: true });
+  }
+  console.log('Finished staging cards.');
 }
 
 if (import.meta.main) {
-  if (params.help || params.h) {
-    console.log(`
-  Usage: bun ./raw-data-parser.ts [options]
-  
-  Options:
-    --url=<url>                 Custom API URL to fetch cards from
-                                Use {expansionId} and {page} as placeholders
-    --urlfile=<path>            Path to a file containing the URL to use
-                                This is preferred for complex URLs with special characters
-    --expansions=<ids>          Comma-separated expansion IDs to process
-    --start=<number>            Start processing from this card number
-    --skipExisting=true|false   Skip cards with existing JSON file (default: true)
-    --help, -h                  Show this help message
-  
-  Examples:
-    bun ./lib/swu-resources/raw-data-parser.ts --urlfile=lib/swu-resources/url.txt
-    bun ./lib/swu-resources/raw-data-parser.ts
-    bun ./lib/swu-resources/raw-data-parser.ts --url="https://custom-api.com/cards?expansion={expansionId}&page={page}"
-    bun ./lib/swu-resources/raw-data-parser.ts --expansions=sor,shd,twi
-    bun ./lib/swu-resources/raw-data-parser.ts --start=50
-  `);
-    process.exit(0);
-  }
+  const params = processArguments();
+  if (params.help || params.h || process.argv.includes('--help') || process.argv.includes('-h')) {
+    console.log(`Usage: bun lib/swu-resources/raw-data-parser.ts --expansions=ash,ic27 [options]
 
-  main();
+  --expansions=<sets>         Set codes, legacy numbers or official set IDs
+  --start=<number>            First logical card to process (one-based)
+  --limit=<number>            Stop after this many logical cards, including skipped cards
+  --skipExisting=true|false   Skip completed staged JSON (default true)
+  --url=<url>                 Custom list URL with {expansionId} and {page}
+  --urlfile=<path>            Read that URL template from a file
+
+Requests run sequentially with a minimum two-second gap, including image downloads.`);
+  } else {
+    try {
+      const catalog = await Bun.file(
+        new URL('../../server/db/json/card-list.json', import.meta.url),
+      ).json();
+      await runImport(params, catalog);
+    } catch (error) {
+      console.error(error);
+      process.exitCode = 1;
+    }
+  }
 }

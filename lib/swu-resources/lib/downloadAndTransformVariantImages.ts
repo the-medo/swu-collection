@@ -1,30 +1,25 @@
 import { downloadAndTransformImage } from './downloadAndTransformImage.ts';
-import { variantFilename } from './variantFilename.ts';
-import { delay } from './delay.ts';
+import type { OfficialRequest } from './fetchWithRetry.ts';
 import type { CardVariant } from '../types.ts';
 
 export async function downloadAndTransformVariantImages(
   variant: CardVariant,
-  cardFilename: string,
-): Promise<CardVariant> {
-  const baseFilename = variantFilename(variant, cardFilename);
-  variant.variantId = baseFilename;
-
-  const frontFilename = `${baseFilename}-front`;
-  const frontHorizontal = await downloadAndTransformImage(variant.image.front, frontFilename);
-  variant.image.front = frontFilename + '.webp';
-  variant.front = { horizontal: frontHorizontal.horizontal };
-  console.log('Front image downloaded: ', variant.image.front);
-  await delay(500);
-
-  if (variant.image.back) {
-    const backFilename = `${baseFilename}-back`;
-    const backHorizontal = await downloadAndTransformImage(variant.image.back, backFilename);
-    variant.image.back = backFilename + '.webp';
-    variant.back = { horizontal: backHorizontal.horizontal };
-    console.log('Back image downloaded: ', variant.image.back);
-    await delay(500);
+  output: string,
+  request: OfficialRequest,
+  previous?: CardVariant,
+) {
+  for (const side of ['front', 'back'] as const) {
+    const url = variant.image[side];
+    if (!url) continue;
+    const filename = previous?.image[side] ?? `${variant.variantId}-${side}.webp`;
+    if (!/^[a-z0-9-]+\.webp$/.test(filename)) throw new Error(`Invalid image name ${filename}`);
+    variant[side] = await downloadAndTransformImage(
+      url,
+      filename.slice(0, -5),
+      output,
+      request,
+      variant[side]?.horizontal,
+    );
+    variant.image[side] = filename;
   }
-
-  return variant;
 }

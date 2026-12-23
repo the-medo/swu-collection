@@ -27,17 +27,20 @@ For a new playable set, add and review its `SwuSet` value in `types/enums.ts`
 and complete metadata/rotation membership in `lib/swu-resources/set-info.ts`.
 Check `types/Format.ts` and `lib/swu-resources/card-pool-info.ts`; update limited
 support, latest-set UI defaults, logos, or statistics presets only when the new
-set should actually affect them. Verify the upstream expansion ID and expected
-card count rather than relying on a parser default.
+set should actually affect them. Verify the upstream set and expected count.
 
-Identity generation is sensitive to upstream metadata:
-`lib/swu-resources/lib/processCard.ts` derives `cardId` from title/subtitle via
-`transformToId.ts`; `variantFilename.ts` derives `variantId` from the card slug,
-card number, and `fullSetName`; `processVariantWithoutImages.ts` uses
-`setInfo.cardCount` to classify base printings/names; and `processCard.ts` moves
-core `card.set` to the newest recognized printing by `setInfo.sortValue`.
-Review title, number, full-set name, count, and sort changes as persisted-ID or
-format-behavior changes.
+The official card database uses string set and printing IDs.
+`lib/swu-resources/lib/officialApi.ts` resolves codes and known legacy expansion
+numbers against the English filters. Check its label overrides and promo list
+when onboarding a set. The importer requests all printings and pages through
+leaders, bases and other cards separately. Counts include alternate printings.
+
+`processCard.ts` resolves saved card IDs using printing IDs, UID aliases and
+the title/subtitle slug. `processVariantWithoutImages.ts` reuses saved printing
+identities. New image names derive from `variantFilename.ts`. Check set codes,
+numbers, names and foil pairing before publishing. A printing's `swuId` is a
+legacy number when available or a string for a new printing. `processPrintings.ts`
+uses `setInfo.sortValue` to choose the newest recognized playable set.
 
 If `lib/swu-resources/output/` exists, inspect it first. It is ignored,
 persistent staging; the merger and image uploader consume every applicable file
@@ -46,33 +49,32 @@ exact known set of staged card JSON and images before continuing.
 
 ## Ingestion sequence
 
-1. Run `lib/swu-resources/raw-data-parser.ts` only with explicit `--key=value`
-   arguments, including `--expansions=...`. Use `--skipExisting=false` when
-   refreshing upstream corrections; its default `true` skips cards with an
-   existing completed file under `output/cards` but retries cards that only
-   have an intermediate `output/parsed` file from an interrupted or failed
-   attempt. Numeric upstream expansion IDs are accepted even when they do not
-   have a `setInfo` row. This is expected for auxiliary promo expansions, but
-   inspect the resulting variant set code and ensure every generated card's
-   core `card.set` resolves to a known playable set through one of its
-   printings. A successful expansion-list response alone does not prove that
-   identity mapping is safe.
-2. Inspect `lib/swu-resources/output/parsed`,
-   `lib/swu-resources/output/cards`, PNGs, WebPs, logs, counts, and
-   representative cards. Check IDs, variants, printings, orientation, and
-   missing images. Do not trust the process exit code.
-3. For every changed existing card, inspect both old and staged `cardUid`
-   shapes. The merger assumes arrays; a legacy scalar old value can be spread
-   into individual characters. Normalize the targeted input or fix/validate
-   the merger before continuing.
-4. Official API list, printings, and variant-detail requests retry three times
-   after the initial failure, waiting five seconds between attempts. Exhausted
-   per-card failures are listed in red at the end, written to
-   `output/logs/failed-cards.json`, and produce a non-zero exit status. A later
-   success for the same logical `cardId` clears its earlier failure, which is
-   relevant when several requested expansions contain that card. Treat any
-   remaining report as an incomplete staging run; rerun with
-   `--skipExisting=false` after addressing it.
+1. Use explicit `--key=value` arguments. For a small staging check, run
+   `bun lib/swu-resources/raw-data-parser.ts --expansions=ash --limit=1`
+   with the intended set code, legacy number or official set ID. Omit
+   `--limit` to stage the full selection. `--start` is one-based. Both count
+   logical cards across requested sets, including skipped cards. A single
+   logical card can have printings across many sets. Run one parser at a time.
+   API and image requests share a per-process queue with a two-second gap.
+2. Use `--skipExisting=false` to refresh completed staged JSON. By default
+   the parser skips completed files under `output/cards` and retries failures
+   or incomplete cards. PNGs can be reused for unchanged source URLs. Inspect
+   `lib/swu-resources/output/parsed`, `output/cards`, PNGs, WebPs, logs, counts,
+   orientation and missing images. Confirm the playable set for each promo.
+3. Review UID aliases including leading zeros and any changes to gameplay
+   fields. Check for missing or collapsed aspects and omitted upgrade bonuses,
+   especially on new cards, pilots and upgrades. Compare symbols with the
+   printed card. For example, HMW 104 and 231 show the unique symbol where
+   the API labels it Cunning. Confirm leader costs, reverse faces and rulings.
+   Check that bases and leader fronts are upright in the generated WebPs.
+   The CDN can supply a sideways PNG for a horizontal card. Existing scalar
+   UIDs are normalized to arrays when merging a refreshed card.
+4. Transient API and CDN failures retry up to three times with at least five
+   seconds between attempts. A Retry-After delay longer than five minutes stops
+   the import. Wait until the requested time before resuming. Failed
+   cards are written to `output/logs/failed-cards.json` and fail that run.
+   A bounded run may leave earlier failures in this log. Inspect and resolve
+   them before publication. A failed refresh can leave older staged files.
 5. Review the staged WebP set and run
    `bun lib/swu-resources/upload-images.ts` before merging, unless the user
    explicitly excluded publication. The uploader writes every file in
@@ -119,19 +121,17 @@ validation. Production deployment and database changes remain separate actions.
 
 ## Critical hazards
 
-- `processArguments()` accepts only `--key=value`. The advertised flag-only
-  `--help` and `-h` are ignored, so running the parser with `--help` starts the
-  hard-coded default expansion import. Never use that command for discovery.
-- The parser default is currently expansion 108. Always pass the intended
-  expansion explicitly.
+- The parser requires `--expansions=...`. Use `--help` to inspect options
+  without contacting the website. A custom `--urlfile` supplies only the
+  list template, with `{expansionId}` replaced by the official string set ID.
 - The merger and uploader exit non-zero on failure, but still inspect their
   output and counts. The variant checker can log important failures without
   reliably returning a failing exit code.
 - The merger does not remove absent upstream cards and restores absent old
   variants. Deletion or replacement therefore needs explicit migration work.
-- The official JSON is cast rather than runtime-validated. In particular,
-  legacy scalar/missing `cardUid` values can violate the merger's array
-  assumption; do not rely on TypeScript to catch catalog corruption.
+- The parser validates upstream API responses with Zod. The merger reads
+  staged and tracked JSON without runtime validation. Verify saved IDs,
+  variant keys, image paths and UID arrays in the merged data.
 - Image upload and the standard-variant cron are external mutations, not
   validation commands. A local PostgreSQL container does not isolate R2 or
   Sentry traffic.
