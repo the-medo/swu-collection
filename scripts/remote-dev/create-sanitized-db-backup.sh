@@ -128,89 +128,8 @@ r2_work_file() {
   fi
 }
 
-backup_timestamp_from_name() {
-  local backup_name=${1##*/}
-
-  backup_name=${backup_name#pg-dump-postgres-}
-  backup_name=${backup_name%.dmp}
-  [[ "${backup_name}" =~ ^[0-9]+$ ]] \
-    || fail "Backup name does not contain a numeric timestamp: ${1}"
-  printf '%s\n' "${backup_name}"
-}
-
-select_local_backup() {
-  local backup_directory=$1
-  local selected
-
-  [[ -d "${backup_directory}" ]] || fail "Local backup directory does not exist: ${backup_directory}"
-
-  if [[ "${backup_timestamp}" == latest ]]; then
-    selected=$(find "${backup_directory}" -maxdepth 1 -type f -printf '%f\n' \
-      | sed -n 's/^pg-dump-postgres-\([0-9][0-9]*\)\(\.dmp\)\{0,1\}$/\1 &/p' \
-      | sort -n \
-      | tail -n 1 \
-      | cut -d ' ' -f 2-)
-  else
-    for candidate in \
-      "pg-dump-postgres-${backup_timestamp}" \
-      "pg-dump-postgres-${backup_timestamp}.dmp"; do
-      if [[ -f "${backup_directory}/${candidate}" ]]; then
-        selected=${candidate}
-        break
-      fi
-    done
-  fi
-
-  [[ -n "${selected}" && -f "${backup_directory}/${selected}" ]] \
-    || fail "No matching local backup was found in ${backup_directory}."
-
-  cp -- "${backup_directory}/${selected}" "${work_directory}/raw-backup.dmp"
-  source_backup_timestamp=$(backup_timestamp_from_name "${selected}")
-  echo "Using local backup timestamp ${source_backup_timestamp}."
-}
-
-select_r2_backup() {
-  local prefix=$1
-  local selected_key candidate backup_filename
-
-  prefix=${prefix#/}
-  prefix=${prefix%/}
-
-  if [[ "${backup_timestamp}" == latest ]]; then
-    selected_key=$(r2_aws s3api list-objects-v2 \
-      --bucket "${REMOTE_DEV_R2_BUCKET}" \
-      --prefix "${prefix}/" \
-      --query 'Contents[].Key' \
-      --output text \
-      | tr '\t' '\n' \
-      | sed -n 's#^\(.*\/\)\{0,1\}pg-dump-postgres-\([0-9][0-9]*\)\(\.dmp\)\{0,1\}$#\2 \0#p' \
-      | sort -n \
-      | tail -n 1 \
-      | cut -d ' ' -f 2-)
-  else
-    for backup_filename in \
-      "pg-dump-postgres-${backup_timestamp}" \
-      "pg-dump-postgres-${backup_timestamp}.dmp"; do
-      candidate="${prefix}/${backup_filename}"
-      if r2_aws s3api head-object \
-        --bucket "${REMOTE_DEV_R2_BUCKET}" \
-        --key "${candidate}" >/dev/null 2>&1; then
-        selected_key=${candidate}
-        break
-      fi
-    done
-  fi
-
-  [[ -n "${selected_key}" ]] || fail "No matching R2 backup was found under the configured prefix."
-
-  r2_aws s3 cp \
-    "s3://${REMOTE_DEV_R2_BUCKET}/${selected_key}" \
-    "$(r2_work_file "${work_directory}/raw-backup.dmp")" \
-    --only-show-errors
-
-  source_backup_timestamp=$(backup_timestamp_from_name "${selected_key}")
-  echo "Using R2 backup timestamp ${source_backup_timestamp}."
-}
+# shellcheck source=backup-selection.sh
+source "${SCRIPT_DIR}/backup-selection.sh"
 
 json_string() {
   local value=$1
@@ -340,6 +259,16 @@ require_config_value R2_ACCESS_KEY_ID
 require_config_value R2_SECRET_ACCESS_KEY
 require_config_value R2_ENDPOINT
 require_config_value REMOTE_DEV_R2_BUCKET
+[[ "${REMOTE_DEV_R2_BUCKET}" != swu-backups ]] || fail "Refusing to publish to the private backup bucket."
+if [[ "${source_name}" == r2 ]]; then
+  require_config_value REMOTE_DEV_RAW_R2_BUCKET
+  require_config_value REMOTE_DEV_RAW_R2_ACCESS_KEY_ID
+  require_config_value REMOTE_DEV_RAW_R2_SECRET_ACCESS_KEY
+  [[ "${REMOTE_DEV_RAW_R2_BUCKET}" != "${REMOTE_DEV_R2_BUCKET}" ]] \
+    || fail "Raw and sanitized buckets must be separate."
+  [[ "${REMOTE_DEV_RAW_R2_ACCESS_KEY_ID}" != "${R2_ACCESS_KEY_ID}" ]] \
+    || fail "Use separate read-only credentials for raw backups."
+fi
 require_config_value REMOTE_DEV_SANITIZED_R2_KEY
 require_config_value REMOTE_DEV_SANITIZED_MANIFEST_R2_KEY
 require_config_value REMOTE_DEV_SANITIZED_PUBLIC_BASE_URL
@@ -513,7 +442,7 @@ echo "Uploading immutable sanitized dump generation to R2."
 r2_aws s3 cp \
   "$(r2_work_file "${work_directory}/swubase-clean-db.dmp")" \
   "s3://${REMOTE_DEV_R2_BUCKET}/${immutable_key}" \
-  --cache-control 'public, max-age=31536000, immutable' \
+  --cache-control 'no-store' \
   --only-show-errors
 uploaded_size=$(r2_aws s3api head-object \
   --bucket "${REMOTE_DEV_R2_BUCKET}" \
@@ -529,7 +458,7 @@ echo "Updating compatibility sanitized dump key."
 r2_aws s3 cp \
   "$(r2_work_file "${work_directory}/swubase-clean-db.dmp")" \
   "s3://${REMOTE_DEV_R2_BUCKET}/${sanitized_key}" \
-  --cache-control 'no-cache' \
+  --cache-control 'no-store' \
   --only-show-errors
 
 # Uploading this last atomically points consumers at a completely uploaded,
@@ -539,7 +468,7 @@ r2_aws s3 cp \
   "$(r2_work_file "${manifest_file}")" \
   "s3://${REMOTE_DEV_R2_BUCKET}/${manifest_key}" \
   --content-type application/json \
-  --cache-control 'no-cache' \
+  --cache-control 'no-store' \
   --only-show-errors
 r2_aws s3api head-object \
   --bucket "${REMOTE_DEV_R2_BUCKET}" \

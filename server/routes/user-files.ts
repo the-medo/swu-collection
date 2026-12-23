@@ -52,6 +52,9 @@ export function createUserFilesRoute(service = userFileService) {
       .get('/', zValidator('query', userFilesQuery), async c =>
         c.json({ data: await service.list(c.get('user')!.id, c.req.valid('query').page) }),
       )
+      .get('/:id/usage/canvases', zValidator('param', idParams), async c =>
+        c.json({ data: await service.canvasUsage(c.get('user')!.id, c.req.valid('param').id) }),
+      )
       .post(
         '/',
         async (c, next) => withUserFileMutation(c.get('user')!.id, 'upload', next),
@@ -69,8 +72,23 @@ export function createUserFilesRoute(service = userFileService) {
         '/:id',
         async (c, next) => withUserFileMutation(c.get('user')!.id, 'delete', next),
         zValidator('param', idParams),
+        zValidator(
+          'header',
+          z.object({
+            'x-canvas-confirmation': z
+              .string()
+              .regex(/^[a-f0-9]{64}$/)
+              .optional(),
+          }),
+        ),
         async c =>
-          c.json({ data: await service.remove(c.get('user')!.id, c.req.valid('param').id) }),
+          c.json({
+            data: await service.remove(
+              c.get('user')!.id,
+              c.req.valid('param').id,
+              c.req.valid('header')['x-canvas-confirmation'],
+            ),
+          }),
       )
   );
 }

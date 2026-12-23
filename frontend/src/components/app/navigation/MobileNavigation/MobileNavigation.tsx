@@ -1,3 +1,4 @@
+import { SearchTrigger } from '@/components/app/search/GlobalSearch.tsx';
 import { useEffect } from 'react';
 import { Link, useLocation } from '@tanstack/react-router';
 import { ChartPie, House, LayoutGrid, LogIn, Menu } from 'lucide-react';
@@ -11,7 +12,7 @@ import { useUser } from '@/hooks/useUser.ts';
 import { cn } from '@/lib/utils.ts';
 import Logo from '@/assets/logo-dark-theme.svg';
 
-export function MobileHeader() {
+export function MobileHeader({ onSearch }: { onSearch: () => void }) {
   const user = useUser();
 
   return (
@@ -33,6 +34,7 @@ export function MobileHeader() {
           SWU<strong className="font-bold">BASE</strong>
         </span>
       </Link>
+      <SearchTrigger mode="mobile" open={onSearch} />
       {user ? (
         <Button asChild variant="ghost" size="icon" className="size-11 rounded-xl">
           <Link to="/users/$userId" params={{ userId: user.id }} aria-label="My profile">

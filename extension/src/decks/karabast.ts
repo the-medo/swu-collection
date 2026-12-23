@@ -45,6 +45,7 @@ export type DeckSurface = {
   root: HTMLElement;
   fields: DeckField[];
   create?: HTMLFormElement;
+  queue?: HTMLFormElement;
   lobby: boolean;
 };
 
@@ -62,6 +63,7 @@ export function surfaces() {
     if (form ? !/^(Join Queue|Create Game)$/i.test(action ?? '') : !importButton(root)) continue;
     const surface: DeckSurface = groups.get(root) ?? { root, fields: [], lobby: !form };
     surface.fields.push({ field, radio, form, panel });
+    if (form && /^Join Queue$/i.test(action ?? '')) surface.queue = form;
     if (
       form &&
       action === 'Create Game' &&
@@ -84,22 +86,65 @@ export function available(surface: DeckSurface) {
 
 export const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
 
-export async function createPrivateBo3(surface: DeckSurface, current: () => boolean) {
-  const { create: form, root } = surface;
-  const unavailable = 'Could not verify a private Bo3. Check Karabast’s Create Lobby settings.';
-  if (!form || !current()) throw Error(unavailable);
-  if (form.querySelector(bo3)?.matches(':disabled'))
-    throw Error('Karabast requires you to log in and choose a format that supports best-of-three.');
+export function lobbyFormat(surface: DeckSurface) {
+  return surface.create?.querySelector<HTMLInputElement>('[name=format]')?.value;
+}
+export function modeAllowed(surface: DeckSurface, bestOf: 1 | 3) {
+  return !!surface.create?.querySelector(modeSelector(bestOf) + ':enabled');
+}
+function modeSelector(bestOf: 1 | 3) {
+  return bestOf === 3 ? bo3 : 'input[type=radio][name=gamesToWinMode][value=bestOfOne]';
+}
+async function showForm(
+  root: HTMLElement,
+  form: HTMLFormElement,
+  label: 'Quick Match' | 'Create Lobby',
+  unavailable: string,
+) {
   const panel = form.closest<HTMLElement>('[role=tabpanel]');
   if (panel?.hidden) {
     const tab = Array.from(root.querySelectorAll<HTMLButtonElement>('button[role=tab]')).find(
-      node => node.textContent?.trim() === 'Create Lobby',
+      node => node.textContent?.trim() === label,
     );
-    if (!tab || tab.disabled) throw Error(unavailable);
+    if (!tab?.matches(':enabled')) throw Error(unavailable);
     tab.click();
     await frame();
   }
-  for (const selector of [privateGame, bo3]) {
+  return panel;
+}
+export async function joinQueue(surface: DeckSurface, current: () => boolean) {
+  const { queue: form, root } = surface;
+  const unavailable = 'Check Karabast’s Quick Match settings before joining the queue.';
+  if (!form || !current()) throw Error(unavailable);
+  const panel = await showForm(root, form, 'Quick Match', unavailable);
+  const button = form.querySelector<HTMLButtonElement>(submit);
+  // Only the original Quick Match form may submit. Karabast owns validation
+  // and any prompts for the current queue, format and account.
+  if (
+    !current() ||
+    !root.contains(form) ||
+    panel?.hidden ||
+    !button?.matches(':enabled') ||
+    button.form !== form ||
+    !/^Join Queue$/i.test(button.textContent?.trim() ?? '')
+  )
+    throw Error(unavailable);
+  button.click();
+}
+export async function createPrivate(
+  surface: DeckSurface,
+  current: () => boolean,
+  bestOf: 1 | 3 = 3,
+) {
+  const mode = modeSelector(bestOf);
+  const { create: form, root } = surface;
+  const unavailable =
+    'Could not verify a private Bo' + bestOf + '. Check Karabast’s Create Lobby settings.';
+  if (!form || !current()) throw Error(unavailable);
+  if (!modeAllowed(surface, bestOf))
+    throw Error('Karabast requires you to log in and choose a supported format.');
+  const panel = await showForm(root, form, 'Create Lobby', unavailable);
+  for (const selector of [privateGame, mode]) {
     const radio = form.querySelector<HTMLInputElement>(selector);
     if (!current() || panel?.hidden || !radio?.matches(':enabled')) throw Error(unavailable);
     if (!radio.checked) {
@@ -109,13 +154,13 @@ export async function createPrivateBo3(surface: DeckSurface, current: () => bool
   }
   const button = form.querySelector<HTMLButtonElement>(submit);
   // Check the post-render values on the creation form itself. Never fall
-  // through to a public game, a Bo1, or the matchmaking submit button.
+  // through to a public game, the wrong series, or the matchmaking submit button.
   if (
     !current() ||
     !root.contains(form) ||
     panel?.hidden ||
     !form.querySelector(privateGame + ':enabled:checked') ||
-    !form.querySelector(bo3 + ':enabled:checked') ||
+    !form.querySelector(mode + ':enabled:checked') ||
     !button?.matches(':enabled') ||
     button.textContent?.trim() !== 'Create Game'
   )

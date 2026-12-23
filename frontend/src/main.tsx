@@ -1,3 +1,4 @@
+import { isCanvasUrl } from '../../shared/canvas/privacy.ts';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './styles/index.css';
@@ -36,6 +37,7 @@ Sentry.init({
   enableLogs: true,
   beforeSendLog(log) {
     if (
+      isCanvasUrl(window.location.href) ||
       isSensitiveMcpUrl(window.location.href) ||
       isSensitiveAuthUrl(window.location.href) ||
       document.querySelector('[data-auth-private]') ||
@@ -46,6 +48,8 @@ Sentry.init({
   },
   beforeBreadcrumb(breadcrumb) {
     if (
+      isCanvasUrl(window.location.href) ||
+      [breadcrumb.data?.url, breadcrumb.data?.from, breadcrumb.data?.to].some(isCanvasUrl) ||
       isSensitiveMcpUrl(window.location.href) ||
       [breadcrumb.data?.url, breadcrumb.data?.from, breadcrumb.data?.to].some(isSensitiveMcpUrl) ||
       isSensitiveAuthUrl(window.location.href) ||
@@ -56,6 +60,8 @@ Sentry.init({
   },
   beforeSend(event) {
     if (
+      isCanvasUrl(window.location.href) ||
+      isCanvasUrl(event.request?.url) ||
       isSensitiveMcpUrl(window.location.href) ||
       isSensitiveMcpUrl(event.request?.url) ||
       isSensitiveAuthUrl(window.location.href) ||
@@ -66,6 +72,8 @@ Sentry.init({
   },
   beforeSendTransaction(event) {
     if (
+      isCanvasUrl(window.location.href) ||
+      isCanvasUrl(event.request?.url) ||
       isSensitiveMcpUrl(window.location.href) ||
       isSensitiveMcpUrl(event.request?.url) ||
       isSensitiveAuthUrl(window.location.href) ||

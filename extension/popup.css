@@ -256,7 +256,7 @@ h2,
   margin-top: 3px;
   text-wrap: pretty;
 }
-#action {
+:is(#action, .team-switch) {
   width: 40px;
   height: 23px;
   flex: none;
@@ -264,7 +264,7 @@ h2,
   border-radius: 20px;
   background: #49534e;
 }
-#action::before {
+:is(#action, .team-switch)::before {
   content: '';
   display: block;
   width: 17px;
@@ -274,13 +274,13 @@ h2,
   border-radius: 50%;
   transition: transform 0.18s;
 }
-#action:hover {
+:is(#action, .team-switch):hover {
   background: #627168;
 }
-#action[aria-checked='true'] {
+:is(#action, .team-switch)[aria-checked='true'] {
   background: var(--accent);
 }
-#action[aria-checked='true']::before {
+:is(#action, .team-switch)[aria-checked='true']::before {
   transform: translateX(17px);
   background: #17352e;
 }
@@ -503,4 +503,124 @@ details p {
 .tally small {
   color: var(--accent);
   font-size: 11px;
+}
+
+/* Keep the fourth switch and the shortcuts in the 600px popup. */
+body:has(#team:not([hidden])) {
+  header {
+    height: 126px;
+    padding-top: 10px;
+  }
+  .identity {
+    margin-top: 10px;
+  }
+  main {
+    gap: 8px;
+    padding-top: 8px;
+  }
+  #recorder {
+    padding-block: 10px;
+  }
+  nav a {
+    padding-block: 8px;
+    gap: 4px;
+  }
+  footer {
+    padding-block: 9px;
+  }
+  #version {
+    top: 9px;
+  }
+}
+#team {
+  padding: 0 15px 9px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: linear-gradient(130deg, #1d2b24, var(--panel));
+}
+#team .line {
+  min-height: 35px;
+  font-weight: 560;
+  font-size: 13px;
+  border-bottom: 1px solid #ffffff10;
+}
+#team .line:first-child {
+  color: var(--accent);
+  font-size: 15px;
+  min-height: 40px;
+}
+#team select,
+#team strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 90%;
+}
+#team select {
+  color: inherit;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 8px;
+  font: inherit;
+}
+#team p {
+  margin-top: 8px;
+  display: flex;
+  gap: 8px;
+  font-size: 12px;
+  color: #c5d5c6;
+}
+#team p svg {
+  width: 14px;
+  height: 14px;
+  margin-top: 2px;
+}
+#team button:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+#team small {
+  margin-left: auto;
+  color: #8ce5b5;
+  font-size: 12px;
+  white-space: nowrap;
+}
+#team select,
+#team strong {
+  min-width: 0;
+}
+#update {
+  padding: 8px 12px 10px;
+  color: var(--accent);
+  border: 1px solid #476549;
+  border-radius: 12px;
+  background: linear-gradient(110deg, #213b2f, #15251c);
+}
+#update-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 650;
+}
+#update-link:hover {
+  text-decoration: underline;
+}
+#update-link svg {
+  width: 15px;
+}
+#dismiss-update {
+  margin-left: auto;
+  border-radius: 5px;
+  padding: 4px;
+  display: grid;
+}
+#dismiss-update:hover {
+  background: #ffffff14;
+}
+#update p {
+  margin-top: 2px;
+  font-size: 12px;
+  color: #d3ded5;
 }

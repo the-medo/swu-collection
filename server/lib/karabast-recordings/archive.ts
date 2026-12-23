@@ -10,15 +10,15 @@ import {
 import { maxRecordingBytes, type Replay } from '../../../shared/karabast/recording.ts';
 
 export interface Archive {
-  get(id: string): Promise<Buffer>;
-  put(id: string, payload: Buffer): Promise<void>;
+  get(id: string, signal?: AbortSignal): Promise<Buffer>;
+  put(id: string, payload: Buffer, signal?: AbortSignal): Promise<void>;
   remove(id: string): Promise<void>;
 }
 export function archiveClient(client: S3Client, bucket: string): Archive {
   const path = (id: string) => ({ Bucket: bucket, Key: 'karabast/' + id + '.json.gz' });
-  const options = () => ({ abortSignal: AbortSignal.timeout(15000) });
+  const options = (signal?: AbortSignal) => ({ abortSignal: signal ?? AbortSignal.timeout(15000) });
   return {
-    async put(id, payload) {
+    async put(id, payload, signal) {
       await client.send(
         new PutObjectCommand({
           ...path(id),
@@ -26,11 +26,11 @@ export function archiveClient(client: S3Client, bucket: string): Archive {
           ContentType: 'application/gzip',
           CacheControl: 'private, no-store',
         }),
-        options(),
+        options(signal),
       );
     },
-    async get(id) {
-      const response = await client.send(new GetObjectCommand(path(id)), options());
+    async get(id, signal) {
+      const response = await client.send(new GetObjectCommand(path(id)), options(signal));
       if (!response.Body) throw Error('Missing replay object');
       return Buffer.from(await response.Body.transformToByteArray());
     },
@@ -66,6 +66,18 @@ export function privateArchive() {
 }
 
 export const digest = (payload: Buffer) => createHash('sha256').update(payload).digest('hex');
+export async function uploadVerified(
+  archive: Archive,
+  key: string,
+  payload: Buffer,
+  sha: string,
+  signal?: AbortSignal,
+) {
+  await archive.put(key, payload, signal);
+  signal?.throwIfAborted();
+  if (digest(await archive.get(key, signal)) !== sha) throw Error('R2 verification failed');
+}
+
 export async function decodePayload(
   row: { payload: Buffer | null; objectId: string | null; digest: string | null },
   archive?: Archive,

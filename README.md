@@ -50,6 +50,12 @@ Its reviewed baseline rules are in `scripts/remote-dev/sql/`; they remove creden
 ./scripts/remote-dev/create-sanitized-db-backup.sh --source r2 --timestamp 1786676402
 ```
 
+The scheduled job uses `--source local`. It writes only sanitized data to
+`swu-development`, published at `https://dev-data.swubase.com`. Scope the
+sanitizer's R2 credentials to that bucket. Before deploying the new target,
+check the [publisher configuration](docs/deployment.md#development-database-publishing).
+Manual `--source r2` runs require a separate read-only source credential.
+
 The temporary database is never assigned a host port. On success or failure, the script removes the temporary container and all local dump files.
 
 For a Coolify-managed scheduled job, deploy
@@ -83,7 +89,10 @@ The agent-neutral
 [`bootstrap-worktree.sh`](scripts/worktree-dev/bootstrap-worktree.sh) installs
 dependencies and provisions a fresh worktree before its first run. The first
 setup uses an ignored local `pg-dump.dmp` when available; otherwise it downloads
-the public sanitized dump through a checksum-verified manifest. See
+the public sanitized dump through a checksum-verified manifest. Agents need no
+login, browser or storage credentials. Use
+`scripts/worktree-dev/swubase-worktree-dev download-dump` to verify and cache
+the current generation without changing a database. See
 [`scripts/worktree-dev/README.md`](scripts/worktree-dev/README.md) for refresh,
 cleanup, public-data boundaries, optional private HTTPS/Tailscale access, and
 the optional Codex Desktop adapter.

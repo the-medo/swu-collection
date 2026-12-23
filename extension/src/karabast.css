@@ -1,0 +1,9 @@
+/* Match Karabast's matchmaking controls in the picker and team shadow roots. */
+:host {
+  --match-selected: #557894;
+  --match-selected-hover: #4a6b85;
+  --match-rest: #1b2b38;
+  --match-rest-hover: #2a4154;
+  --match-edge: #40596c;
+  --match-text: #edf4fa;
+}

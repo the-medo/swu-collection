@@ -8,6 +8,10 @@
 **/coverage
 **/*.log
 frontend
+!frontend/src/components/app/canvas/CanvasScene.tsx
+!frontend/src/components/app/canvas/renderMcp.tsx
+!frontend/src/components/app/global/cardImageLib.ts
+!frontend/src/lib/deckImageStyle.ts
 play
 drizzle
 docs

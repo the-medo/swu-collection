@@ -1,11 +1,14 @@
+import { isCanvasUrl } from '../shared/canvas/privacy.ts';
 import { DeckEditError } from './lib/decks/deckEditing.ts';
 import { creatorHubRoute } from './routes/creator-hub.ts';
 import { followsRoute } from './routes/follows.ts';
 import { APIError } from 'better-auth/api';
 import { ProfanityError } from './lib/moderation/content.ts';
 import { battlefieldsRoute } from './routes/battlefields.ts';
+import { canvasesRoute } from './routes/canvases.ts';
 import { battlefieldPresetsRoute } from './routes/battlefield-presets.ts';
 import { Hono } from 'hono';
+import { developersRoute } from './routes/developers.ts';
 import { discussionsRoute } from './routes/discussions.ts';
 import { requestLogger } from './lib/ws/requestLogger.ts';
 import { messagesRoute } from './routes/messages.ts';
@@ -16,6 +19,7 @@ import { deckRoute } from './routes/deck.ts';
 import { deckFoldersRoute } from './routes/deck-folders.ts';
 import { crossfireRoute } from './routes/crossfire.ts';
 import { serveStatic, upgradeWebSocket, websocket } from 'hono/bun';
+import { mimes } from 'hono/utils/mime';
 import { authRoute } from './routes/auth.ts';
 import { auth, type AuthExtension } from './auth/auth.ts';
 import { mcpResourceUrl } from './auth/auth.ts';
@@ -44,6 +48,7 @@ import { entitiesRoute } from './routes/entity.ts';
 import { metaRoute } from './routes/meta.ts';
 import { cardStatsRoute } from './routes/card-stats.ts';
 import { setRoute } from './routes/set.ts';
+import { db } from './db';
 import { adminRoute } from './routes/admin.ts';
 import { shopRoute } from './routes/shop.ts';
 import { supportRoute } from './routes/support.ts';
@@ -51,6 +56,7 @@ import { cardPricesRoute } from './routes/card-prices.ts';
 import { cardPoolsRoute } from './routes/card-pools.ts';
 import { dailySnapshotRoute } from './routes/daily-snapshot.ts';
 import { integrationRoute } from './routes/integration.ts';
+import { extensionRoute } from './routes/extension.ts';
 import { karabastRecordingsRoute } from './routes/karabast-recordings.ts';
 import { gameResultRoute } from './routes/game-results.ts';
 import { teamsRoute } from './routes/teams.ts';
@@ -59,6 +65,7 @@ import { wsRoute } from './routes/ws.ts';
 import { applicationConfigurationRoute } from './routes/application-configuration.ts';
 import { tournamentWeekendsRoute } from './routes/tournament-weekends.ts';
 import { playerWatchRoute } from './routes/player-watch.ts';
+import { searchRoute } from './routes/search.ts';
 import { tournamentMatchupFiltersRoute } from './routes/tournament-matchup-filters.ts';
 import { matchRouteAndFetchMetaTags } from './lib/utils/routeMatcher';
 import { injectMetaTags } from './lib/utils/htmlTemplate';
@@ -97,6 +104,7 @@ Sentry.init({
     }
     if (isSensitiveAuthUrl(event.request?.url)) return null;
     if (
+      isCanvasUrl(event.request?.url) ||
       event.request?.url?.includes('/api/karabast-recordings') ||
       event.request?.url?.includes('/api/creator-hub') ||
       event.request?.url?.includes('/api/admin/creator-imports') ||
@@ -120,6 +128,7 @@ Sentry.init({
   },
   beforeSendTransaction(event) {
     return isSensitiveAuthUrl(event.request?.url) ||
+      isCanvasUrl(event.request?.url) ||
       event.request?.url?.includes('/api/karabast-recordings') ||
       event.request?.url?.includes('/api/creator-hub') ||
       event.request?.url?.includes('/api/admin/creator-imports') ||
@@ -152,6 +161,17 @@ const app = new Hono<AuthExtension>().onError((err, c) => {
   return c.json({ message: 'Internal Server Error' }, 500);
 });
 
+// The old process must stay ready while Companion invitations are paused.
+app.get('/api/health/ready', async c => {
+  c.header('Cache-Control', 'no-store');
+  try {
+    await db.$client`select 1`;
+    return c.json({ ready: true });
+  } catch {
+    return c.json({ ready: false }, 503);
+  }
+});
+
 // Calendar clients authenticate with the secret URL. Mount before session and
 // request logging middleware so tokens never enter the application access log.
 app.route('/api/calendar', calendarFeedRoute);
@@ -161,6 +181,11 @@ app.get('/.well-known/oauth-authorization-server/api/auth', c =>
     ? oauthProviderAuthServerMetadata(auth)(c.req.raw)
     : c.json({ message: 'MCP is not enabled.' }, 404),
 );
+app.use('/extension/*', async (c, next) => {
+  await next();
+  c.header('X-Robots-Tag', 'noindex, nofollow');
+  c.header('Cache-Control', 'private, no-store');
+});
 app.use('/auth/*', async (c, next) => {
   await next();
   c.header('Referrer-Policy', 'no-referrer');
@@ -192,6 +217,7 @@ app.use('*', async (c, next) => {
     c.req.path.startsWith('/api/karabast-recordings') ||
     c.req.path.startsWith('/api/integration-apps') ||
     c.req.path.startsWith('/settings/link/app') ||
+    /^\/(?:api\/)?search\/?$/.test(c.req.path) ||
     c.req.path.startsWith('/api/creator-hub') ||
     c.req.path.startsWith('/api/admin/creator-imports')
   )
@@ -277,6 +303,7 @@ const apiRoutes = app
   .route('/world', worldRoute)
   .route('/collection', collectionRoute)
   .route('/deck', deckRoute)
+  .route('/developers', developersRoute)
   .route('/discussions', discussionsRoute)
   .route('/deck-folders', deckFoldersRoute)
   .route('/crossfire', crossfireRoute)
@@ -287,6 +314,7 @@ const apiRoutes = app
   .route('/card-groups', cardGroupsRoute)
   .route('/user', userRoute)
   .route('/battlefields', battlefieldsRoute)
+  .route('/canvases', canvasesRoute)
   .route('/battlefield-presets', battlefieldPresetsRoute)
   .route('/user-reports', userReportsRoute)
   .route('/posts', postsRoute)
@@ -313,6 +341,7 @@ const apiRoutes = app
   .route('/card-pools', cardPoolsRoute)
   .route('/daily-snapshot', dailySnapshotRoute)
   .route('/integration', integrationRoute)
+  .route('/extension', extensionRoute)
   .route('/karabast-recordings', karabastRecordingsRoute)
   .route('/game-results', gameResultRoute)
   .route('/teams', teamsRoute)
@@ -321,6 +350,7 @@ const apiRoutes = app
   .route('/tournament-weekends', tournamentWeekendsRoute)
   .route('/tournament-matchup-filters', tournamentMatchupFiltersRoute)
   .route('/player-watch', playerWatchRoute)
+  .route('/search', searchRoute)
   .route('/ws', wsRoute);
 
 // Read the index.html template once at startup
@@ -352,66 +382,42 @@ try {
   }
 }
 
-// Add SSR middleware for meta tags
+// Keep unmatched API requests out of both static serving and the SPA.
+app.all('/api/*', c => c.json({ message: 'Not Found' }, 404, { 'Cache-Control': 'no-store' }));
+
+// Hono decodes escaped dots in req.path and excludes the query string.
 app.get('*', async (c, next) => {
+  if (c.req.path.includes('.') || /^\/assets(?:\/|$)/.test(c.req.path)) {
+    return next();
+  }
+
   const url = new URL(c.req.url);
-  const pathname = url.pathname;
-
-  // Skip for API routes and static assets
-  if (pathname.startsWith('/api') || pathname.includes('.')) {
-    return next();
-  }
-
-  // Try to match the route and fetch meta tags
-  const metaTags = await matchRouteAndFetchMetaTags(pathname, url.searchParams);
-
-  // If no meta tags were found, continue to the next middleware
-  if (!metaTags) {
-    return next();
-  }
-
-  // Inject meta tags into the HTML
-  const modifiedHtml = await injectMetaTags(indexHtml, metaTags);
-
-  // Return the modified HTML
-  return c.html(modifiedHtml);
+  const metaTags = await matchRouteAndFetchMetaTags(url.pathname, url.searchParams);
+  return c.html(metaTags ? await injectMetaTags(indexHtml, metaTags) : indexHtml);
 });
 
-// Try to serve static files from dist directory first (production)
-app.get('*', async (c, next) => {
-  try {
-    return await serveStatic({ root: './frontend/dist' })(c);
-  } catch (error) {
-    // If file not found in dist, continue to next middleware
-    return next();
-  }
+// serveStatic calls next on a miss. Only the built files ship in production.
+app.get('*', serveStatic({ root: './frontend/dist' }));
+if (process.env.NODE_ENV !== 'production') {
+  app.get('/src/*', serveStatic({ root: './frontend' }));
+  app.get('/index.html', serveStatic({ root: './frontend' }));
+}
+
+// Artist keys preserve punctuation. After a static miss, allow initials in
+// artist names while treating known asset and backup suffixes as files.
+const backupExtensions = new Set(['sql', 'sqlite', 'sqlite3', 'db', 'bak', 'backup', 'dump']);
+
+function isDottedArtistPage(pathname: string) {
+  const page = pathname.toLowerCase().replace(/\/$/, '');
+  if (!/^\/artists\/[^/]+$/.test(page)) return false;
+  const extension = page.slice(page.lastIndexOf('.') + 1);
+  return !Object.hasOwn(mimes, extension) && !backupExtensions.has(extension);
+}
+
+app.get('*', c => {
+  if (isDottedArtistPage(c.req.path)) return c.html(indexHtml);
+  return c.text('Not Found', 404, { 'Cache-Control': 'no-store' });
 });
-
-// In development, try to serve from the frontend source directory
-app.get('*', async (c, next) => {
-  // Skip for API routes
-  const url = new URL(c.req.url);
-  const pathname = url.pathname;
-
-  if (pathname.startsWith('/api')) {
-    return next();
-  }
-
-  // Only try to serve files with extensions (not routes)
-  if (pathname.includes('.')) {
-    try {
-      return await serveStatic({ root: './frontend' })(c);
-    } catch (error) {
-      // If file not found, continue to next middleware
-      return next();
-    }
-  }
-
-  return next();
-});
-
-// Fallback to serving index.html for all other routes
-app.get('*', c => c.html(indexHtml));
 
 Sentry.setupHonoErrorHandler(app);
 

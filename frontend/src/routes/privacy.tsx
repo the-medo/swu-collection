@@ -12,7 +12,7 @@ function PrivacyPolicy() {
       <Helmet title="Privacy Policy | SWUBASE" />
       <div className="container mx-auto py-8 px-4 max-w-4xl">
         <h1 className="mb-6 flex items-center justify-between">
-          Privacy policy <span className="text-xs">(updated 2026-10-13)</span>
+          Privacy policy <span className="text-xs">(updated 2026-12-23)</span>
         </h1>
 
         <section className="mb-8">
@@ -189,6 +189,17 @@ function PrivacyPolicy() {
             edited; removal also clears stored copies of provider text and images. Minimal source
             identifiers remain for synchronization and duplicate prevention. Contact us to request
             removal of your channel from the directory and its imports.
+          </p>
+        </section>
+
+        <section className="mb-8">
+          <h2 className="mb-4">SWUBASE Companion</h2>
+          <p>
+            The optional Chrome extension connects SWUBASE and Karabast. See the{' '}
+            <a className="underline" href="/companion#privacy">
+              Companion privacy policy
+            </a>{' '}
+            for details on deck sharing, teammate visibility, optional game recordings and deletion.
           </p>
         </section>
 

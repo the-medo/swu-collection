@@ -1,4 +1,6 @@
 import * as React from 'react';
+import { CanvasImport } from '@/components/app/canvas/CanvasImport';
+import { useUser } from '@/hooks/useUser';
 import { NavigationMenuItem, NavigationMenuList } from '@/components/ui/navigation-menu.tsx';
 import { useGetDeck } from '@/api/decks/useGetDeck.ts';
 import DeckNavigationMenu from '@/components/app/decks/DeckContents/DeckNavigationMenu/DeckNavigationMenu.tsx';
@@ -21,6 +23,7 @@ const DeckActionsMenuCompact: React.FC<DeckActionsMenuCompactProps> = ({
   setTabsValue,
 }) => {
   const { data: deckData } = useGetDeck(deckId);
+  const user = useUser();
 
   const isFavorite = !!deckData?.isFavorite;
 
@@ -33,6 +36,11 @@ const DeckActionsMenuCompact: React.FC<DeckActionsMenuCompactProps> = ({
             <DeckImageButton deckId={deckId} />
           </div>
         </NavigationMenuItem>
+        {user && (
+          <NavigationMenuItem>
+            <CanvasImport kind="deck" id={deckId} compact />
+          </NavigationMenuItem>
+        )}
       </NavigationMenuList>
       <NavigationMenuList className="flex-wrap justify-start gap-1 z-10">
         <FavoriteButton deckId={deckId} isFavorite={isFavorite} />

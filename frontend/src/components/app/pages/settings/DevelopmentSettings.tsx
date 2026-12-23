@@ -2,6 +2,7 @@ import { useGetUserSetting } from '@/api/user/useGetUserSetting.ts';
 import { useSetUserSetting } from '@/api/user/useSetUserSetting.ts';
 import { Switch } from '@/components/ui/switch.tsx';
 import { Label } from '@/components/ui/label.tsx';
+import { Link } from '@tanstack/react-router';
 import { useToast } from '@/hooks/use-toast.ts';
 
 export default function DevelopmentSettings() {
@@ -53,9 +54,11 @@ export default function DevelopmentSettings() {
       <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-4 text-sm">
         <p className="font-medium">Please opt in only if you are comfortable with this.</p>
         <p className="mt-2 text-muted-foreground">
-          The sanitized database can be downloaded by project contributors. Enabling sharing keeps
-          your account&apos;s email and profile in that database so that signing in with the same
-          Google or GitHub account locally can be linked to the retained data.
+          Anyone with the public link can download this database without signing in. If you share
+          your data, the download includes your email and profile so that you can sign in locally
+          with the same Google or GitHub account. Turning sharing off affects future exports only.
+          You can <Link to="/developers" className="underline">use the development database</Link>{' '}
+          without sharing your own data.
         </p>
       </div>
 

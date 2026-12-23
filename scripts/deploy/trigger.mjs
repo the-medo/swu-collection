@@ -32,7 +32,7 @@ export async function triggerDeployment({ service, webhook, token }, request = f
   let response;
   try {
     response = await request(url, {
-      method: 'GET',
+      method: 'POST',
       redirect: 'error',
       headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
       signal: AbortSignal.timeout(30_000),

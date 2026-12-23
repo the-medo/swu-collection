@@ -1,4 +1,5 @@
 """Build the Chrome Web Store upload and offline guide without touching extension/dist."""
+from argparse import ArgumentParser
 from hashlib import sha256
 from json import loads
 from pathlib import Path
@@ -30,13 +31,13 @@ def write_archive(path, files):
             raise ValueError(f"Invalid archive {path.name}")
 
 
-def build(folder):
-    run(["bun", "extension/build.ts", ORIGIN, str(folder)], cwd=ROOT, check=True)
+def build(folder, build_bun):
+    run([build_bun, "extension/build.ts", ORIGIN, str(folder)], cwd=ROOT, check=True)
     files = {name: (folder / name).read_bytes() for name in FILES}
     manifest = loads(files["manifest.json"])
     scripts = manifest["content_scripts"]
     hosts = {"https://karabast.net/*", "https://www.karabast.net/*"}
-    if (manifest["manifest_version"] != 3 or manifest["permissions"] != ["storage"]
+    if (manifest["manifest_version"] != 3 or manifest["permissions"] != ["storage", "alarms"]
             or manifest["host_permissions"] != [ORIGIN + "/*"]
             or {js for rule in scripts for js in rule["js"]} != {"main.js", "bridge.js", "picker.js", "launch.js"}
             or any(set(rule["matches"]) != ({ORIGIN + "/*"} if rule["js"] == ["launch.js"] else hosts) for rule in scripts)
@@ -119,14 +120,21 @@ def guide(manifest, upload, icon):
 
 
 def package():
+    parser = ArgumentParser()
+    parser.add_argument("--download-only", action="store_true", help="Skip the offline store kit")
+    parser.add_argument("--build-bun", default="bun", help="Bun executable for the extension build, matching the API image")
+    args = parser.parse_args()
     output = ROOT / ".swubase/chrome-store"
     output.mkdir(exist_ok=True, parents=True)
     with TemporaryDirectory(dir=output) as temp:
         folder = Path(temp)
-        manifest, files = build(folder)
+        manifest, files = build(folder, args.build_bun)
         upload = folder / f"swubase-companion-{manifest['version']}.zip"
         kit = folder / f"{upload.stem}-store-kit.zip"
         write_archive(upload, files)
+        if args.download_only:
+            print(f"Companion download: {upload.replace(output / upload.name)}")
+            return
         write_archive(kit, guide(manifest, upload, files["icon-128.png"]))
         for archive in (upload, kit):
             archive.replace(output / archive.name)

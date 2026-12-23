@@ -4,6 +4,7 @@ import { useCrossfireInvitations } from '@/components/app/crossfire/invitationCo
 import {
   ChartPieIcon,
   ChartSpline,
+  PanelsTopLeft,
   LayoutGrid,
   Map,
   Plus,
@@ -39,9 +40,10 @@ import LogoLightTheme from '../../../../assets/logo-light-theme.svg';
 import LogoDarkTheme from '../../../../assets/logo-dark-theme.svg';
 import { useTheme } from '@/components/theme-provider.tsx';
 import NewDeckDialog from '@/components/app/dialogs/NewDeckDialog/NewDeckDialog.tsx';
+import { NewCanvasButton } from '@/components/app/canvas/NewCanvasButton.tsx';
 import NewTeamDialog from '@/components/app/dialogs/NewTeamDialog.tsx';
 import { useTeam, useTeams } from '@/api/teams';
-import CardSearchCommand from '@/components/app/global/CardSearchCommand/CardSearchCommand.tsx';
+import { SearchTrigger } from '@/components/app/search/GlobalSearch.tsx';
 import SocialLinks from '@/components/app/navigation/LeftSidebar/SocialLinks.tsx';
 import { cn } from '@/lib/utils.ts';
 import { CollectionType } from '../../../../../../types/enums.ts';
@@ -203,6 +205,12 @@ const getGroups = ({
                 items: [{ title: 'Favorite decks', url: '/decks/favorite' }],
                 submenu: 'collapsed-only' as const,
               },
+              {
+                title: 'Canvas',
+                url: '/canvas',
+                icon: PanelsTopLeft,
+                action: <NewCanvasButton sidebar />,
+              },
             ]
           : []),
         { title: 'Sealed deck', url: '/limited', icon: SealedDeckIcon },
@@ -303,7 +311,7 @@ const getGroups = ({
   ];
 };
 
-export function LeftSidebar() {
+export function LeftSidebar({ onSearch }: { onSearch: () => void }) {
   const user = useUser();
   const { data: sidebarSettings, isPending: sidebarSettingsPending } = useSidebarSettings();
   const showLists =
@@ -454,11 +462,7 @@ export function LeftSidebar() {
         >
           <SidebarGroup className="gap-2 pt-2 pb-0">
             <SidebarGroupContent className="space-y-2">
-              {expanded && (
-                <div className={sidebarStyles.cardSearch}>
-                  <CardSearchCommand id="card-search-left-sidebar" />
-                </div>
-              )}
+              <SearchTrigger mode={expanded ? 'sidebar' : 'collapsed'} open={onSearch} />
               <SidebarMenu>
                 <SidebarMenuItem>
                   <SidebarMenuButton

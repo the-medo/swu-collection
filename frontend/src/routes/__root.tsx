@@ -1,7 +1,8 @@
 import { AppRealtimeProvider } from '@/components/app/realtime/AppRealtimeProvider.tsx';
 import { CrossfireInvitations } from '@/components/app/crossfire/CrossfireInvitations.tsx';
 import { createRootRoute, HeadContent, Outlet, useMatchRoute } from '@tanstack/react-router';
-import { useEffect, useRef } from 'react';
+import { GlobalSearch } from '@/components/app/search/GlobalSearch.tsx';
+import { useEffect, useRef, useState } from 'react';
 import { LeftSidebar } from '@/components/app/navigation/LeftSidebar/LeftSidebar.tsx';
 import { SidebarProvider, useSidebar } from '@/components/ui/sidebar.tsx';
 import { Toaster } from '@/components/ui/toaster.tsx';
@@ -128,9 +129,14 @@ const globalSearchParams = z.object({
 export type GlobalSearchParams = z.infer<typeof globalSearchParams>;
 
 function RootShell() {
+  const [searchOpen, setSearchOpen] = useState(false);
   const currentUser = useUser();
   const matchRoute = useMatchRoute();
   const messenger = !!matchRoute({ to: '/messages', fuzzy: true });
+  const canvasEditor =
+    !!matchRoute({ to: '/canvas/preview', fuzzy: false }) ||
+    (!!currentUser && !!matchRoute({ to: '/canvas/$canvasId', fuzzy: false }));
+  const fillViewport = messenger || canvasEditor;
   const battlefield =
     !!matchRoute({ to: '/battlefield', fuzzy: false }) ||
     !!matchRoute({ to: '/battlefield-showcase', fuzzy: false });
@@ -139,6 +145,7 @@ function RootShell() {
   const userSettings = !!currentUser && !!matchRoute({ to: '/settings', fuzzy: false });
   const teamStatistics = !!matchRoute({ to: '/teams/$teamId/statistics', fuzzy: true });
   const immersive =
+    !!matchRoute({ to: '/canvas/view', fuzzy: false }) ||
     !!matchRoute({ to: '/crossfire/$lobbyId', fuzzy: false }) ||
     !!matchRoute({ to: '/crossfire/karabast/$resultId', fuzzy: false }) ||
     !!matchRoute({ to: '/crossfire/replay/$lobbyId', fuzzy: false }) ||
@@ -148,11 +155,13 @@ function RootShell() {
   const { mainRef, bottomRef } = useMobileViewport(isMobile && !immersive);
   const collapseReason = streamId
     ? `stream:${streamId}`
-    : battlefield
-      ? 'battlefield'
-      : teamStatistics
-        ? 'team-statistics'
-        : null;
+    : canvasEditor
+      ? 'canvas'
+      : battlefield
+        ? 'battlefield'
+        : teamStatistics
+          ? 'team-statistics'
+          : null;
   const collapsedForContext = useRef<{
     reason: string;
     isMobile: boolean;
@@ -196,25 +205,26 @@ function RootShell() {
 
   return (
     <>
-      {!immersive && <LeftSidebar />}
+      {!immersive && <GlobalSearch open={searchOpen} setOpen={setSearchOpen} />}
+      {!immersive && <LeftSidebar onSearch={() => setSearchOpen(true)} />}
       <div className="flex h-dvh min-w-0 flex-1 flex-col overflow-hidden">
-        {!immersive && <MobileHeader />}
+        {!immersive && <MobileHeader onSearch={() => setSearchOpen(true)} />}
         <main
           ref={mainRef}
-          className={`w-full min-h-0 min-w-0 flex-1 ${immersive || userProfile || teamProfile || userSettings || battlefield ? '' : 'p-2'} ${messenger ? 'overflow-hidden' : 'overflow-y-auto'}`}
+          className={`w-full min-h-0 min-w-0 flex-1 ${immersive || userProfile || teamProfile || userSettings || battlefield || canvasEditor ? '' : 'p-2'} ${fillViewport ? 'overflow-hidden' : 'overflow-y-auto'}`}
         >
           {immersive ? (
             <Outlet />
           ) : (
             <>
               <div
-                className={`flex w-full flex-col @container/main-body ${messenger ? 'h-full min-h-0' : ''}`}
+                className={`flex w-full flex-col @container/main-body ${fillViewport ? 'h-full min-h-0' : ''}`}
               >
                 <Outlet />
                 <CardDetailDialog />
                 <TournamentDetailDialog />
               </div>
-              {!messenger && <Footer />}
+              {!fillViewport && <Footer />}
             </>
           )}
         </main>

@@ -4,6 +4,10 @@ import { chromium, expect as baseExpect, type Page } from 'playwright/test';
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { cardList } from '../../server/db/lists.ts';
+import {
+  officialCardListAsset,
+  officialCardListJson,
+} from '../../server/lib/cards/officialCardList.ts';
 import { getCardPoolMap } from '../../server/lib/card-pools/card-pool-map-by-set.ts';
 import { SwuSet } from '../../types/enums.ts';
 import { countBaseDistribution } from '../../server/lib/daily-snapshots/section/base-distribution-counts.ts';
@@ -216,9 +220,13 @@ const server = Bun.serve({
       if (state === 'error') return Response.json({ message: 'Fixture error' }, { status: 404 });
       return Response.json(snapshot());
     }
+    if (pathname === `/api/cards/official/${officialCardListAsset.file}`)
+      return new Response(officialCardListJson, {
+        headers: { 'Content-Type': 'application/json' },
+      });
     if (pathname === '/api/cards')
       return Response.json({
-        official: { needsUpdate: true, lastUpdated: 'meta-browser-fixture', cards: cardList },
+        official: { needsUpdate: false, lastUpdated: officialCardListAsset.version },
         preview: { needsUpdate: true, lastUpdated: 'meta-browser-fixture', cards: {} },
         karabast_unimplemented: {},
       });

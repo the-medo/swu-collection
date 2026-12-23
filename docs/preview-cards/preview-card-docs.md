@@ -64,11 +64,11 @@ Merge precedence is intentional:
 
 This means official data replaces preview data as soon as the official card list contains the same `cardId`.
 
-The official card-list version is generated on server startup. The preview version comes from the newest `updated_at` among preview rows, or `1970-01-01T00:00:00.000Z` when there are no rows.
+The official version is the SHA-256 digest of the normalized official JSON, prefixed with `sha256-`. Compare it by equality. An unchanged catalog keeps its version across restarts. The preview version comes from the newest `updated_at` among preview rows, or `1970-01-01T00:00:00.000Z` when there are no rows.
 
 ## `/api/cards`
 
-The public card-list endpoint returns official and preview sections separately:
+The browser sends its stored versions to `POST /api/cards`. The response has separate official and preview sections and uses `Cache-Control: no-store`.
 
 ```json
 {
@@ -89,11 +89,20 @@ Response:
     "needsUpdate": true,
     "lastUpdated": "...",
     "cards": {}
-  }
+  },
+  "karabast_unimplemented": {}
 }
 ```
 
-Each section includes `cards` only when that section is stale. The legacy `lastUpdated` request field still maps to the official version for older clients.
+Each section includes `cards` only when that section is stale. The legacy `lastUpdated` request field still maps to the official version. An empty request object still returns both sections in full.
+
+### Public official download
+
+Vite embeds the official filename, version and fetch integrity metadata in the app. When the browser needs that catalog it requests `GET /api/cards/official/<version>.json.gz` without credentials and includes the optional `officialAssetVersion` in the concurrent POST. If either the stored or requested version matches, the POST omits the official payload. Otherwise it sends the current official cards inline, including during a deployment with mixed app and server versions.
+
+Only the exact current filename serves public, immutable JSON. The server compresses the snapshot once and serves gzip to clients that accept it. Cloudflare [caches the GZ extension by default](https://developers.cloudflare.com/cache/concepts/default-cache-behavior/). Unknown versions return a non-cacheable 404. Keep previews, Karabast flags, card discussions and the POST outside this shared cache.
+
+After deploying, repeat a GET of the same versioned URL through Cloudflare and check for `CF-Cache-Status: HIT`. A catalog change creates a new URL automatically. Rebuild the app and restart the backend together after changing static data.
 
 ## Backend Consumers
 
@@ -159,7 +168,9 @@ Frontend card-list caching is split in `frontend/src/dexie/cardList.ts`:
 - `preview-card-list`
 - `preview-card-list-version`
 
-`frontend/src/api/lists/useCardList.ts` reads both caches, POSTs both versions to `/api/cards`, updates only stale sections, merges preview and official cards in memory, and rebuilds the existing derived data:
+`frontend/src/api/lists/loadCardList.ts` checks both sections, retries the original POST without the asset hint if the download or integrity check fails, and keeps the stored copies available offline. Dexie reads and writes payloads with their versions in transactions. A current official cache needs only the live POST.
+
+`frontend/src/api/lists/useCardList.ts` merges previews and official cards in memory, applies the live Karabast flags, and rebuilds the existing derived data.
 
 - `cardIds`
 - `cardsByCardNo`
@@ -208,8 +219,15 @@ When the IDs differ, admins use the migrate action with the official `cardId`. `
 - merges `deck_card` rows by deck/card/board
 - updates `card_pool_cards.cardId`
 - rewrites comma-separated `card_pools.leaders`
+- updates Canvas card and printing references on every slide, preserving individual
+  placement IDs and arrow targets, and advances affected document revisions
 - migrates `collection_card.cardId` and maps preview variant IDs to official variant IDs
 - marks the preview row as `migrated` and stores `officialCardId`
+
+If a player has unsaved Canvas edits when the migration runs, their next
+save reports a revision conflict. **Save as copy** uses the migrated preview
+row and the same printing map to recover the draft with official references.
+Unsupported document versions are skipped without rewriting their contents.
 
 Variant mapping prefers matching `variantName`. If no match is found, the variant is mapped to the official default variant when one exists. That fallback applies to all unmatched preview variants, not only the preview default variant; the original preview variant ID is kept only when there is no official default variant.
 

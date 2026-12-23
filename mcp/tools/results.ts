@@ -1,3 +1,4 @@
+import { CanvasError } from '../../server/lib/canvases/shareStorage.ts';
 import { z } from 'zod';
 import { CreatorError } from '../../server/lib/creators/errors.ts';
 import { MeleeConnectionError } from '../../server/lib/melee/profile.ts';
@@ -23,8 +24,20 @@ export type ToolErrorData = {
   retryAfterSeconds?: number;
   issues?: { path: string; message: string }[];
 };
+type Attachment =
+  | { type: 'image'; mimeType: string; data: string }
+  | { type: 'resource'; resource: { uri: string; mimeType: string; blob: string } };
+// Binary content travels once, outside JSON metadata, logs and receipts.
+const attachments = new WeakMap<object, Attachment>();
+export function withAttachment<T extends object>(data: T, attachment: Attachment) {
+  const encoded = attachment.type === 'image' ? attachment.data : attachment.resource.blob;
+  if (encoded.length > 32 * 1024 * 1024)
+    throw new ToolFailure('Attachment exceeds 24 MiB. Export fewer pages.', 413);
+  attachments.set(data, attachment);
+  return data;
+}
 type ToolContent<T extends object> = {
-  content: { type: 'text'; text: string }[];
+  content: [{ type: 'text'; text: string }, ...Attachment[]];
   structuredContent: T;
 };
 export type ToolSuccess<T extends object> = ToolContent<T> & { isError?: false };
@@ -70,6 +83,7 @@ export function toolException(error: unknown): ToolErrorResult {
   if (error instanceof ToolFailure)
     return toolFailure(error.message, error.status, error.retryAfterSeconds);
   if (
+    error instanceof CanvasError ||
     error instanceof CreatorError ||
     error instanceof MeleeConnectionError ||
     error instanceof UserFileError ||
@@ -99,5 +113,9 @@ export function toolSuccess<T extends object>(data: T): ToolSuccess<T> {
       'Result is too large. Use smaller pages, selected template sections, or outline format.',
       413,
     );
-  return { content: [{ type: 'text', text }], structuredContent: data };
+  const attachment = attachments.get(data);
+  return {
+    content: [{ type: 'text', text }, ...(attachment ? [attachment] : [])],
+    structuredContent: data,
+  };
 }

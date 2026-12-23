@@ -119,6 +119,7 @@ export function browserResult(userId: string, replay: Replay, resolve: KarabastC
     otherData: {
       karabastLobbyId: replay.lobbyId,
       fromKarabastBrowser: true,
+      roundNumber: replay.version === 2 ? (replay.frames.at(-1)?.round ?? undefined) : undefined,
       startedAt: replay.startedAt,
       finishedAt: replay.finishedAt,
     },

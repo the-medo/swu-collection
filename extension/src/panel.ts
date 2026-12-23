@@ -1,11 +1,15 @@
-import { activePositions, bookmarkLimit } from '../../shared/karabast/recording.ts';
+import {
+  activePositions,
+  bookmarkLimit,
+  reachedRoundTwo,
+} from '../../shared/karabast/recording.ts';
 import type { Draft } from './session.ts';
 
 export function panelView(
   owner: string,
   draft: Draft,
   resultId?: string,
-  pending = !!draft.outcome && !resultId,
+  pending = !!draft.outcome && !resultId && reachedRoundTwo(draft),
 ) {
   const last = draft.frames.at(-1)!;
   const marks = draft.bookmarks ?? [];
@@ -26,6 +30,7 @@ export function panelView(
     marked: marks.some(mark => mark.sequence === last.sequence),
     resultId,
     pending,
+    skipped: !!draft.outcome && !pending && !resultId,
     deckId: draft.selection?.deckId,
     summary: draft.outcome && {
       outcome: draft.outcome,

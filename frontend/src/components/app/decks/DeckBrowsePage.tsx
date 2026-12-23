@@ -1,5 +1,6 @@
+import { Link } from '@tanstack/react-router';
 import { Helmet } from 'react-helmet-async';
-import { Earth, Heart, Plus, Star } from 'lucide-react';
+import { Earth, Heart, Plus, Star, Search } from 'lucide-react';
 import { AuthorizedRouteComponent } from '@/routes/_authenticated.tsx';
 import { useUser } from '@/hooks/useUser.ts';
 import { Button } from '@/components/ui/button.tsx';
@@ -54,6 +55,13 @@ export default function DeckBrowsePage({
         description={info.description}
         icon={DeckIcon}
       >
+        {scope === 'public' && !following && (
+          <Button asChild variant="outline">
+            <Link to="/search" search={{ scope: 'decks' }}>
+              <Search /> Advanced deck search
+            </Link>
+          </Button>
+        )}
         <NewDeckDialog
           trigger={
             <Button>

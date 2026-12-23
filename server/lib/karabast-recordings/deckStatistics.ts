@@ -15,6 +15,7 @@ import {
 } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../../db';
+import { countsForStatistics } from './derived.ts';
 import { format } from '../../db/schema/format.ts';
 import { meta } from '../../db/schema/meta.ts';
 import { gameResult as game } from '../../db/schema/game_result.ts';
@@ -86,6 +87,7 @@ export async function deckStatistics(userId: string, deckId: string, query: Quer
               eq(game.gameSource, 'karabast'),
               eq(game.statisticsScope, 'standard'),
               eq(game.exclude, false),
+              countsForStatistics,
               eq(rec.statsVersion, calculationVersion),
               sql`${rec.metadata}->>'partial'='false'`,
               dates,

@@ -1,6 +1,7 @@
 import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../../db';
+import { countsForStatistics } from './derived.ts';
 import { gameResult as game } from '../../db/schema/game_result.ts';
 import { karabastRecording as rec } from '../../db/schema/karabast_recording.ts';
 import { invalidateGameResultSockets } from '../ws/gameResultsRealtime.ts';
@@ -27,6 +28,7 @@ export async function sessionTracker(
     eq(game.userId, userId),
     eq(game.gameSource, 'karabast'),
     eq(game.exclude, false),
+    countsForStatistics,
     eq(game.statisticsScope, 'standard'),
   );
   const totals = {
@@ -45,6 +47,7 @@ export async function sessionTracker(
       ? db
           .select(totals)
           .from(game)
+          .leftJoin(rec, eq(game.id, rec.resultId))
           .where(and(filter, eq(game.deckId, deckId)))
       : [],
   ]);

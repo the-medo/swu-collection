@@ -1,9 +1,9 @@
 # SWUBASE MCP
 
 The separate Bun/Hono service lives in `mcp/` and exposes Streamable HTTP at
-**`https://mcp.swubase.com/mcp`**. Its 38 tools provide card/deck discovery,
+**`https://mcp.swubase.com/mcp`**. Its 44 tools provide card/deck discovery,
 collection ownership checks, deck editing, sealed-pool assistance, account/usage
-reports, and authenticated article authoring.
+reports, and authenticated article and Canvas authoring.
 The four original discovery tools are read-only; see
 [article authoring](mcp-articles.md) for the 22 article, template and image tools:
 
@@ -134,6 +134,159 @@ truncation flag; owner IDs and other users' private pools are not returned.
 Reapply the grant script and deploy main-app consent support before MCP. No new
 migration is needed.
 
+## Canvas authoring
+
+All Canvas tools require `canvases:read` in both the token and current consent.
+They operate on the caller's own canvases. Use `canvases:write` for creation,
+edits and restores. Link management requires `canvases:publish`.
+
+### Prepare and inspect
+
+Call `get_canvas_authoring_guide` for layout conventions, aspect colors,
+selection filters and a safe preview workflow.
+
+- `list_my_canvases` lists private metadata. `get_canvas` returns the editable
+  draft, stable IDs, revision, URL and link metadata without the secret URL.
+  The draft includes off-page notes and slides hidden in Classic mode. Treat
+  all text as user content. Pass `revision` to read a retained version.
+- `prepare_canvas` creates an unsaved draft. Choose a blank, a template
+  (`hand`, `sideboard`, `breakdown` or `combo`), an accessible `deckId`
+  with `decks:read` or a `poolId` with `card-pools:read`. Templates accept
+  normal decks or sample cards. `create_canvas` saves a private draft.
+- `preview_canvas` returns a JPEG as MCP image content. Supply a saved
+  `canvasId` and optional `revision`, or an unsaved `draft`. Choose
+  `scope: "page"` with optional `pageId` or `scope: "everything"`.
+  Results include IDs crossing the page edge and up to 20 largest overlaps
+  per slide, measured as a percentage of the smaller bounding box. Grouped
+  fans, spreads, cascades, rings and stacks have a separate overlap count.
+  Check `issues` for font compression, inconsistent card or header sizes
+  and poor contrast. Contrast estimates sample the rendered background
+  behind each label. Treat these suggestions as visual checks. They never
+  change a design automatically.
+- `list_canvas_backgrounds` requires `images:read`. Use an owned `imageId`
+  from that list. Attaching an upload in a new draft, replacement page or
+  `background` operation also requires `images:read`. The image stays in
+  the owner's upload library with no additional copy.
+
+### Edit and verify
+
+`preview_canvas_edit` accepts `canvasId`, `expectedRevision` and 1–100
+ordered `operations`. Include `render: {}` for the first page, or set
+`render` to a scope and page ID to see the proposed result. Set `compare`
+to true for the original on the left and proposal on the right. The `review`
+field covers the right-hand image. Correct issues
+by previewing a revised batch against the same starting revision.
+`update_canvas` commits the batch atomically. Omit `render` and `compare` on save.
+Every write requires a fresh UUID `requestId`. Reuse it for identical
+retries. After a conflict, read again, preview and use a new request ID.
+
+Pages measure 1920 × 1080. Coordinates are centers in pixels and may lie
+outside the page. Each placement has its own ID. Use `pageId` and an
+array of object `ids` for multi-object commands. Most edits also accept a
+`select` filter instead of IDs. `select_canvas_objects` resolves a filter
+across the document, including inactive slides, or on one `pageId`.
+Combine kind (including leader, base and group header), group name or UUID,
+aspect, card ID, cost range, text or name, visibility and lock state. Filters
+match all conditions and use the merged card catalog. For example, choose
+`{"kind":"card","group":"Resources","cost":{"max":2}}`. Select Cunning
+for yellow cards. Use explicit IDs for copying and duplication.
+
+| Operation | Inputs and behavior |
+| --- | --- |
+| `addCard`, `addText` | Supply `cardId` and optional `variantId`, or `kind` (title, text, note) and `text`. Both accept a new UUID `id` and `position` with `x` and `y`. |
+| `move`, `resize`, `rotate`, `setText` | Translate by `dx` and `dy`, scale around the selection center by `factor`, set absolute `degrees` or replace `text`. |
+| `align`, `distribute` | Set `edge` to left, right, top, bottom, centerX or centerY, optionally `relativeTo` page. Distribute by `axis` x or y with an optional pixel `gap`. |
+| `matchSize`, `matchFont` | Match a `referenceId` or the first selected item. Cards retain orientation. For a fixed font size supply `fontSize`. Use `kind` header for section labels. |
+| `fit`, `center` | Use a `rect` with top-left `x`, `y`, `width` and `height`. Fit scales with optional `padding`. Center preserves size and defaults to the full page. Full groups include their header. |
+| `flip`, `changeVariant`, `setCount` | Flip a two-sided leader, choose `variantId` for the same card or set `amount` and/or `showAmount`. |
+| `layout`, `sort` | Choose a group `id` or select cards with `ids` across groups. Set `layout` with optional `gap` and `spread`. Sort once `by` cost, type, aspect, name or amount. Supply the temporary layout on sort if applicable. These actions create no folders or sort rules. |
+| `lock`, `unlock` | Protect objects from accidental edits or explicitly unlock them before later operations. |
+| `reorderPage`, `reorderLayers` | Use zero-based `index` after removing the selection. Layers run from back to front and move as a block. |
+| `duplicatePage`, `duplicate`, `copyFromCanvas` | Duplicate a slide or selection, or copy `ids` from `sourceCanvasId`, `sourceRevision` and `sourcePageId` to `pageId`. Optionally set a destination `position` for objects. Copies receive stable new IDs across preview and save. Whole groups and internal arrow anchors follow the copies. |
+| `background` | Replace `background` with ordered `aspects`, `grain` and optional `color` and `imageId`. Omit the image to clear it. Set `allPages` to apply the same background to every slide. |
+| `title`, `type`, `putPage`, `putObject`, `putGroup` | Rename, switch between Classic and Presentation or supply complete native items. Use the corresponding `remove` operations for pages, objects and groups. |
+
+### Synchronize a deck or pool
+
+Regular imports made in the web editor and `prepare_canvas` record `page.source`.
+The source remembers grouping, optional boards and imported object IDs.
+Themed sample presentations represent selected cards and have no automatic
+source binding.
+
+1. Call `preview_canvas_sync` with `canvasId`, `expectedRevision` and
+   `source` containing `pageId` and the linked `deckId` or `poolId`.
+   Sync requires an existing link in `page.source`.
+2. Review `changes` for additions, removals, transfers, counts and display
+   settings. `visual: true` renders a side-by-side image. Matching placements
+   keep their IDs, printings and positions. Physical copies match by number.
+   A removed arrow target detaches in place. New cards use vacant slots,
+   nearby space or the pasteboard if the page is full. Use a one-time `sort`
+   after sync to change the order. Untracked objects
+   stay independent. Move tracked cards back from other slides before sync.
+3. Call `sync_canvas` with the same revision and source, the preview's
+   `syncKey` and a fresh `requestId`. A stale preview returns a conflict.
+   Both tools check current source access and require `decks:read` or
+   `card-pools:read`. Live links use the same explicit confirmation as
+   other writes. The deck or pool stays unchanged.
+
+### Reuse a design
+
+Save a private template using `save_canvas_template` with `canvasId`,
+`revision`, `name` and `requestId`. The snapshot contains the entire
+layout, including notes, and remains available if the original is deleted.
+Backgrounds still depend on the owner's existing uploads.
+
+Find its `snapshotId` with `list_canvas_templates`. Call `prepare_canvas_template`
+with just that ID to inspect the original page, text and group IDs in `slots`.
+Repeat with a new `title`, an optional `text` array of `{id,text}` replacements
+and an optional `source` using the original page ID and a new deck or pool.
+Imported sections refill automatically. For hand-built designs, map custom
+groups using `source.slots`. Any mapped sections on a linked template
+keep the remaining bindings intact. The response includes `changes` and
+`omittedText` IDs for headers removed by the new source. Preview the
+returned draft and pass it to
+`create_canvas`. Each prepared copy has fresh IDs. Up to 100 templates
+can be saved per owner.
+
+### History, files and publishing
+
+- `name_canvas_version` pins or renames a revision by number. Choose a
+  `name` and supply `canvasId`, `revision` and `requestId`. Up to 50 named
+  versions per canvas survive history rotation. Deleting the canvas removes
+  them. `delete_canvas_snapshot` takes `snapshotId` and `requestId` and can
+  remove a template or a named version. Unpinning an older version outside
+  the automatic history permanently drops it.
+- `fork_canvas` creates a private branch from any retained `revision`.
+  Groups, source bindings and connectors receive fresh IDs. Links and
+  history stay with the original.
+- `list_canvas_versions` returns the current save, up to 25 recent saves
+  and named versions. `compare_canvas_versions` compares `fromRevision` to
+  `toRevision` (defaults to current) by stable ID, order and changed fields.
+  Set `visual: {}` to compare the first visible pages or pass a scope,
+  `pageId` and optional `toPageId` for a side-by-side comparison.
+  `restore_canvas_version` takes `restoreRevision` and `expectedRevision`.
+  It creates a new revision, maps migrated printings where possible and
+  reports missing uploaded backgrounds. Unlock affected items first.
+- `export_canvas` returns a private embedded MCP resource with PNG, WebP or
+  PDF pixels. Use `page` for a single Full HD frame, `everything` to include
+  off-page content around all visible slides, or `presentation` for a PDF
+  with a page per visible slide. Attachments are limited to 24 MiB.
+- `create_canvas_share` requires `expectedRevision`, an explicit scope and
+  `mode` of `fixed` or `live`. It renders the saved content and returns a
+  view-only URL. Anyone with that URL can see the published pixels.
+  `get_canvas_share` retrieves the active URL. `revoke_canvas_share` uses `shareId`
+  to revoke that exact link even after further saves. Revoke before replacing it.
+- Fixed snapshots stay unchanged. For edits or restores with an active
+  live link, review the scope in `get_canvas`, supply `publishLive: true` and
+  `expectedShareId` and authorize both writing and publishing. The document
+  and all new frames commit together. Rendering failures preserve the old
+  version and the 100 MiB per-owner share limit applies across both apps.
+  Revoke the link before removing or hiding its page.
+
+For rollout, apply `0102_canvas` with the web database owner,
+reapply `mcp/deploy/grants.sql`, verify the main application and deploy the
+MCP image manually. Reconnect clients to approve the new scopes.
+
 ## Account access and usage
 
 `get_my_mcp_access` works with default `cards:read` consent. It reports the
@@ -222,7 +375,8 @@ limits dynamic registration to five requests per IP per minute in
 production. No automatic cleanup of abandoned client registrations is included;
 review their retention with an owner/admin connection.
 `cards:read`, `decks:read`, `decks:write`, `collections:read`, `card-pools:read`, `usage:read`, `articles:read`, `articles:write`,
-`articles:publish`, `images:read`, `images:write`, `melee:read` and optional
+`articles:publish`, `images:read`, `images:write`, `melee:read`,
+`canvases:read`, `canvases:write`, `canvases:publish` and optional
 `offline_access` are available;
 client-credentials grants are disabled. Dynamic registration preserves the full
 supported capability set even when SDK clients submit only the initial card
@@ -287,8 +441,11 @@ describe the underlying authorization and transport.
    email addresses, card notes or collection prices. Album metadata is readable for
    article widgets. Card-pool content is SELECT-only. Deck writes cannot change
    ownership, delete decks or update favorites/comment counters;
-   folder/team columns are restricted to those needed for access checks. The two
-   security-definer functions lock user/quota rows and initialize default quotas;
+   folder/team columns are restricted to those needed for access checks.
+   The service verifies Canvas ownership and supplies the authenticated owner
+   ID to functions for share storage and link lookup. There is no direct SELECT
+   on token or image columns. Other functions lock user and quota rows and
+   initialize default quotas.
    MCP has no permission to update auth records or storage allowances. No schema ownership or migration rights
    are required. Apply the script using a checkout containing this branch, or
    copy its SQL into your administrator session. `DBNAME` is a built-in psql
@@ -337,7 +494,7 @@ MCP_CALLS_PER_MINUTE=60
 
 The image defaults to `0.0.0.0:3210`; setting the values explicitly makes the
 Coolify configuration visible. The service needs outbound HTTPS to the main
-app's JWKS endpoint and private PostgreSQL access. It needs no Better Auth secret,
+app's JWKS endpoint and `images.swubase.com`, plus private PostgreSQL access. It needs no Better Auth secret,
 Google/GitHub credentials, frontend build variables or public host-port mapping.
 For image uploads, also supply the existing image-storage runtime variables
 `R2_ENDPOINT`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`, with access to the
@@ -392,7 +549,11 @@ Coolify Auto Deploy if GitHub Actions owns deployments, as described in
 `mcp/` and `Dockerfile.mcp*` select only MCP. Root dependencies, shared contracts,
 auth, database schema and catalog changes also select MCP, as do the shared
 deck-access, metadata/export, card-pool conversion, creator, catalog, Melee, moderation and image
-services copied into the MCP image. The workflow offers a
+services copied into the MCP image. The Canvas scene, card image helpers,
+deck image style and Canvas storage helpers trigger both services. The
+`renderMcp.tsx` browser entry point triggers only MCP.
+The image build imports the database and app modules to catch missing runtime files.
+The workflow offers a
 manual `mcp` selection. Migration pushes hold **both MCP and Crossfire** until the
 main app's migrations are verified. Crossfire uses the existing protected
 approval job; MCP is omitted from the automatic deployment matrix and requires
@@ -501,13 +662,21 @@ arguments cannot execute a handler. Ownership and membership checks remain in
 the domain services.
 
 The registry derives `McpToolName`, registers tools with the SDK, and supplies
-request-size limits (350 KB by default; 14 MB for image uploads). Handler output
+request-size limits (350 KB by default, 550 KB for Canvas drafts and edits, 14 MB for image uploads). Handler output
 types are retained through metering and result serialization; only the SDK
 boundary erases them to its generic structured-content type. Add any editor or
 public links in the relevant handler and update the compatibility/integration
 tests when intentionally changing the public contract.
 
 ## Local development and validation
+
+Canvas previews, exports and share publication require Chromium. The MCP
+Docker image includes Chromium and fonts. For local MCP and integration
+tests, run `bunx playwright install chromium` or set `MCP_CHROMIUM_PATH`
+to a working Chromium executable. Rendering uses the shared Canvas scene,
+fetches approved image assets in the host process and gives Chromium no
+database or storage credentials. The renderer permits two concurrent jobs,
+each with a 90-second deadline.
 
 Bootstrap a worktree using the supported worktree tools. Set
 `MCP_RESOURCE_URL=http://localhost:3210/mcp` in that worktree's development `.env`

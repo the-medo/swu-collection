@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { useCanvasFileUsage } from '@/api/user-files/useCanvasFileUsage';
+import { CanvasFileWarning } from '@/components/app/global/CanvasFileWarning';
 import { Trash2 } from 'lucide-react';
 import { useAlbumMembership } from '@/api/user-albums/useAlbumMembership.ts';
 import { useAlbumMutation } from '@/api/user-albums/useAlbumMutation.ts';
@@ -29,6 +31,7 @@ export function AlbumRemoveImageDialog({
   onRestoreFocus(): void;
 }) {
   const [deleteFile, setDeleteFile] = useState(false);
+  const usage = useCanvasFileUsage(album.userId, image.fileId, deleteFile);
   const membership = useAlbumMembership(album.userId, [image.fileId]);
   const remove = useAlbumMutation();
   const destroy = useDeleteUserFile();
@@ -86,6 +89,7 @@ export function AlbumRemoveImageDialog({
                 </p>
               )}
               {membership.isFetching && <p role="status">Checking affected albums…</p>}
+              <CanvasFileWarning usage={usage} />
               {membership.isError && (
                 <div role="alert">
                   Could not check affected albums.{' '}
@@ -109,7 +113,14 @@ export function AlbumRemoveImageDialog({
         <AlertDialogFooter>
           <AlertDialogCancel disabled={busy}>Keep image</AlertDialogCancel>
           <AlertDialogAction
-            disabled={busy || (deleteFile && (!membership.isSuccess || membership.isFetching))}
+            disabled={
+              busy ||
+              (deleteFile &&
+                (!membership.isSuccess ||
+                  membership.isFetching ||
+                  !usage.isSuccess ||
+                  usage.isFetching))
+            }
             className={
               deleteFile
                 ? 'bg-destructive text-destructive-foreground hover:bg-destructive/90'
@@ -118,7 +129,14 @@ export function AlbumRemoveImageDialog({
             onClick={event => {
               event.preventDefault();
               if (deleteFile)
-                destroy.mutate({ userId: album.userId, id: image.fileId }, { onSuccess: onClose });
+                destroy.mutate(
+                  {
+                    userId: album.userId,
+                    id: image.fileId,
+                    canvasConfirmation: usage.data?.confirmation,
+                  },
+                  { onSuccess: onClose },
+                );
               else
                 remove.mutate(
                   {

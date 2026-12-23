@@ -3,10 +3,11 @@ import { cardList } from '../../db/lists.ts';
 import type { db } from '../../db';
 import { previewCard } from '../../db/schema/preview_card.ts';
 import type { CardList } from '../../../lib/swu-resources/types.ts';
+import { officialCardListVersion } from './officialCardList.ts';
 import { normalizePreviewCardPayload } from './previewCardPayload.ts';
 
 const EMPTY_PREVIEW_CARD_LIST_VERSION = '1970-01-01T00:00:00.000Z';
-export const officialCardListVersion = new Date().toISOString();
+export { officialCardListVersion };
 
 type PreviewCardCache = {
   version: string;
@@ -112,6 +113,8 @@ export function isCardListVersionStale(
   clientVersion: string | undefined,
   serverVersion: string,
 ): boolean {
+  // Official versions are content hashes. Only preview timestamps are ordered.
+  if (serverVersion.startsWith('sha256-')) return clientVersion !== serverVersion;
   if (!clientVersion) return true;
 
   const clientTime = new Date(clientVersion).getTime();

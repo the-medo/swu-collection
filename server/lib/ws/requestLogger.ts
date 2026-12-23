@@ -3,6 +3,7 @@ import { logger } from 'hono/logger';
 import { isSensitiveAuthUrl } from '../../../shared/auth.ts';
 
 function websocketEndpoint(path: string) {
+  if (/^\/api\/ws\/companion\/?$/.test(path)) return 'companion';
   if (/^\/api\/ws\/events\/?$/.test(path)) return 'app-events';
   if (/^\/api\/ws\/invitations\/crossfire\/?$/.test(path)) return 'crossfire-invitations';
   if (/^\/api\/ws\/game-results\/?$/.test(path)) return 'game-results';

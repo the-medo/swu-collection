@@ -55,6 +55,18 @@ export async function testArchive(
   const archive = archiveClient(client, 'fixture');
   const keys: string[] = [];
   try {
+    // A lost PUT response leaves the original payload and its reserved key
+    // intact. The next attempts must reuse that key, even after a bad read.
+    await expect(
+      archiveOne(id, {
+        ...archive,
+        async put(key, bytes) {
+          await archive.put(key, bytes);
+          throw Error('Interrupted upload');
+        },
+      }),
+    ).rejects.toThrow('Interrupted upload');
+    expect(files.size).toBe(1);
     await expect(archiveOne(id, archive)).rejects.toThrow('verification');
     expect(
       (

@@ -1,4 +1,3 @@
-import { useRole } from '@/hooks/useRole.ts';
 import RecordingStatistics from './RecordingStatistics.tsx';
 import * as React from 'react';
 import { MatchResult } from '@/components/app/statistics/lib/MatchResult.ts';
@@ -13,7 +12,9 @@ interface SubpageCardStatsProps {
 }
 
 const SubpageCardStats: React.FC<SubpageCardStatsProps> = ({ matches, recordedDeckId }) => {
-  const canViewRecordings = useRole()('admin');
+  const hasRecordings = matches.some(match =>
+    match.games.some(game => game.otherData?.karabastReplay),
+  );
   const [includeEstimates, setIncludeEstimates] = useState(false);
   const [gameNumber, setGameNumber] = useState<1 | 2>(); // undefined = all games, 1 = pre-sideboard, 2 = post-sideboard
 
@@ -49,7 +50,7 @@ const SubpageCardStats: React.FC<SubpageCardStatsProps> = ({ matches, recordedDe
           </label>
         )}
       </div>
-      {canViewRecordings && recordedDeckId && (
+      {hasRecordings && recordedDeckId && (
         <RecordingStatistics
           deckId={recordedDeckId}
           gameNumber={gameNumber}

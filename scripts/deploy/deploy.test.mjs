@@ -18,12 +18,40 @@ test('service boundaries follow independently deployed build/runtime inputs', ()
       ['maintainer'],
     ],
     [['frontend/src/main.tsx', 'frontend/bun.lock'], ['main']],
+    ...[
+      'extension/src/worker.ts',
+      'extension/popup.html',
+      'extension/skyline.svg',
+      'extension/version.ts',
+      'extension/build.ts',
+      'extension/store/package.py',
+    ].map(path => [[path], ['main']]),
+    [['extension/testing/team-browser.ts', 'extension/testing/preview.html'], []],
+    [
+      [
+        'extension/store/guide.html',
+        'extension/store/artwork/small-440x280.png',
+        'extension/store/screenshots/01-companion.png',
+      ],
+      [],
+    ],
+    [
+      ['extension/src/team/socket.ts', 'play/worker/server.ts'],
+      ['main', 'crossfire'],
+    ],
+    [['frontend/src/components/app/canvas/CanvasScene.tsx'], ['main', 'mcp']],
+    [['frontend/src/components/app/canvas/renderMcp.tsx'], ['mcp']],
+    [['frontend/src/components/app/global/cardImageLib.ts'], ['main', 'mcp']],
+    [['frontend/src/lib/deckImageStyle.ts'], ['main', 'mcp']],
+    [['server/lib/canvases/shareStorage.ts'], ['main', 'mcp']],
+    [['server/lib/canvases/recoverPrintings.ts'], ['main', 'mcp']],
     [['mcp/app.ts', 'Dockerfile.mcp', 'Dockerfile.mcp.dockerignore'], ['mcp']],
     [['mcp/cards.test.ts', 'docs/mcp.md'], []],
     [['server/lib/decks/transformCardPoolDeckCards.ts'], ['main', 'mcp']],
     [['server/lib/decks/deckFolderAccess.ts'], ['main', 'mcp']],
     [['server/lib/decks/metadata.ts'], ['main', 'mcp']],
     [['server/lib/decks/deckExport.ts'], ['main', 'mcp']],
+    [['server/lib/canvases/backgrounds.ts'], ['main', 'mcp']],
     ...['creators', 'cards', 'melee', 'moderation', 'user-files'].map(area => [
       [`server/lib/${area}/service.ts`],
       ['main', 'mcp'],
@@ -377,7 +405,7 @@ test('webhook requests authenticate, keep the build cache, and reject redirects'
     assert.equal(url.searchParams.get('uuid'), 'app123');
     assert.equal(url.searchParams.get('force'), 'false');
     assert.equal(options.headers.Authorization, 'Bearer test-token-never-send');
-    assert.equal(options.method, 'GET');
+    assert.equal(options.method, 'POST');
     assert.equal(options.redirect, 'error');
     assert.ok(options.signal instanceof AbortSignal);
     return Response.json(queued);

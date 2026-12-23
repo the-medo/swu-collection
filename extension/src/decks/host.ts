@@ -4,7 +4,10 @@ import type { DeckChoice } from '../../../shared/karabast/decks.ts';
 import {
   available,
   controls,
-  createPrivateBo3,
+  createPrivate,
+  joinQueue,
+  lobbyFormat,
+  modeAllowed,
   frame,
   importButton,
   surfaces,
@@ -138,6 +141,14 @@ function install(
       throw Error(unavailable);
     }
   }
+  function shortcut(launch: typeof joinQueue) {
+    return async (deck: DeckChoice) => {
+      // Recheck the account and refetch any edits before submitting a native form.
+      const json = await exportDeck(deck.versionId ?? deck.id);
+      await writeDeck(json);
+      await launch(surface, () => matches(json));
+    };
+  }
   const picker = mountPicker(host, shelf, {
     versions: async id => (await request({ type: 'deck-versions', id, owner }))?.data ?? [],
     snapshot: async id => (await request({ type: 'deck-summary', id, owner }))?.data,
@@ -148,14 +159,8 @@ function install(
         }
       : undefined,
     native: restore,
-    privateBo3: surface.create
-      ? async deck => {
-          // Recheck the account and refetch any edits before creating the lobby.
-          const json = await exportDeck(deck.versionId ?? deck.id);
-          await writeDeck(json);
-          await createPrivateBo3(surface, () => matches(json));
-        }
-      : undefined,
+    privateBo3: surface.create ? shortcut(createPrivate) : undefined,
+    joinQueue: surface.queue ? shortcut(joinQueue) : undefined,
     layout: layout => {
       void request({ type: 'deck-layout', layout, owner }).catch(() => {});
     },
@@ -219,6 +224,29 @@ function install(
       if (!disposed && (!host.isConnected || !sync())) restore();
     },
     active: () => !disposed,
+    teamDeck: () => {
+      const deck = picker.current();
+      const format = lobbyFormat(surface);
+      if (!deck || !format || !submitted || !matches(submitted) || picker.showing()) return;
+      const json = submitted;
+      return {
+        owner,
+        deck,
+        format,
+        allows: (mode: 1 | 3) => modeAllowed(surface, mode),
+        create: (mode: 1 | 3, valid: () => boolean) =>
+          createPrivate(
+            surface,
+            () =>
+              valid() &&
+              matches(json) &&
+              picker.current() === deck &&
+              lobbyFormat(surface) === format &&
+              !picker.showing(),
+            mode,
+          ),
+      };
+    },
   };
 }
 
@@ -287,4 +315,10 @@ export function watchDeckForms() {
   }
   window.addEventListener('focus', refresh);
   document.addEventListener('visibilitychange', refresh);
+  return (owner: string) => {
+    for (const { picker, surface } of mounts.values()) {
+      if (!surface.lobby && picker?.owner === owner && surface.create) return picker.teamDeck();
+    }
+  };
 }
+export type TeamDeck = NonNullable<ReturnType<ReturnType<typeof watchDeckForms>>>;

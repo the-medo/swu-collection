@@ -1,3 +1,4 @@
+import { companionAdminRoute } from './admin/companion.ts';
 import { albumModerationRoute } from './admin/user-albums/index.ts';
 import { cardGroupsAdminRoute } from './admin/card-groups/index.ts';
 import { reportModerationRoute } from './admin/user-reports/index.ts';
@@ -31,6 +32,7 @@ import { artistTransferAdminRoute } from './admin/artists/index.ts';
 import { creatorImportAdminRoute } from './admin/creator-imports/index.ts';
 
 export const adminRoute = new Hono<AuthExtension>()
+  .route('/companion', companionAdminRoute)
   .route('/creator-imports', creatorImportAdminRoute)
   .route('/artists', artistTransferAdminRoute)
   .route('/card-groups', cardGroupsAdminRoute)

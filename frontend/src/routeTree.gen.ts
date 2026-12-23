@@ -15,7 +15,11 @@ import { Route as TermsRouteImport } from './routes/terms'
 import { Route as SupportRouteImport } from './routes/support'
 import { Route as Statistics2RouteImport } from './routes/statistics2'
 import { Route as StatisticsRouteImport } from './routes/statistics'
+import { Route as SearchRouteImport } from './routes/search'
 import { Route as PrivacyRouteImport } from './routes/privacy'
+import { Route as ExtensionRouteImport } from './routes/extension'
+import { Route as DevelopersRouteImport } from './routes/developers'
+import { Route as CompanionRouteImport } from './routes/companion'
 import { Route as BattlefieldShowcaseRouteImport } from './routes/battlefield-showcase'
 import { Route as AboutRouteImport } from './routes/about'
 import { Route as AuthenticatedRouteImport } from './routes/_authenticated'
@@ -49,6 +53,8 @@ import { Route as CollectionsYourRouteImport } from './routes/collections/your'
 import { Route as CollectionsPublicRouteImport } from './routes/collections/public'
 import { Route as CardsSearchRouteImport } from './routes/cards/search'
 import { Route as CardsPromosRouteImport } from './routes/cards/promos'
+import { Route as CanvasViewRouteImport } from './routes/canvas/view'
+import { Route as CanvasPreviewRouteImport } from './routes/canvas/preview'
 import { Route as AuthVerifyRouteImport } from './routes/auth.verify'
 import { Route as AuthSignInRouteImport } from './routes/auth.sign-in'
 import { Route as AuthResetPasswordRouteImport } from './routes/auth.reset-password'
@@ -80,6 +86,7 @@ import { Route as AlbumsAlbumIdIndexRouteImport } from './routes/albums/$albumId
 import { Route as AuthenticatedSettingsIndexRouteImport } from './routes/_authenticated/settings/index'
 import { Route as AuthenticatedCrossfireIndexRouteImport } from './routes/_authenticated/crossfire/index'
 import { Route as AuthenticatedCreatorStudioIndexRouteImport } from './routes/_authenticated/creator-studio/index'
+import { Route as AuthenticatedCanvasIndexRouteImport } from './routes/_authenticated/canvas/index'
 import { Route as UsersUserIdTournamentsRouteImport } from './routes/users/$userId/tournaments'
 import { Route as UsersUserIdCalendarRouteImport } from './routes/users/$userId/calendar'
 import { Route as TournamentsTournamentIdPhotosRouteImport } from './routes/tournaments/$tournamentId/photos'
@@ -102,6 +109,7 @@ import { Route as AuthenticatedCrossfireLobbyIdRouteImport } from './routes/_aut
 import { Route as AuthenticatedCreatorStudioVideosRouteImport } from './routes/_authenticated/creator-studio/videos'
 import { Route as AuthenticatedCreatorStudioArticlesRouteImport } from './routes/_authenticated/creator-studio/articles'
 import { Route as AuthenticatedCollectionsImportRouteImport } from './routes/_authenticated/collections/import'
+import { Route as AuthenticatedCanvasCanvasIdRouteImport } from './routes/_authenticated/canvas/$canvasId'
 import { Route as TeamsTeamIdStatisticsIndexRouteImport } from './routes/teams/$teamId/statistics/index'
 import { Route as StatisticsStatisticsLayoutMetaIndexRouteImport } from './routes/statistics/_statisticsLayout/meta/index'
 import { Route as StatisticsStatisticsLayoutMatchupsIndexRouteImport } from './routes/statistics/_statisticsLayout/matchups/index'
@@ -151,9 +159,29 @@ const StatisticsRoute = StatisticsRouteImport.update({
   path: '/statistics',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SearchRoute = SearchRouteImport.update({
+  id: '/search',
+  path: '/search',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PrivacyRoute = PrivacyRouteImport.update({
   id: '/privacy',
   path: '/privacy',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ExtensionRoute = ExtensionRouteImport.update({
+  id: '/extension',
+  path: '/extension',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DevelopersRoute = DevelopersRouteImport.update({
+  id: '/developers',
+  path: '/developers',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CompanionRoute = CompanionRouteImport.update({
+  id: '/companion',
+  path: '/companion',
   getParentRoute: () => rootRouteImport,
 } as any)
 const BattlefieldShowcaseRoute = BattlefieldShowcaseRouteImport.update({
@@ -318,6 +346,16 @@ const CardsSearchRoute = CardsSearchRouteImport.update({
 const CardsPromosRoute = CardsPromosRouteImport.update({
   id: '/cards/promos',
   path: '/cards/promos',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CanvasViewRoute = CanvasViewRouteImport.update({
+  id: '/canvas/view',
+  path: '/canvas/view',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CanvasPreviewRoute = CanvasPreviewRouteImport.update({
+  id: '/canvas/preview',
+  path: '/canvas/preview',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthVerifyRoute = AuthVerifyRouteImport.update({
@@ -492,6 +530,12 @@ const AuthenticatedCreatorStudioIndexRoute =
     path: '/',
     getParentRoute: () => AuthenticatedCreatorStudioRoute,
   } as any)
+const AuthenticatedCanvasIndexRoute =
+  AuthenticatedCanvasIndexRouteImport.update({
+    id: '/canvas/',
+    path: '/canvas/',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
 const UsersUserIdTournamentsRoute = UsersUserIdTournamentsRouteImport.update({
   id: '/users/$userId/tournaments',
   path: '/users/$userId/tournaments',
@@ -611,6 +655,12 @@ const AuthenticatedCollectionsImportRoute =
   AuthenticatedCollectionsImportRouteImport.update({
     id: '/collections/import',
     path: '/collections/import',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
+const AuthenticatedCanvasCanvasIdRoute =
+  AuthenticatedCanvasCanvasIdRouteImport.update({
+    id: '/canvas/$canvasId',
+    path: '/canvas/$canvasId',
     getParentRoute: () => AuthenticatedRoute,
   } as any)
 const TeamsTeamIdStatisticsIndexRoute =
@@ -760,7 +810,11 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
   '/battlefield-showcase': typeof BattlefieldShowcaseRoute
+  '/companion': typeof CompanionRoute
+  '/developers': typeof DevelopersRoute
+  '/extension': typeof ExtensionRoute
   '/privacy': typeof PrivacyRoute
+  '/search': typeof SearchRoute
   '/statistics': typeof StatisticsStatisticsLayoutRouteWithChildren
   '/statistics2': typeof Statistics2Route
   '/support': typeof SupportRoute
@@ -777,6 +831,8 @@ export interface FileRoutesByFullPath {
   '/auth/reset-password': typeof AuthResetPasswordRoute
   '/auth/sign-in': typeof AuthSignInRoute
   '/auth/verify': typeof AuthVerifyRoute
+  '/canvas/preview': typeof CanvasPreviewRoute
+  '/canvas/view': typeof CanvasViewRoute
   '/cards/promos': typeof CardsPromosRoute
   '/cards/search': typeof CardsSearchRoute
   '/collections/public': typeof CollectionsPublicRoute
@@ -805,6 +861,7 @@ export interface FileRoutesByFullPath {
   '/teams': typeof TeamsIndexRoute
   '/tools': typeof ToolsIndexRoute
   '/tournaments': typeof TournamentsIndexRoute
+  '/canvas/$canvasId': typeof AuthenticatedCanvasCanvasIdRoute
   '/collections/import': typeof AuthenticatedCollectionsImportRoute
   '/creator-studio/articles': typeof AuthenticatedCreatorStudioArticlesRoute
   '/creator-studio/videos': typeof AuthenticatedCreatorStudioVideosRoute
@@ -827,6 +884,7 @@ export interface FileRoutesByFullPath {
   '/tournaments/$tournamentId/photos': typeof TournamentsTournamentIdPhotosRoute
   '/users/$userId/calendar': typeof UsersUserIdCalendarRoute
   '/users/$userId/tournaments': typeof UsersUserIdTournamentsRoute
+  '/canvas': typeof AuthenticatedCanvasIndexRoute
   '/creator-studio/': typeof AuthenticatedCreatorStudioIndexRoute
   '/crossfire': typeof AuthenticatedCrossfireIndexRoute
   '/settings': typeof AuthenticatedSettingsIndexRoute
@@ -875,7 +933,11 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
   '/battlefield-showcase': typeof BattlefieldShowcaseRoute
+  '/companion': typeof CompanionRoute
+  '/developers': typeof DevelopersRoute
+  '/extension': typeof ExtensionRoute
   '/privacy': typeof PrivacyRoute
+  '/search': typeof SearchRoute
   '/statistics2': typeof Statistics2Route
   '/support': typeof SupportRoute
   '/terms': typeof TermsRoute
@@ -890,6 +952,8 @@ export interface FileRoutesByTo {
   '/auth/reset-password': typeof AuthResetPasswordRoute
   '/auth/sign-in': typeof AuthSignInRoute
   '/auth/verify': typeof AuthVerifyRoute
+  '/canvas/preview': typeof CanvasPreviewRoute
+  '/canvas/view': typeof CanvasViewRoute
   '/cards/promos': typeof CardsPromosRoute
   '/cards/search': typeof CardsSearchRoute
   '/collections/public': typeof CollectionsPublicRoute
@@ -916,6 +980,7 @@ export interface FileRoutesByTo {
   '/teams': typeof TeamsIndexRoute
   '/tools': typeof ToolsIndexRoute
   '/tournaments': typeof TournamentsIndexRoute
+  '/canvas/$canvasId': typeof AuthenticatedCanvasCanvasIdRoute
   '/collections/import': typeof AuthenticatedCollectionsImportRoute
   '/creator-studio/articles': typeof AuthenticatedCreatorStudioArticlesRoute
   '/creator-studio/videos': typeof AuthenticatedCreatorStudioVideosRoute
@@ -938,6 +1003,7 @@ export interface FileRoutesByTo {
   '/tournaments/$tournamentId/photos': typeof TournamentsTournamentIdPhotosRoute
   '/users/$userId/calendar': typeof UsersUserIdCalendarRoute
   '/users/$userId/tournaments': typeof UsersUserIdTournamentsRoute
+  '/canvas': typeof AuthenticatedCanvasIndexRoute
   '/creator-studio': typeof AuthenticatedCreatorStudioIndexRoute
   '/crossfire': typeof AuthenticatedCrossfireIndexRoute
   '/settings': typeof AuthenticatedSettingsIndexRoute
@@ -987,7 +1053,11 @@ export interface FileRoutesById {
   '/_authenticated': typeof AuthenticatedRouteWithChildren
   '/about': typeof AboutRoute
   '/battlefield-showcase': typeof BattlefieldShowcaseRoute
+  '/companion': typeof CompanionRoute
+  '/developers': typeof DevelopersRoute
+  '/extension': typeof ExtensionRoute
   '/privacy': typeof PrivacyRoute
+  '/search': typeof SearchRoute
   '/statistics': typeof StatisticsRouteWithChildren
   '/statistics2': typeof Statistics2Route
   '/support': typeof SupportRoute
@@ -1004,6 +1074,8 @@ export interface FileRoutesById {
   '/auth/reset-password': typeof AuthResetPasswordRoute
   '/auth/sign-in': typeof AuthSignInRoute
   '/auth/verify': typeof AuthVerifyRoute
+  '/canvas/preview': typeof CanvasPreviewRoute
+  '/canvas/view': typeof CanvasViewRoute
   '/cards/promos': typeof CardsPromosRoute
   '/cards/search': typeof CardsSearchRoute
   '/collections/public': typeof CollectionsPublicRoute
@@ -1033,6 +1105,7 @@ export interface FileRoutesById {
   '/teams/': typeof TeamsIndexRoute
   '/tools/': typeof ToolsIndexRoute
   '/tournaments/': typeof TournamentsIndexRoute
+  '/_authenticated/canvas/$canvasId': typeof AuthenticatedCanvasCanvasIdRoute
   '/_authenticated/collections/import': typeof AuthenticatedCollectionsImportRoute
   '/_authenticated/creator-studio/articles': typeof AuthenticatedCreatorStudioArticlesRoute
   '/_authenticated/creator-studio/videos': typeof AuthenticatedCreatorStudioVideosRoute
@@ -1055,6 +1128,7 @@ export interface FileRoutesById {
   '/tournaments/$tournamentId/photos': typeof TournamentsTournamentIdPhotosRoute
   '/users/$userId/calendar': typeof UsersUserIdCalendarRoute
   '/users/$userId/tournaments': typeof UsersUserIdTournamentsRoute
+  '/_authenticated/canvas/': typeof AuthenticatedCanvasIndexRoute
   '/_authenticated/creator-studio/': typeof AuthenticatedCreatorStudioIndexRoute
   '/_authenticated/crossfire/': typeof AuthenticatedCrossfireIndexRoute
   '/_authenticated/settings/': typeof AuthenticatedSettingsIndexRoute
@@ -1106,7 +1180,11 @@ export interface FileRouteTypes {
     | '/'
     | '/about'
     | '/battlefield-showcase'
+    | '/companion'
+    | '/developers'
+    | '/extension'
     | '/privacy'
+    | '/search'
     | '/statistics'
     | '/statistics2'
     | '/support'
@@ -1123,6 +1201,8 @@ export interface FileRouteTypes {
     | '/auth/reset-password'
     | '/auth/sign-in'
     | '/auth/verify'
+    | '/canvas/preview'
+    | '/canvas/view'
     | '/cards/promos'
     | '/cards/search'
     | '/collections/public'
@@ -1151,6 +1231,7 @@ export interface FileRouteTypes {
     | '/teams'
     | '/tools'
     | '/tournaments'
+    | '/canvas/$canvasId'
     | '/collections/import'
     | '/creator-studio/articles'
     | '/creator-studio/videos'
@@ -1173,6 +1254,7 @@ export interface FileRouteTypes {
     | '/tournaments/$tournamentId/photos'
     | '/users/$userId/calendar'
     | '/users/$userId/tournaments'
+    | '/canvas'
     | '/creator-studio/'
     | '/crossfire'
     | '/settings'
@@ -1221,7 +1303,11 @@ export interface FileRouteTypes {
     | '/'
     | '/about'
     | '/battlefield-showcase'
+    | '/companion'
+    | '/developers'
+    | '/extension'
     | '/privacy'
+    | '/search'
     | '/statistics2'
     | '/support'
     | '/terms'
@@ -1236,6 +1322,8 @@ export interface FileRouteTypes {
     | '/auth/reset-password'
     | '/auth/sign-in'
     | '/auth/verify'
+    | '/canvas/preview'
+    | '/canvas/view'
     | '/cards/promos'
     | '/cards/search'
     | '/collections/public'
@@ -1262,6 +1350,7 @@ export interface FileRouteTypes {
     | '/teams'
     | '/tools'
     | '/tournaments'
+    | '/canvas/$canvasId'
     | '/collections/import'
     | '/creator-studio/articles'
     | '/creator-studio/videos'
@@ -1284,6 +1373,7 @@ export interface FileRouteTypes {
     | '/tournaments/$tournamentId/photos'
     | '/users/$userId/calendar'
     | '/users/$userId/tournaments'
+    | '/canvas'
     | '/creator-studio'
     | '/crossfire'
     | '/settings'
@@ -1332,7 +1422,11 @@ export interface FileRouteTypes {
     | '/_authenticated'
     | '/about'
     | '/battlefield-showcase'
+    | '/companion'
+    | '/developers'
+    | '/extension'
     | '/privacy'
+    | '/search'
     | '/statistics'
     | '/statistics2'
     | '/support'
@@ -1349,6 +1443,8 @@ export interface FileRouteTypes {
     | '/auth/reset-password'
     | '/auth/sign-in'
     | '/auth/verify'
+    | '/canvas/preview'
+    | '/canvas/view'
     | '/cards/promos'
     | '/cards/search'
     | '/collections/public'
@@ -1378,6 +1474,7 @@ export interface FileRouteTypes {
     | '/teams/'
     | '/tools/'
     | '/tournaments/'
+    | '/_authenticated/canvas/$canvasId'
     | '/_authenticated/collections/import'
     | '/_authenticated/creator-studio/articles'
     | '/_authenticated/creator-studio/videos'
@@ -1400,6 +1497,7 @@ export interface FileRouteTypes {
     | '/tournaments/$tournamentId/photos'
     | '/users/$userId/calendar'
     | '/users/$userId/tournaments'
+    | '/_authenticated/canvas/'
     | '/_authenticated/creator-studio/'
     | '/_authenticated/crossfire/'
     | '/_authenticated/settings/'
@@ -1451,7 +1549,11 @@ export interface RootRouteChildren {
   AuthenticatedRoute: typeof AuthenticatedRouteWithChildren
   AboutRoute: typeof AboutRoute
   BattlefieldShowcaseRoute: typeof BattlefieldShowcaseRoute
+  CompanionRoute: typeof CompanionRoute
+  DevelopersRoute: typeof DevelopersRoute
+  ExtensionRoute: typeof ExtensionRoute
   PrivacyRoute: typeof PrivacyRoute
+  SearchRoute: typeof SearchRoute
   StatisticsRoute: typeof StatisticsRouteWithChildren
   Statistics2Route: typeof Statistics2Route
   SupportRoute: typeof SupportRoute
@@ -1461,6 +1563,8 @@ export interface RootRouteChildren {
   AuthResetPasswordRoute: typeof AuthResetPasswordRoute
   AuthSignInRoute: typeof AuthSignInRoute
   AuthVerifyRoute: typeof AuthVerifyRoute
+  CanvasPreviewRoute: typeof CanvasPreviewRoute
+  CanvasViewRoute: typeof CanvasViewRoute
   CardsPromosRoute: typeof CardsPromosRoute
   CardsSearchRoute: typeof CardsSearchRoute
   CollectionsPublicRoute: typeof CollectionsPublicRoute
@@ -1550,11 +1654,39 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof StatisticsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/search': {
+      id: '/search'
+      path: '/search'
+      fullPath: '/search'
+      preLoaderRoute: typeof SearchRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/privacy': {
       id: '/privacy'
       path: '/privacy'
       fullPath: '/privacy'
       preLoaderRoute: typeof PrivacyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/extension': {
+      id: '/extension'
+      path: '/extension'
+      fullPath: '/extension'
+      preLoaderRoute: typeof ExtensionRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/developers': {
+      id: '/developers'
+      path: '/developers'
+      fullPath: '/developers'
+      preLoaderRoute: typeof DevelopersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/companion': {
+      id: '/companion'
+      path: '/companion'
+      fullPath: '/companion'
+      preLoaderRoute: typeof CompanionRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/battlefield-showcase': {
@@ -1788,6 +1920,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CardsPromosRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/canvas/view': {
+      id: '/canvas/view'
+      path: '/canvas/view'
+      fullPath: '/canvas/view'
+      preLoaderRoute: typeof CanvasViewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/canvas/preview': {
+      id: '/canvas/preview'
+      path: '/canvas/preview'
+      fullPath: '/canvas/preview'
+      preLoaderRoute: typeof CanvasPreviewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/auth/verify': {
       id: '/auth/verify'
       path: '/auth/verify'
@@ -2012,6 +2158,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedCreatorStudioIndexRouteImport
       parentRoute: typeof AuthenticatedCreatorStudioRoute
     }
+    '/_authenticated/canvas/': {
+      id: '/_authenticated/canvas/'
+      path: '/canvas'
+      fullPath: '/canvas'
+      preLoaderRoute: typeof AuthenticatedCanvasIndexRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
     '/users/$userId/tournaments': {
       id: '/users/$userId/tournaments'
       path: '/users/$userId/tournaments'
@@ -2164,6 +2317,13 @@ declare module '@tanstack/react-router' {
       path: '/collections/import'
       fullPath: '/collections/import'
       preLoaderRoute: typeof AuthenticatedCollectionsImportRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
+    '/_authenticated/canvas/$canvasId': {
+      id: '/_authenticated/canvas/$canvasId'
+      path: '/canvas/$canvasId'
+      fullPath: '/canvas/$canvasId'
+      preLoaderRoute: typeof AuthenticatedCanvasCanvasIdRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
     '/teams/$teamId/statistics/': {
@@ -2365,9 +2525,11 @@ interface AuthenticatedRouteChildren {
   AuthenticatedMessagesRoute: typeof AuthenticatedMessagesRoute
   AuthenticatedNotificationsRoute: typeof AuthenticatedNotificationsRoute
   AuthenticatedShopRoute: typeof AuthenticatedShopRoute
+  AuthenticatedCanvasCanvasIdRoute: typeof AuthenticatedCanvasCanvasIdRoute
   AuthenticatedCollectionsImportRoute: typeof AuthenticatedCollectionsImportRoute
   AuthenticatedCrossfireLobbyIdRoute: typeof AuthenticatedCrossfireLobbyIdRoute
   AuthenticatedMcpConsentRoute: typeof AuthenticatedMcpConsentRoute
+  AuthenticatedCanvasIndexRoute: typeof AuthenticatedCanvasIndexRoute
   AuthenticatedCrossfireIndexRoute: typeof AuthenticatedCrossfireIndexRoute
   AuthenticatedSettingsIndexRoute: typeof AuthenticatedSettingsIndexRoute
   AuthenticatedCrossfireKarabastResultIdRoute: typeof AuthenticatedCrossfireKarabastResultIdRoute
@@ -2387,9 +2549,11 @@ const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedMessagesRoute: AuthenticatedMessagesRoute,
   AuthenticatedNotificationsRoute: AuthenticatedNotificationsRoute,
   AuthenticatedShopRoute: AuthenticatedShopRoute,
+  AuthenticatedCanvasCanvasIdRoute: AuthenticatedCanvasCanvasIdRoute,
   AuthenticatedCollectionsImportRoute: AuthenticatedCollectionsImportRoute,
   AuthenticatedCrossfireLobbyIdRoute: AuthenticatedCrossfireLobbyIdRoute,
   AuthenticatedMcpConsentRoute: AuthenticatedMcpConsentRoute,
+  AuthenticatedCanvasIndexRoute: AuthenticatedCanvasIndexRoute,
   AuthenticatedCrossfireIndexRoute: AuthenticatedCrossfireIndexRoute,
   AuthenticatedSettingsIndexRoute: AuthenticatedSettingsIndexRoute,
   AuthenticatedCrossfireKarabastResultIdRoute:
@@ -2542,7 +2706,11 @@ const rootRouteChildren: RootRouteChildren = {
   AuthenticatedRoute: AuthenticatedRouteWithChildren,
   AboutRoute: AboutRoute,
   BattlefieldShowcaseRoute: BattlefieldShowcaseRoute,
+  CompanionRoute: CompanionRoute,
+  DevelopersRoute: DevelopersRoute,
+  ExtensionRoute: ExtensionRoute,
   PrivacyRoute: PrivacyRoute,
+  SearchRoute: SearchRoute,
   StatisticsRoute: StatisticsRouteWithChildren,
   Statistics2Route: Statistics2Route,
   SupportRoute: SupportRoute,
@@ -2552,6 +2720,8 @@ const rootRouteChildren: RootRouteChildren = {
   AuthResetPasswordRoute: AuthResetPasswordRoute,
   AuthSignInRoute: AuthSignInRoute,
   AuthVerifyRoute: AuthVerifyRoute,
+  CanvasPreviewRoute: CanvasPreviewRoute,
+  CanvasViewRoute: CanvasViewRoute,
   CardsPromosRoute: CardsPromosRoute,
   CardsSearchRoute: CardsSearchRoute,
   CollectionsPublicRoute: CollectionsPublicRoute,

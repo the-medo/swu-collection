@@ -71,6 +71,11 @@ async function show() {
       return { decks: filtered.slice(offset, end), nextOffset: end < filtered.length ? end : null };
     },
     lobby,
+    joinQueue: lobby
+      ? undefined
+      : async deck => {
+          status.textContent = 'Preview only · Quick Match with ' + deck.name;
+        },
     privateBo3: lobby
       ? undefined
       : async deck => {

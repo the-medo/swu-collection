@@ -71,6 +71,8 @@ await page.route('https://images.swubase.com/user-files/browser-test/**', route 
 );
 await page.route(/^https?:\/\/[^/]+\/api\/user-files(?:[/?]|$)/, async route => {
   if (route.request().method() === 'GET') {
+    if (route.request().url().endsWith('/usage/canvases'))
+      return route.fulfill({ json: { data: { count: 0, slides: 0, titles: [] } } });
     const pageIndex = Number(new URL(route.request().url()).searchParams.get('page') ?? 0);
     listRequests.push(pageIndex);
     if (pageIndex > 0 || holdFirstPage) await listGate;
@@ -98,7 +100,7 @@ await page.route(/^https?:\/\/[^/]+\/api\/user-files(?:[/?]|$)/, async route => 
     return;
   }
   if (route.request().method() === 'DELETE') {
-    const id = new URL(route.request().url()).pathname.split('/').at(-1)!;
+    const id = new URL(route.request().url()).pathname.split('/').pop()!;
     const index = files.findIndex(file => file.id === id);
     expect(index).toBeGreaterThanOrEqual(0);
     files.splice(index, 1);
@@ -122,7 +124,7 @@ await page.route(/^https?:\/\/[^/]+\/api\/user-files(?:[/?]|$)/, async route => 
     const form = await new Request(route.request().url(), {
       method: 'POST',
       headers: { 'Content-Type': route.request().headers()['content-type'] },
-      body: route.request().postDataBuffer()!,
+      body: new Uint8Array(route.request().postDataBuffer()!),
     }).formData();
     const file = form.get('file') as File;
     const id = crypto.randomUUID();

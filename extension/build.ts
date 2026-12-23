@@ -4,6 +4,7 @@ import { selectDefaultVariant } from '../server/lib/cards/selectDefaultVariant.t
 import sharp from 'sharp';
 import { mkdir, copyFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { companionVersion } from './version.ts';
 
 if (!process.argv[2]) throw new Error('Provide the SWUBASE origin as the first argument.');
 const origin = new URL(process.argv[2]);
@@ -31,6 +32,13 @@ const leaders = Object.fromEntries(
     return [[uid, { title: card.title, art: variant?.image.back }]];
   }),
 );
+const teamCards = Object.fromEntries(
+  Object.entries(cardsByUid).flatMap(([uid, card]) => {
+    if (!card || !['Leader', 'Base'].includes(card.type)) return [];
+    const variant = card.variants[selectDefaultVariant(card) ?? ''];
+    return [[uid, { title: card.title, front: variant?.image.front }]];
+  }),
+);
 const result = await Bun.build({
   entrypoints: ['worker', 'main', 'bridge', 'popup', 'picker', 'launch', 'game'].map(name =>
     join(import.meta.dir, 'src', name + '.ts'),
@@ -40,30 +48,31 @@ const result = await Bun.build({
   format: 'iife',
   define: {
     SWUBASE_LEADERS: JSON.stringify(leaders),
+    SWUBASE_TEAM_CARDS: JSON.stringify(teamCards),
     SWUBASE_ORIGIN: JSON.stringify(origin.origin),
   },
 });
 if (!result.success) throw new AggregateError(result.logs, 'Extension build failed');
 for (const file of ['popup.html', 'popup.css', 'skyline.svg', 'game.html', 'game.css'])
   await copyFile(join(import.meta.dir, file), join(outdir, file));
-// Chromium requires raster toolbar icons. Reuse the site's vector mark.
+// Use the same close crop as the browser tab, including at toolbar sizes.
 const icons: Record<number, string> = {};
-const mark = await Bun.file(
-  join(import.meta.dir, '../frontend/src/assets/logo-dark-theme.svg'),
-).arrayBuffer();
+const favicon = join(import.meta.dir, '../frontend/src/assets/logo_icon.svg');
 for (const size of [16, 32, 48, 128]) {
   icons[size] = 'icon-' + size + '.png';
-  // The store uses a 96px square mark with 16px transparent margins.
-  const side = size === 128 ? 96 : size;
-  const logo = await sharp(Buffer.from(mark))
-    .resize(Math.round(side * 0.9))
+  // Keep the store's 16px transparent margins on each side.
+  const margin = size === 128 ? 16 : 0;
+  const side = size - 2 * margin;
+  const mark = await sharp(favicon)
+    .resize(side, side, { fit: 'contain', background: '#00000000' })
     .png()
     .toBuffer();
+  // The favicon is black. Give it contrast on dark browser toolbars too.
   const tile = Buffer.from(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${side}" height="${side}"><rect width="100%" height="100%" rx="${side * 0.14}" fill="#17352e"/></svg>`,
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${side}" height="${side}"><rect width="100%" height="100%" rx="${side * 0.18}" fill="#b9d4a8"/></svg>`,
   );
   await sharp({ create: { width: size, height: size, channels: 4, background: '#00000000' } })
-    .composite([{ input: tile }, { input: logo }])
+    .composite([{ input: tile }, { input: mark }])
     .png()
     .toFile(join(outdir, icons[size]));
 }
@@ -74,11 +83,11 @@ await Bun.write(
     {
       manifest_version: 3,
       name: 'SWUBASE Companion',
-      version: '0.10.0',
+      version: companionVersion,
       icons,
       description:
         'Choose SWUBASE decks on Karabast and record Star Wars: Unlimited games for private replays and deck statistics.',
-      permissions: ['storage'],
+      permissions: ['storage', 'alarms'],
       host_permissions: [origin.protocol + '//' + origin.hostname + '/*'],
       action: {
         default_popup: 'popup.html',
@@ -93,7 +102,7 @@ await Bun.write(
           js: ['launch.js'],
           run_at: 'document_idle',
         },
-        { matches, js: ['picker.js'], run_at: 'document_idle' },
+        { matches, js: ['picker.js'], run_at: 'document_start' },
         { matches, js: ['bridge.js'], run_at: 'document_start' },
         { matches, js: ['main.js'], world: 'MAIN', run_at: 'document_start' },
       ],

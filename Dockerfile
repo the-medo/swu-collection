@@ -20,6 +20,8 @@ RUN cd frontend && bun ci
 
 # Copy source code
 COPY --link . .
+# Package the unlisted download outside frontend/dist while the guide and icon sources exist.
+RUN python3 extension/store/package.py --download-only
 WORKDIR /app/frontend
 RUN bun run direct-build
 RUN find . -mindepth 1 ! -regex '^./dist\(/.*\)?' -delete
@@ -27,9 +29,9 @@ RUN find . -mindepth 1 ! -regex '^./dist\(/.*\)?' -delete
 # Final stage
 FROM base
 
-# Install fonts - for generating thumbnail images
+# Coolify runs its HTTP readiness check inside this image. Thumbnails need fonts.
 RUN apt-get update && apt-get install --no-install-recommends -y \
-  fonts-liberation fontconfig \
+  curl fonts-liberation fontconfig \
   && apt-get clean && rm -rf /var/lib/apt/lists/*
 
 # Copy built application
@@ -38,5 +40,9 @@ COPY --from=build /app /app
 # Install Playwright Chromium and its runtime dependencies for the server screenshotter
 RUN bunx playwright install --with-deps chromium
 
+# Per-container writable layer. An in-place restart of the announcing API
+# must keep serving during the build rather than waiting on its own deadline.
+ENV SWUBASE_COMPANION_MARKER=/tmp/swubase-companion-deadline
 EXPOSE 3010
-CMD [ "bun", "run", "start" ]
+# Only the remainder of the announced countdown delays normal startup.
+CMD ["sh", "-c", "bun run companion:maintenance-wait && exec bun run start"]

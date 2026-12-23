@@ -115,6 +115,7 @@ export function createDeckRepository(database: Database) {
             .select({
               cardId: cardPoolCards.cardId,
               location: cardPoolDeckCards.location,
+              cardPoolNumber: cardPoolDeckCards.cardPoolNumber,
             })
             .from(cardPoolDeckCards)
             .innerJoin(
@@ -138,7 +139,7 @@ export function createDeckRepository(database: Database) {
             row.id,
             cards,
           ).sort((a, b) => a.board - b.board || a.cardId.localeCompare(b.cardId));
-          return { deck: row, contents };
+          return { deck: row, contents, physical: pool };
         },
         { isolationLevel: 'repeatable read', accessMode: 'read only' },
       );
