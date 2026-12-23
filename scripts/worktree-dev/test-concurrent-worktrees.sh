@@ -185,7 +185,9 @@ cleanup() {
   cleanup_worktree "${first_worktree}"
   cleanup_worktree "${second_worktree}"
 
-  if [[ -n "${fixture_container}" ]] && docker container inspect "${fixture_container}" >/dev/null 2>&1; then
+  if [[ -n "${fixture_container}" ]] && \
+    [[ "$(docker container inspect --format '{{ index .Config.Labels "com.swubase.test" }}' \
+      "${fixture_container}" 2>/dev/null)" == "${TEST_LABEL#*=}" ]]; then
     docker rm -f "${fixture_container}" >/dev/null 2>&1 || true
   fi
 
@@ -216,9 +218,11 @@ prepare_fixture_dump() {
   fixture_dump="${test_root}/fixture.dmp"
 
   log_info "Creating an empty PostgreSQL custom-format fixture dump."
+  # Override the image's VOLUME so forced cleanup cannot leave anonymous data.
   docker run -d --rm \
     --name "${fixture_container}" \
     --label "${TEST_LABEL}" \
+    --tmpfs /var/lib/postgresql/data \
     -e POSTGRES_PASSWORD=fixture \
     "${POSTGRES_IMAGE}" >/dev/null
   wait_for_fixture_database

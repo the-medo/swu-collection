@@ -163,8 +163,28 @@ hydrate_legacy_access_profile() {
   SWUBASE_WORKTREE_TAILSCALE_SERVE=false
 }
 
+regular_registry_file() {
+  [[ -f "$1" && ! -L "$1" && -O "$1" && "$(stat -c %h -- "$1")" == 1 ]]
+}
+
+check_registry_paths() {
+  local directory physical
+  for directory in \
+    "${SWUBASE_WORKTREE_REGISTRY_DIR}" \
+    "${SWUBASE_WORKTREE_PORT_REGISTRY_DIR}" \
+    "${SWUBASE_WORKTREE_DUMP_CACHE_DIR}"; do
+    physical=$(realpath -m -- "${directory}") || fail "Could not resolve registry path: ${directory}"
+    [[ "$(realpath -ms -- "${directory}")" == "${physical}" ]] \
+      || fail "Refusing a linked registry path: ${directory}"
+  done
+  if [[ -e "${SWUBASE_WORKTREE_LOCK_FILE}" || -L "${SWUBASE_WORKTREE_LOCK_FILE}" ]]; then
+    regular_registry_file "${SWUBASE_WORKTREE_LOCK_FILE}" || fail "Unsafe registry lock file."
+  fi
+}
+
 initialize_registry() {
   umask 077
+  check_registry_paths
   mkdir -p \
     "${SWUBASE_WORKTREE_REGISTRY_DIR}" \
     "${SWUBASE_WORKTREE_PORT_REGISTRY_DIR}" \
@@ -178,8 +198,14 @@ initialize_registry() {
 
 acquire_registry_lock() {
   require_command flock
-  exec 9>"${SWUBASE_WORKTREE_LOCK_FILE}"
+  exec 9>>"${SWUBASE_WORKTREE_LOCK_FILE}"
   flock -x 9
+  check_registry_lock
+}
+
+check_registry_lock() {
+  check_registry_paths
+  [[ /proc/self/fd/9 -ef "${SWUBASE_WORKTREE_LOCK_FILE}" ]] || fail "Registry lock changed."
 }
 
 release_registry_lock() {
@@ -711,76 +737,59 @@ load_current_state() {
   validate_loaded_state
 }
 
-registry_record_is_live() (
-  set -Eeuo pipefail
-  local worktree_id=$1
-  local registry_file="${SWUBASE_WORKTREE_REGISTRY_DIR}/${worktree_id}.env"
-
-  [[ -f "${registry_file}" ]] || exit 1
-  # shellcheck disable=SC1090
-  source "${registry_file}"
-  [[ -d "${SWUBASE_WORKTREE_PATH}" ]] || exit 1
-  git -C "${SWUBASE_WORKTREE_PATH}" rev-parse --is-inside-work-tree >/dev/null 2>&1 || exit 1
-  [[ "$(identity_for_path "${SWUBASE_WORKTREE_PATH}")" == "${SWUBASE_WORKTREE_ID}" ]]
-)
-
 port_is_in_use() {
-  local port=$1
-
-  ss -H -ltn "sport = :${port}" 2>/dev/null | grep -q .
+  local listeners
+  listeners=$(ss -H -ltn "sport = :$1") || fail "Could not check listeners on port $1."
+  [[ -n "${listeners}" ]]
 }
 
-claim_port() {
-  local port_kind=$1
-  local start_port=$2
-  local end_port=$3
-  local port owner_file owner_id
+port_owned_by() {
+  local owner_file="${SWUBASE_WORKTREE_PORT_REGISTRY_DIR}/$1"
+  regular_registry_file "${owner_file}" && printf '%s\n' "$2" | cmp -s - "${owner_file}"
+}
+
+find_available_port() {
+  local port_kind=$1 start_port=$2 end_port=$3
+  local port owner_file
 
   for ((port = start_port; port <= end_port; port += 1)); do
     owner_file="${SWUBASE_WORKTREE_PORT_REGISTRY_DIR}/${port}"
-
-    if [[ -f "${owner_file}" ]]; then
-      owner_id=$(<"${owner_file}")
-      if [[ "${owner_id}" == "${SWUBASE_WORKTREE_ID}" ]]; then
-        printf '%s\n' "${port}"
-        return 0
-      fi
-
-      if registry_record_is_live "${owner_id}"; then
-        continue
-      fi
-
-      # Keep the stale record and its reservation until the user explicitly
-      # confirms prune. Removing it here would orphan its labelled container
-      # and volume after a branch change at the same worktree path.
+    if [[ -e "${owner_file}" || -L "${owner_file}" ]]; then
+      # Keep even stale or malformed reservations until explicit cleanup.
+      port_owned_by "${port}" "${SWUBASE_WORKTREE_ID}" || continue
+    elif port_is_in_use "${port}"; then
       continue
     fi
-
-    if port_is_in_use "${port}"; then
-      continue
-    fi
-
-    printf '%s\n' "${SWUBASE_WORKTREE_ID}" > "${owner_file}"
     printf '%s\n' "${port}"
     return 0
   done
 
-  fail "No free ${port_kind} port is available in ${start_port}-${end_port}. Run 'prune --yes' for stale worktrees or free a port."
+  fail "No free ${port_kind} port is available in ${start_port}-${end_port}. Run 'prune' to check for stale reservations or free a port."
+}
+
+reserve_port() {
+  local port=$1
+  local owner_file="${SWUBASE_WORKTREE_PORT_REGISTRY_DIR}/${port}"
+  port_owned_by "${port}" "${SWUBASE_WORKTREE_ID}" && return 0
+  [[ ! -e "${owner_file}" && ! -L "${owner_file}" ]] || fail "Reservation changed for port ${port}."
+  (set -o noclobber; printf '%s\n' "${SWUBASE_WORKTREE_ID}" > "${owner_file}")
 }
 
 release_current_ports() {
-  local port owner_file owner_id
-
+  local port mode=${1:-purge}
   for port in \
     "${SWUBASE_DB_PORT}" \
     "${SWUBASE_BACKEND_PORT}" \
     "${SWUBASE_CROSSFIRE_PORT:-}" \
     "${SWUBASE_FRONTEND_PORT}"; do
-    [[ -n "${port}" ]] || continue
-    owner_file="${SWUBASE_WORKTREE_PORT_REGISTRY_DIR}/${port}"
-    [[ -f "${owner_file}" ]] || continue
-    owner_id=$(<"${owner_file}")
-    [[ "${owner_id}" == "${SWUBASE_WORKTREE_ID}" ]] && rm -f -- "${owner_file}"
+    [[ "${port}" =~ ^[0-9]{4}$ ]] || continue
+    if [[ "${mode}" == prune ]] && port_is_in_use "${port}"; then
+      log_warning "Keeping the reservation for port ${port} because it still has a listener."
+      continue
+    fi
+    if port_owned_by "${port}" "${SWUBASE_WORKTREE_ID}"; then
+      rm -- "${SWUBASE_WORKTREE_PORT_REGISTRY_DIR}/${port}"
+    fi
   done
 }
 
@@ -800,15 +809,22 @@ create_current_state() {
   SWUBASE_DB_CONTAINER="${EXPECTED_DB_CONTAINER}"
   SWUBASE_DB_VOLUME="${EXPECTED_DB_VOLUME}"
   SWUBASE_DB_NAME="${EXPECTED_DB_NAME}"
-  SWUBASE_DB_PORT=$(claim_port database "${SWUBASE_WORKTREE_DB_PORT_START}" "${SWUBASE_WORKTREE_DB_PORT_END}")
-  SWUBASE_BACKEND_PORT=$(claim_port backend "${SWUBASE_WORKTREE_BACKEND_PORT_START}" "${SWUBASE_WORKTREE_BACKEND_PORT_END}")
-  SWUBASE_CROSSFIRE_PORT=$(claim_port crossfire "${SWUBASE_WORKTREE_CROSSFIRE_PORT_START}" "${SWUBASE_WORKTREE_CROSSFIRE_PORT_END}")
-  SWUBASE_FRONTEND_PORT=$(claim_port frontend/OAuth "${SWUBASE_WORKTREE_FRONTEND_PORT_START}" "${SWUBASE_WORKTREE_FRONTEND_PORT_END}")
+  SWUBASE_DB_PORT=$(find_available_port database "${SWUBASE_WORKTREE_DB_PORT_START}" "${SWUBASE_WORKTREE_DB_PORT_END}")
+  SWUBASE_BACKEND_PORT=$(find_available_port backend "${SWUBASE_WORKTREE_BACKEND_PORT_START}" "${SWUBASE_WORKTREE_BACKEND_PORT_END}")
+  SWUBASE_CROSSFIRE_PORT=$(find_available_port crossfire "${SWUBASE_WORKTREE_CROSSFIRE_PORT_START}" "${SWUBASE_WORKTREE_CROSSFIRE_PORT_END}")
+  SWUBASE_FRONTEND_PORT=$(find_available_port frontend/OAuth "${SWUBASE_WORKTREE_FRONTEND_PORT_START}" "${SWUBASE_WORKTREE_FRONTEND_PORT_END}")
   load_requested_access_profile
   apply_requested_access_profile
   SWUBASE_AUTH_SECRET=$(generate_auth_secret)
   SWUBASE_DUMP_SHA256=""
   SWUBASE_DUMP_SOURCE=""
+
+  # Selection and publication share the registry lock. Exhausting any range
+  # must leave all four ranges (including pre-existing claims) unchanged.
+  reserve_port "${SWUBASE_DB_PORT}"
+  reserve_port "${SWUBASE_BACKEND_PORT}"
+  reserve_port "${SWUBASE_CROSSFIRE_PORT}"
+  reserve_port "${SWUBASE_FRONTEND_PORT}"
   write_current_state
 }
 
@@ -830,7 +846,8 @@ ensure_current_state() {
       # Upgrade older local state without replacing its database or app ports.
       if [[ -z "${SWUBASE_CROSSFIRE_PORT:-}" ]]; then
         require_command ss
-        SWUBASE_CROSSFIRE_PORT=$(claim_port crossfire "${SWUBASE_WORKTREE_CROSSFIRE_PORT_START}" "${SWUBASE_WORKTREE_CROSSFIRE_PORT_END}")
+        SWUBASE_CROSSFIRE_PORT=$(find_available_port crossfire "${SWUBASE_WORKTREE_CROSSFIRE_PORT_START}" "${SWUBASE_WORKTREE_CROSSFIRE_PORT_END}")
+        reserve_port "${SWUBASE_CROSSFIRE_PORT}"
       fi
       write_current_state
       return 0
@@ -1455,57 +1472,109 @@ print_logs() {
   esac
 }
 
+prune_plan() {
+  local serve
+  serve=$(access_config_value SWUBASE_WORKTREE_ACCESS_TAILSCALE_SERVE false)
+  SWUBASE_WORKTREE_ACCESS_TAILSCALE_SERVE="${serve}" \
+  bun --no-env-file "${SWUBASE_WORKTREE_LIB_DIR}/prune-plan.ts" \
+    "${SWUBASE_WORKTREE_STATE_ROOT}" "${SWUBASE_WORKTREE_REPOSITORY_DIR}" \
+    "${SWUBASE_WORKTREE_DB_PORT_START}-${SWUBASE_WORKTREE_DB_PORT_END}" \
+    "${SWUBASE_WORKTREE_BACKEND_PORT_START}-${SWUBASE_WORKTREE_BACKEND_PORT_END}" \
+    "${SWUBASE_WORKTREE_CROSSFIRE_PORT_START}-${SWUBASE_WORKTREE_CROSSFIRE_PORT_END}" \
+    "${SWUBASE_WORKTREE_FRONTEND_PORT_START}-${SWUBASE_WORKTREE_FRONTEND_PORT_END}"
+}
+
 remove_stale_worktree() {
-  local worktree_id=$1
-  local registry_file="${SWUBASE_WORKTREE_REGISTRY_DIR}/${worktree_id}.env"
+  local SWUBASE_WORKTREE_ID=$1 fingerprint=$2 SWUBASE_WORKTREE_PATH_HASH=$3
+  local SWUBASE_DB_PORT=$4 SWUBASE_BACKEND_PORT=$5 SWUBASE_CROSSFIRE_PORT=$6 SWUBASE_FRONTEND_PORT=$7
+  local SWUBASE_WORKTREE_PUBLIC_HOST=$8 SWUBASE_WORKTREE_TAILSCALE_SERVE=$9
+  local SWUBASE_DB_CONTAINER="swubase-db-${SWUBASE_WORKTREE_ID}"
+  local SWUBASE_DB_VOLUME="swubase-db-data-${SWUBASE_WORKTREE_ID}"
+  local registry_file="${SWUBASE_WORKTREE_REGISTRY_DIR}/${SWUBASE_WORKTREE_ID}.env"
+  local container volume
 
-  [[ -f "${registry_file}" ]] || return 0
-  unset SWUBASE_CROSSFIRE_PORT
-  # shellcheck disable=SC1090
-  source "${registry_file}"
-
-  disable_tailscale_serve_mapping
-
-  if docker container inspect "${SWUBASE_DB_CONTAINER}" >/dev/null 2>&1; then
-    [[ "$(docker_label container "${SWUBASE_DB_CONTAINER}" com.swubase.worktree-id)" == "${SWUBASE_WORKTREE_ID}" ]] \
+  regular_registry_file "${registry_file}" || return 0
+  [[ "$(sha256_file "${registry_file}")" == "${fingerprint}" ]] || return 0
+  # Distinguish an absent Docker resource from a failed inspection. Verify
+  # both labels on both resources before making any change to either one.
+  container=$(docker container ls --all --quiet --no-trunc --filter "name=^/${SWUBASE_DB_CONTAINER}$")
+  volume=$(docker volume ls --quiet --filter "name=^${SWUBASE_DB_VOLUME}$")
+  if [[ -n "${container}" ]]; then
+    [[ "$(docker_label container "${container}" com.swubase.worktree-id)" == "${SWUBASE_WORKTREE_ID}" \
+      && "$(docker_label container "${container}" com.swubase.worktree-path-hash)" == "${SWUBASE_WORKTREE_PATH_HASH}" ]] \
       || fail "Refusing to prune unowned container '${SWUBASE_DB_CONTAINER}'."
-    docker rm -f "${SWUBASE_DB_CONTAINER}" >/dev/null
   fi
-  if docker volume inspect "${SWUBASE_DB_VOLUME}" >/dev/null 2>&1; then
-    [[ "$(docker_label volume "${SWUBASE_DB_VOLUME}" com.swubase.worktree-id)" == "${SWUBASE_WORKTREE_ID}" ]] \
+  if [[ -n "${volume}" ]]; then
+    [[ "${volume}" == "${SWUBASE_DB_VOLUME}" \
+      && "$(docker_label volume "${volume}" com.swubase.worktree-id)" == "${SWUBASE_WORKTREE_ID}" \
+      && "$(docker_label volume "${volume}" com.swubase.worktree-path-hash)" == "${SWUBASE_WORKTREE_PATH_HASH}" ]] \
       || fail "Refusing to prune unowned volume '${SWUBASE_DB_VOLUME}'."
-    docker volume rm "${SWUBASE_DB_VOLUME}" >/dev/null
+  fi
+  if port_owned_by "${SWUBASE_FRONTEND_PORT}" "${SWUBASE_WORKTREE_ID}"; then
+    disable_tailscale_serve_mapping
+  fi
+  if [[ -n "${container}" ]]; then
+    docker rm -f "${container}" >/dev/null
+  fi
+  if [[ -n "${volume}" ]]; then
+    docker volume rm "${volume}" >/dev/null
   fi
 
-  release_current_ports
-  rm -f -- "${registry_file}"
+  check_registry_lock
+  release_current_ports prune
+  rm -- "${registry_file}"
 }
 
 prune_stale_worktrees() {
-  local confirmed=${1:-false}
-  local registry_file worktree_id stale_ids=()
+  local confirmed=$1 plan entry kind key owner details
+  local -a candidates=() fields=()
+  require_command bun
+  plan=$(prune_plan)
+  while IFS= read -r entry; do
+    [[ -n "${entry}" ]] || continue
+    IFS=$'\t' read -r kind key owner details <<< "${entry}"
+    case "${kind}" in
+      stale)
+        printf 'Stale worktree resources: %s\n' "${key}"
+        ;;
+      orphan)
+        port_is_in_use "${key}" && continue
+        printf 'Orphan reservation: %s/%s (port %s, owner %s)\n' "${SWUBASE_WORKTREE_PORT_REGISTRY_DIR}" "${key}" "${key}" "${owner}"
+        ;;
+      *) fail "Unexpected prune plan." ;;
+    esac
+    candidates+=("${entry}")
+  done <<< "${plan}"
 
-  shopt -s nullglob
-  for registry_file in "${SWUBASE_WORKTREE_REGISTRY_DIR}"/*.env; do
-    worktree_id=$(basename -- "${registry_file}" .env)
-    registry_record_is_live "${worktree_id}" || stale_ids+=("${worktree_id}")
-  done
-  shopt -u nullglob
-
-  if (( ${#stale_ids[@]} == 0 )); then
+  if (( ${#candidates[@]} == 0 )); then
     log_info "No stale SWUBASE worktree resources were found."
     return 0
   fi
-
-  printf '%s\n' "Stale worktree resources:"
-  printf '  %s\n' "${stale_ids[@]}"
   if [[ "${confirmed}" != true ]]; then
-    printf '%s\n' "Run 'scripts/worktree-dev/swubase-worktree-dev prune --yes' to remove only these labelled resources."
+    printf '%s\n' "Run 'scripts/worktree-dev/swubase-worktree-dev prune --yes' to remove verified stale resources and orphan reservations."
     return 0
   fi
 
-  for worktree_id in "${stale_ids[@]}"; do
-    log_info "Pruning stale worktree '${worktree_id}'."
-    remove_stale_worktree "${worktree_id}"
+  # Recompute under the same lock. Never expand the set printed above or
+  # turn a newly removed stale worktree into a source of orphan candidates.
+  check_registry_lock
+  plan=$(prune_plan)
+  for entry in "${candidates[@]}"; do
+    if ! grep -Fxq -- "${entry}" <<< "${plan}"; then
+      log_warning "Skipping a changed reservation or worktree."
+      continue
+    fi
+    IFS=$'\t' read -r -a fields <<< "${entry}"
+    if [[ "${fields[0]}" == stale ]]; then
+      remove_stale_worktree "${fields[@]:1}"
+    else
+      key=${fields[1]}
+      owner=${fields[2]}
+      port_is_in_use "${key}" && continue
+      check_registry_lock
+      [[ ! -e "${SWUBASE_WORKTREE_REGISTRY_DIR}/${owner}.env" && ! -L "${SWUBASE_WORKTREE_REGISTRY_DIR}/${owner}.env" ]] || continue
+      port_owned_by "${key}" "${owner}" || continue
+      rm -- "${SWUBASE_WORKTREE_PORT_REGISTRY_DIR}/${key}"
+    fi
   done
 }

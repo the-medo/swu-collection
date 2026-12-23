@@ -21,7 +21,7 @@ Commands:
   logs [database|backend|frontend|crossfire|all]
                              Show recent logs for this worktree only.
   down [--purge-data]        Stop app processes and PostgreSQL; retain data by default.
-  prune [--yes]              List or remove stale labelled worktree resources.
+  prune [--yes]              List or remove stale worktrees and orphan port reservations.
   configure-access [options] Set/show this machine's localhost, HTTPS proxy, or Tailscale Serve profile.
 
 Dump selection for setup/up/refresh-db:
@@ -137,6 +137,7 @@ main() {
       stop_current_worktree "${purge_data}"
       ;;
     prune)
+      [[ $# -le 1 ]] || fail "prune accepts only --yes."
       case "${1:-}" in
         "")
           prune_stale_worktrees false
