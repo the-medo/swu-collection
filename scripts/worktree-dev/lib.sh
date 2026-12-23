@@ -9,7 +9,6 @@
 set -Eeuo pipefail
 
 readonly SWUBASE_WORKTREE_POSTGRES_IMAGE="${SWUBASE_WORKTREE_POSTGRES_IMAGE:-postgres:16-alpine}"
-readonly SWUBASE_WORKTREE_POSTGRES_MAJOR="16"
 readonly SWUBASE_WORKTREE_DB_PASSWORD="password"
 readonly SWUBASE_WORKTREE_DB_PORT_START="5442"
 readonly SWUBASE_WORKTREE_DB_PORT_END="5499"
@@ -880,8 +879,9 @@ assert_current_volume_ownership() {
 wait_for_database() {
   local attempt
 
+  # The image starts a temporary socket-only server during initdb. Wait for the final server.
   for attempt in {1..60}; do
-    if docker exec "${SWUBASE_DB_CONTAINER}" pg_isready -U postgres >/dev/null 2>&1; then
+    if docker exec "${SWUBASE_DB_CONTAINER}" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1; then
       return 0
     fi
     sleep 1
@@ -932,118 +932,41 @@ start_database_container() {
   wait_for_database
 }
 
-configuration_value() {
-  local key=$1
-  local default_value=$2
-  local dotenv_file="${SWUBASE_WORKTREE_REPOSITORY_DIR}/.env"
-  local value="${!key:-}"
-
-  if [[ -z "${value}" ]]; then
-    value=$(dotenv_value "${dotenv_file}" "${key}" || true)
-  fi
-  printf '%s\n' "${value:-${default_value}}"
-}
-
-manifest_value() {
-  local manifest_file=$1
-  local key=$2
-
-  MANIFEST_FILE="${manifest_file}" MANIFEST_KEY="${key}" bun -e '
-const manifest = JSON.parse(await Bun.file(process.env.MANIFEST_FILE).text());
-const value = manifest[process.env.MANIFEST_KEY];
-if (typeof value !== "string" && typeof value !== "number") process.exit(2);
-process.stdout.write(String(value));
-'
-}
-
-assert_same_url_origin() {
-  local expected_base_url=$1
-  local actual_url=$2
-
-  EXPECTED_BASE_URL="${expected_base_url}" ACTUAL_URL="${actual_url}" bun -e '
-const expected = new URL(process.env.EXPECTED_BASE_URL);
-const actual = new URL(process.env.ACTUAL_URL);
-if (expected.protocol !== "https:" || actual.protocol !== "https:" || expected.origin !== actual.origin) process.exit(1);
-'
-}
-
-download_url_to_file() {
-  local url=$1
-  local target_file=$2
-  local expected_base_url=$3
-  local effective_url
-
-  effective_url=$(curl \
-    --fail \
-    --silent \
-    --show-error \
-    --location \
-    --proto '=https' \
-    --proto-redir '=https' \
-    --output "${target_file}" \
-    --write-out '%{url_effective}' \
-    "${url}")
-  assert_same_url_origin "${expected_base_url}" "${effective_url}" \
-    || fail "Refusing redirect outside the configured sanitized-dump public origin."
-}
-
 download_sanitized_dump() (
   set -Eeuo pipefail
   require_command bun
   require_command curl
   require_command sha256sum
 
-  local public_base_url manifest_key manifest_url manifest_file
-  local artifact_url artifact_sha256 artifact_size manifest_format_version postgres_major cache_file temporary_file
-
-  public_base_url=$(configuration_value REMOTE_DEV_SANITIZED_PUBLIC_BASE_URL "https://images.swubase.com")
-  manifest_key=$(configuration_value REMOTE_DEV_SANITIZED_MANIFEST_R2_KEY "data/development/sanitized/swubase-clean-db.manifest.json")
-  public_base_url=${public_base_url%/}
-  manifest_key=${manifest_key#/}
-  manifest_url="${public_base_url}/${manifest_key}"
-  manifest_file=$(mktemp "${SWUBASE_WORKTREE_DUMP_CACHE_DIR}/manifest.XXXXXX.json")
-  trap 'rm -f -- "${manifest_file:-}" "${temporary_file:-}"' EXIT
-
+  local metadata artifact_url artifact_sha256 artifact_size cache_file temporary_file status
   log_info "Downloading sanitized dump manifest."
-  download_url_to_file "${manifest_url}" "${manifest_file}" "${public_base_url}"
-  artifact_url=$(manifest_value "${manifest_file}" artifactUrl) \
-    || fail "Sanitized dump manifest does not contain artifactUrl."
-  artifact_sha256=$(manifest_value "${manifest_file}" sha256) \
-    || fail "Sanitized dump manifest does not contain sha256."
-  artifact_size=$(manifest_value "${manifest_file}" sizeBytes) \
-    || fail "Sanitized dump manifest does not contain sizeBytes."
-  manifest_format_version=$(manifest_value "${manifest_file}" formatVersion) \
-    || fail "Sanitized dump manifest does not contain formatVersion."
-  postgres_major=$(manifest_value "${manifest_file}" postgresMajor) \
-    || fail "Sanitized dump manifest does not contain postgresMajor."
-
-  [[ "${artifact_sha256}" =~ ^[0-9a-f]{64}$ ]] \
-    || fail "Sanitized dump manifest contains an invalid SHA-256 checksum."
-  [[ "${artifact_size}" =~ ^[0-9]+$ ]] \
-    || fail "Sanitized dump manifest contains an invalid sizeBytes value."
-  [[ "${manifest_format_version}" == 1 ]] \
-    || fail "Sanitized dump manifest format is not supported."
-  [[ "${postgres_major}" == "${SWUBASE_WORKTREE_POSTGRES_MAJOR}" ]] \
-    || fail "Sanitized dump requires PostgreSQL ${postgres_major}, but this worktree uses ${SWUBASE_WORKTREE_POSTGRES_MAJOR}."
-  assert_same_url_origin "${public_base_url}" "${artifact_url}" \
-    || fail "Sanitized dump manifest points outside the configured public origin."
+  metadata=$(cd -- "${SWUBASE_WORKTREE_REPOSITORY_DIR}" && bun scripts/worktree-dev/read-sanitized-manifest.ts) \
+    || fail "Could not verify the public sanitized dump manifest."
+  IFS=$'\t' read -r artifact_url artifact_sha256 artifact_size <<< "${metadata}"
 
   cache_file="${SWUBASE_WORKTREE_DUMP_CACHE_DIR}/${artifact_sha256}.dmp"
-  if [[ -f "${cache_file}" && "$(sha256_file "${cache_file}")" == "${artifact_sha256}" ]]; then
+  if [[ -f "${cache_file}" \
+    && "$(wc -c < "${cache_file}" | tr -d ' ')" == "${artifact_size}" \
+    && "$(sha256_file "${cache_file}")" == "${artifact_sha256}" ]]; then
     printf '%s\n' "${cache_file}"
     return 0
   fi
 
   temporary_file=$(mktemp "${SWUBASE_WORKTREE_DUMP_CACHE_DIR}/dump.XXXXXX.dmp")
-  log_info "Downloading verified sanitized database dump."
-  download_url_to_file "${artifact_url}" "${temporary_file}" "${public_base_url}"
+  trap 'rm -f -- "${temporary_file}"' EXIT
+  log_info "Downloading public sanitized database dump."
+  # Reject redirects before following them, even to another HTTPS host.
+  status=$(curl --disable --fail --silent --show-error --proto '=https' --globoff \
+    --output "${temporary_file}" --write-out '%{http_code}' "${artifact_url}") \
+    || fail "Could not download the public sanitized dump."
+  [[ "${status}" == 200 ]] || fail "Expected HTTP 200 for the sanitized dump, got ${status}."
   [[ "$(wc -c < "${temporary_file}" | tr -d ' ')" == "${artifact_size}" ]] \
     || fail "Downloaded sanitized dump size does not match its manifest."
   [[ "$(sha256_file "${temporary_file}")" == "${artifact_sha256}" ]] \
     || fail "Downloaded sanitized dump checksum does not match its manifest."
 
   mv -- "${temporary_file}" "${cache_file}"
-  temporary_file=""
+  trap - EXIT
   printf '%s\n' "${cache_file}"
 )
 
@@ -1458,7 +1381,7 @@ print_status() {
   if docker container inspect "${SWUBASE_DB_CONTAINER}" >/dev/null 2>&1; then
     assert_current_container_ownership
     container_status=$(docker inspect --format '{{.State.Status}}' "${SWUBASE_DB_CONTAINER}")
-    if [[ "${container_status}" == running ]] && docker exec "${SWUBASE_DB_CONTAINER}" pg_isready -U postgres >/dev/null 2>&1; then
+    if [[ "${container_status}" == running ]] && docker exec "${SWUBASE_DB_CONTAINER}" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1; then
       database_health="ready"
     fi
   fi

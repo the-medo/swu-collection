@@ -12,6 +12,7 @@ Usage:
   scripts/worktree-dev/swubase-worktree-dev <command> [options]
 
 Commands:
+  download-dump              Verify and cache the public sanitized dump. Print its path.
   setup [--dump PATH]        Create/reuse this worktree's PostgreSQL database.
   up [--dump PATH]           Set up the database, then start application services.
   start                      Start application services for an existing database.
@@ -80,6 +81,10 @@ main() {
   trap release_registry_lock EXIT
 
   case "${command}" in
+    download-dump)
+      [[ $# -eq 0 ]] || fail "download-dump does not accept options."
+      download_sanitized_dump
+      ;;
     setup)
       parse_dump_option "$@"
       ensure_current_state

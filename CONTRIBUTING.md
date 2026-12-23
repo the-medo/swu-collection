@@ -27,6 +27,12 @@ checksum-verified public sanitized dump:
 .\setup-local-db.ps1
 ```
 
+The [developers page](https://swubase.com/developers) shows the download and
+manifest links after SWUBase sign-in. The files are public. Linux/WSL agents can
+run `scripts/worktree-dev/bootstrap-worktree.sh` without an account or storage
+credentials. For just the verified file, use
+`scripts/worktree-dev/swubase-worktree-dev download-dump`.
+
 The Linux/WSL command keeps a healthy database on repeated runs. Use
 `scripts/worktree-dev/swubase-worktree-dev refresh-db` only when you explicitly
 want to replace it. See [`scripts/worktree-dev/README.md`](scripts/worktree-dev/README.md)

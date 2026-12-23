@@ -16,7 +16,10 @@ const Footer: React.FC = () => {
               <p className="text-center md:text-left">© {currentYear} swubase.com</p>
             </div>
             <SocialButtons location="footer" />
-            <div className="flex gap-4 items-center">
+            <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
+              <Link to="/developers" className="hover:text-foreground">
+                Developers
+              </Link>
               <Link to="/support" className="hidden hover:text-foreground md:block">
                 Support SWUBASE
               </Link>

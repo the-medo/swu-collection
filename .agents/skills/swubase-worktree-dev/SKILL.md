@@ -16,9 +16,22 @@ For a newly created worktree, use the standard bootstrap first:
 scripts/worktree-dev/bootstrap-worktree.sh
 ```
 
-It installs root/frontend dependencies and provisions this worktree's database,
-but deliberately does not copy `.env` or start the app. Supplying working local
-authentication is part of setting up a usable development worktree.
+Bootstrap installs dependencies and provisions this worktree's database.
+Run it directly, even on a headless agent without a login or `.env`. When a
+restore is needed, setup prefers `--dump`, `SWUBASE_DEV_DUMP_PATH`, then an
+ignored `pg-dump.dmp`. Otherwise it fetches the public sanitized manifest from
+`dev-data.swubase.com` and verifies the immutable dump automatically. Only use
+trusted development dumps as local overrides. The website's sign-in prompt
+is for manual links only.
+
+To check downloads or prefetch without starting Docker or changing any database,
+run `scripts/worktree-dev/swubase-worktree-dev download-dump`. It always reads
+the public manifest and prints a verified local cache path. Never use `refresh-db`
+as a connectivity test. If verification fails, diagnose the public source using
+`swubase-development-data`. Do not request private bucket access.
+
+Bootstrap does not copy `.env` or start the app. Application sign-in needs
+separate development configuration.
 
 Before starting the app, inspect the source checkout's existing development
 configuration. Reuse its reviewed development `.env` or merge the needed values

@@ -60,12 +60,31 @@ The command selects its data source in this order:
 1. `--dump /path/to/pg-dump.dmp`;
 2. `SWUBASE_DEV_DUMP_PATH`;
 3. ignored `pg-dump.dmp` in the worktree root;
-4. the public sanitized manifest at `images.swubase.com`.
+4. the public sanitized manifest on `dev-data.swubase.com` configured in [developmentDump.ts](../../server/lib/developmentDump.ts).
 
-The public path requires no R2 credential. The manifest points at an immutable
-dump object, and the downloader verifies its HTTPS origin, size, PostgreSQL
-major version, and SHA-256 before restoring. Raw Coolify backups are never
-downloaded by this tooling.
+No login, R2 keys or running application are required. The downloader rejects
+redirects and verifies the format, PostgreSQL major version, HTTPS origin,
+immutable generation path, size and SHA-256. Only supply trusted development
+dumps as local overrides. They bypass the manifest.
+
+To prefetch or check the public source without creating or replacing a database,
+run this from the checkout after installing dependencies.
+
+```bash
+scripts/worktree-dev/swubase-worktree-dev download-dump
+```
+
+This command ignores local dump overrides. It reads the current manifest,
+checks the shared per-user cache by SHA-256 and prints the verified file path
+on stdout. A warm cache still needs a reachable manifest. To reuse a previously
+verified file offline, pass its path to `setup --dump`. Keep the dump outside Git.
+
+The [developers page](https://swubase.com/developers) shows manual links after
+sign-in. The files themselves are public. For a planned host migration, set
+`REMOTE_DEV_SANITIZED_PUBLIC_BASE_URL` and, if needed,
+`REMOTE_DEV_SANITIZED_MANIFEST_R2_KEY` in the environment or local `.env`.
+Verify the new origin before switching defaults. The CLI has no fallback to
+a different origin, the mutable compatibility file or private backups.
 
 Run `refresh-db` only to intentionally replace existing local development data:
 
@@ -155,6 +174,16 @@ container, volume, ports, generated JetBrains data source, and generated state.
 `prune` lists stale resources;
 `prune --yes` removes only the listed labelled resources after their worktree is
 no longer live.
+
+## Download checks
+
+Run these offline tests from the repository root to verify manifest rejection,
+redirect handling, integrity checks and cache reuse.
+
+```bash
+bun test server/lib/developmentDump.test.ts server/routes/developers.test.ts
+scripts/worktree-dev/test-download-dump.sh
+```
 
 ## Opt-in integration test
 

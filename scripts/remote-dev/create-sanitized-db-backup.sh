@@ -259,6 +259,16 @@ require_config_value R2_ACCESS_KEY_ID
 require_config_value R2_SECRET_ACCESS_KEY
 require_config_value R2_ENDPOINT
 require_config_value REMOTE_DEV_R2_BUCKET
+[[ "${REMOTE_DEV_R2_BUCKET}" != swu-backups ]] || fail "Refusing to publish to the private backup bucket."
+if [[ "${source_name}" == r2 ]]; then
+  require_config_value REMOTE_DEV_RAW_R2_BUCKET
+  require_config_value REMOTE_DEV_RAW_R2_ACCESS_KEY_ID
+  require_config_value REMOTE_DEV_RAW_R2_SECRET_ACCESS_KEY
+  [[ "${REMOTE_DEV_RAW_R2_BUCKET}" != "${REMOTE_DEV_R2_BUCKET}" ]] \
+    || fail "Raw and sanitized buckets must be separate."
+  [[ "${REMOTE_DEV_RAW_R2_ACCESS_KEY_ID}" != "${R2_ACCESS_KEY_ID}" ]] \
+    || fail "Use separate read-only credentials for raw backups."
+fi
 require_config_value REMOTE_DEV_SANITIZED_R2_KEY
 require_config_value REMOTE_DEV_SANITIZED_MANIFEST_R2_KEY
 require_config_value REMOTE_DEV_SANITIZED_PUBLIC_BASE_URL
@@ -432,7 +442,7 @@ echo "Uploading immutable sanitized dump generation to R2."
 r2_aws s3 cp \
   "$(r2_work_file "${work_directory}/swubase-clean-db.dmp")" \
   "s3://${REMOTE_DEV_R2_BUCKET}/${immutable_key}" \
-  --cache-control 'public, max-age=31536000, immutable' \
+  --cache-control 'no-store' \
   --only-show-errors
 uploaded_size=$(r2_aws s3api head-object \
   --bucket "${REMOTE_DEV_R2_BUCKET}" \
@@ -448,7 +458,7 @@ echo "Updating compatibility sanitized dump key."
 r2_aws s3 cp \
   "$(r2_work_file "${work_directory}/swubase-clean-db.dmp")" \
   "s3://${REMOTE_DEV_R2_BUCKET}/${sanitized_key}" \
-  --cache-control 'no-cache' \
+  --cache-control 'no-store' \
   --only-show-errors
 
 # Uploading this last atomically points consumers at a completely uploaded,
@@ -458,7 +468,7 @@ r2_aws s3 cp \
   "$(r2_work_file "${manifest_file}")" \
   "s3://${REMOTE_DEV_R2_BUCKET}/${manifest_key}" \
   --content-type application/json \
-  --cache-control 'no-cache' \
+  --cache-control 'no-store' \
   --only-show-errors
 r2_aws s3api head-object \
   --bucket "${REMOTE_DEV_R2_BUCKET}" \
