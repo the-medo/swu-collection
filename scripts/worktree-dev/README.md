@@ -96,7 +96,9 @@ scripts/worktree-dev/swubase-worktree-dev refresh-db
 
 Frontend ports are reserved from `5173` through `5180`; this is a hard cap of
 eight concurrent worktrees. Backend and database ports are dynamically reserved
-and always bind to `127.0.0.1`.
+and always bind to `127.0.0.1`. Setup selects all four ports under the registry
+lock before writing any reservations. If all eight frontend slots are taken,
+setup leaves existing claims intact and creates no partial reservations.
 
 By default, every developer uses the localhost-only access profile:
 
@@ -171,9 +173,34 @@ separate worker; Vite's development configuration is not production deployment.
 `down` stops processes and PostgreSQL but retains the labelled database volume
 for a quick restart. `down --purge-data` removes only this worktree's labelled
 container, volume, ports, generated JetBrains data source, and generated state.
-`prune` lists stale resources;
-`prune --yes` removes only the listed labelled resources after their worktree is
-no longer live.
+
+Run a dry run first and review each worktree and reservation before confirming.
+The registry is shared across checkouts on this machine.
+
+```bash
+scripts/worktree-dev/swubase-worktree-dev prune
+scripts/worktree-dev/swubase-worktree-dev prune --yes
+```
+
+The preview lists stale registered worktrees separately from orphan reservation
+files, showing each file's path, port and owner. An interrupted setup can leave
+`ports/<port>` without a corresponding `worktrees/<owner>.env` in
+`${XDG_STATE_HOME:-$HOME/.local/state}/swubase/worktree-dev`. A reservation
+alone never authorizes removing a Docker resource or changing a Serve route.
+
+`--yes` scans again under the registry lock and rechecks ownership before
+removal. Only a regular file in a managed port range with a single generated
+owner ID can qualify. The launcher checks registry references, Git
+worktrees and local state, TCP listeners, Docker containers and volumes, and
+Tailscale Serve routes. It skips symbolic links, hard links, malformed files
+and conflicting claims. Pruning requires Bun. Checking orphan reservations also
+requires access to Docker and to Tailscale Serve when installed or enabled.
+If a required check fails, resolve the reported problem and rerun the preview.
+Cleanup of a stale registered worktree still requires matching Docker ownership
+labels and an exact match before disabling its Serve proxy.
+
+Run `scripts/worktree-dev/test-prune.sh` for offline regression checks using a
+temporary Git repository, private registry and simulated service probes.
 
 ## Download checks
 
@@ -195,7 +222,8 @@ scripts/worktree-dev/test-concurrent-worktrees.sh
 ```
 
 This test creates two temporary detached Git worktrees and labelled PostgreSQL
-containers. It restores an empty, local custom-format fixture dump, verifies
+containers. The fixture database uses temporary memory-backed storage. The
+test restores an empty, local custom-format fixture dump, verifies
 that their database resources, ports, and cookie prefixes differ, writes a
 sentinel only to one database, then purges it while ensuring the other remains
 ready. It also checks legacy worker-port upgrade, starts two managed Crossfire
