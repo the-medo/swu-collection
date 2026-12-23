@@ -10,7 +10,12 @@ trap 'rm -rf -- "$tmp"' EXIT
 work_directory="$tmp/destination"
 local_dir="$tmp/backup directory"
 mkdir -p "$local_dir" "$work_directory"
-REMOTE_DEV_R2_BUCKET=test-bucket
+REMOTE_DEV_R2_BUCKET=output-bucket
+R2_ACCESS_KEY_ID=output-key
+R2_SECRET_ACCESS_KEY=output-secret
+REMOTE_DEV_RAW_R2_BUCKET=test-bucket
+REMOTE_DEV_RAW_R2_ACCESS_KEY_ID=read-key
+REMOTE_DEV_RAW_R2_SECRET_ACCESS_KEY=read-secret
 id=a1b2c3d4e5f6g7h8i9j0k1l2
 current="pg-dump-postgres-100-$id.dmp"
 for name in pg-dump-postgres-8 pg-dump-postgres-99.dmp "$current" \
@@ -52,6 +57,7 @@ check_result 101 newer
 
 r2_work_file() { printf '%s' "$1"; }
 r2_aws() {
+  [[ $R2_ACCESS_KEY_ID == read-key && $R2_SECRET_ACCESS_KEY == read-secret ]] || fail "Wrong input credentials"
   case "$1 $2" in
     's3api list-objects-v2')
       [[ $4 == test-bucket && $6 == 'raw prefix/' ]] || fail "Incorrect R2 listing scope"
@@ -80,4 +86,5 @@ listing+=$'raw prefix/pg-dump-postgres-99\n'
 expect_failure select_r2_backup 'raw prefix'
 listing=$'None\n'
 expect_failure select_r2_backup 'raw prefix'
+[[ $R2_ACCESS_KEY_ID == output-key && $R2_SECRET_ACCESS_KEY == output-secret ]] || fail "Output credentials changed"
 echo "Backup selection tests passed."

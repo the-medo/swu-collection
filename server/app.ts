@@ -8,6 +8,7 @@ import { battlefieldsRoute } from './routes/battlefields.ts';
 import { canvasesRoute } from './routes/canvases.ts';
 import { battlefieldPresetsRoute } from './routes/battlefield-presets.ts';
 import { Hono } from 'hono';
+import { developersRoute } from './routes/developers.ts';
 import { discussionsRoute } from './routes/discussions.ts';
 import { requestLogger } from './lib/ws/requestLogger.ts';
 import { messagesRoute } from './routes/messages.ts';
@@ -296,6 +297,7 @@ const apiRoutes = app
   .route('/world', worldRoute)
   .route('/collection', collectionRoute)
   .route('/deck', deckRoute)
+  .route('/developers', developersRoute)
   .route('/discussions', discussionsRoute)
   .route('/deck-folders', deckFoldersRoute)
   .route('/crossfire', crossfireRoute)

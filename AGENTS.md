@@ -76,8 +76,18 @@ Gateway, that is the remote IDE/backend machine.
 
 ## Development data and external configuration
 
-Only the public sanitized-dump manifest may be downloaded by a worktree. Raw
-Coolify backups, their server paths, and R2 write credentials are server-only.
+Agents can run `scripts/worktree-dev/bootstrap-worktree.sh` unattended. When
+a new database needs a dump and there is no local override, setup downloads
+the public sanitized manifest and its immutable generation from
+`dev-data.swubase.com`, verifies the size and SHA-256, then restores it.
+No browser, SWUBase login, token, R2 credentials or development `.env`
+are needed for this step.
+
+To fetch and verify the latest sanitized dump without touching a database, run
+`scripts/worktree-dev/swubase-worktree-dev download-dump`. Use the printed
+cache path for an explicit local override. Never restore the mutable latest
+copy, bypass verification or fall back to a raw backup if a download fails.
+Raw Coolify backups, their server paths and R2 write credentials are server-only.
 
 Development `.env` values may intentionally point to development external
 services such as Discord. Do not add silent production fallbacks or invent

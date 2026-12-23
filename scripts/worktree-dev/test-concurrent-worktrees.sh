@@ -199,8 +199,9 @@ cleanup() {
 wait_for_fixture_database() {
   local attempt
 
+  # The image starts a temporary socket-only server during initdb. Wait for the final server.
   for attempt in {1..30}; do
-    if docker exec "${fixture_container}" pg_isready -U postgres -d postgres >/dev/null 2>&1; then
+    if docker exec "${fixture_container}" pg_isready -h 127.0.0.1 -U postgres -d postgres >/dev/null 2>&1; then
       return 0
     fi
     sleep 1
@@ -421,7 +422,7 @@ main() {
   assert_file_contains "${second_datasource_local_file}" \
     "SWUBASE local (${second_id})" \
     "Second generated JetBrains local datasource remains after first purge"
-  docker exec "${second_container}" pg_isready -U postgres -d "${second_database}" >/dev/null \
+  docker exec "${second_container}" pg_isready -h 127.0.0.1 -U postgres -d "${second_database}" >/dev/null \
     || fail "Second worktree database was affected by first-worktree cleanup."
 
   printf '%s\n' 'PASS: concurrent worktree Docker isolation and one-way cleanup verified.'

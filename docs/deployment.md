@@ -208,7 +208,8 @@ For an existing pasted Service, convert deliberately before enabling the workflo
 1. Pause its daily scheduled task and wait for any running cleanup to finish.
 2. Create a Git-backed application on the same server/project, pointing at `main`,
    with the maintainer Compose settings above. Leave domains and port mappings empty.
-3. Re-enter the existing R2 credentials/endpoint, `CLEAN_POSTGRES_PASSWORD` and
+3. Configure the [sanitized output credentials](#development-database-publishing),
+   R2 endpoint, `CLEAN_POSTGRES_PASSWORD` and
    server-only `REMOTE_DEV_RAW_BACKUP_HOST_DIR` through Coolify's environment UI.
    Verify the `/backups/raw` bind remains read-only. Never copy these into GitHub.
 4. Let the new application create its own `clean-postgres-data` volume. This is
@@ -222,6 +223,27 @@ For an existing pasted Service, convert deliberately before enabling the workflo
 6. Verify the first scheduled sanitized export and public manifest update before
    retiring the old resource. Copy the **new application's** authenticated deploy
    URL into `COOLIFY_WEBHOOK_MAINTAINER`, then verify its manual workflow deployment.
+
+## Development database publishing
+
+The scheduled sanitizer reads a local backup through its read-only mount.
+Keep Coolify's local copy until the job finishes. The producer's `R2_ACCESS_KEY_ID`
+and `R2_SECRET_ACCESS_KEY` need object read/write on `swu-development` only.
+Keep `swu-backups` private. For manual `--source r2` runs only, supply
+`REMOTE_DEV_RAW_R2_BUCKET`, `REMOTE_DEV_RAW_BACKUP_R2_PREFIX` and a separate
+read-only `REMOTE_DEV_RAW_R2_ACCESS_KEY_ID` and `REMOTE_DEV_RAW_R2_SECRET_ACCESS_KEY`
+in server-only configuration. Both operations use the same R2 endpoint.
+
+Before switching the scheduled job, verify its credentials and that only sanitized
+files are served at `https://dev-data.swubase.com`. Check the first new manifest's
+`generatedAt` against the run time and exercise an anonymous download with
+`scripts/worktree-dev/swubase-worktree-dev download-dump`. A seeded snapshot
+alone does not confirm that scheduled publishing works. The website and agents
+read the same public manifest. Remove stale origin overrides from the app and
+worktree environments. Old checkouts still pointing to `images.swubase.com`
+can set `REMOTE_DEV_SANITIZED_PUBLIC_BASE_URL=https://dev-data.swubase.com`.
+Do not redirect the old manifest across origins. Retire legacy objects separately
+after verifying consumers and checking the retention policy.
 
 ## Operation and recovery
 

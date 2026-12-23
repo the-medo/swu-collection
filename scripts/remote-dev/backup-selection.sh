@@ -40,12 +40,16 @@ select_local_backup() {
 }
 
 select_r2_backup() {
+  # Bash scopes these to this function and its r2_aws calls. Publishing uses
+  # the original sanitized-output credentials after this function returns.
+  local R2_ACCESS_KEY_ID="${REMOTE_DEV_RAW_R2_ACCESS_KEY_ID}"
+  local R2_SECRET_ACCESS_KEY="${REMOTE_DEV_RAW_R2_SECRET_ACCESS_KEY}"
   local prefix=${1#/} match selected_key
   prefix=${prefix%/}
 
   # Even an explicit timestamp can have an unknown execution ID.
   match=$(r2_aws s3api list-objects-v2 \
-    --bucket "${REMOTE_DEV_R2_BUCKET}" \
+    --bucket "${REMOTE_DEV_RAW_R2_BUCKET}" \
     --prefix "${prefix}/" \
     --query 'Contents[].Key' \
     --output text \
@@ -55,7 +59,7 @@ select_r2_backup() {
   source_backup_timestamp=${match%% *}
 
   r2_aws s3 cp \
-    "s3://${REMOTE_DEV_R2_BUCKET}/${selected_key}" \
+    "s3://${REMOTE_DEV_RAW_R2_BUCKET}/${selected_key}" \
     "$(r2_work_file "${work_directory}/raw-backup.dmp")" \
     --only-show-errors
   [[ -s ${work_directory}/raw-backup.dmp ]] || fail "The downloaded backup is empty or missing."
