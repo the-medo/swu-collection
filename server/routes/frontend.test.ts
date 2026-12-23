@@ -16,8 +16,13 @@ for (const method of ['GET', 'HEAD']) {
     '/decks/missing.sql.gz',
     '/users/missing.sql',
     '/users/missing.dump',
+    '/users/a.b',
+    '/users/a.b/calendar',
+    '/users/a.b/tournaments',
+    '/cards/detail/card.name',
     '/cards/detail/missing.png',
     '/artists/missing.js',
+    '/artists/missing.sql',
     '/assets/missing.js',
     '/assets/missing.css?v=1.2',
     '/assets/missing',
@@ -50,9 +55,9 @@ for (const method of ['GET', 'HEAD']) {
     '/cards/detail/332nd-stalwart?cardVariantId=one.two',
     '/tournaments/10000000-0000-4000-8000-000000000002/decks',
     '/artists/a.b.%20smith',
-    '/cards/detail/card.name',
-    '/users/a.b',
-    '/users/a.b/calendar',
+    '/users/abc123',
+    '/users/abc123/calendar',
+    '/users/abc123/tournaments',
   ])(`${method} %s keeps the app shell when metadata is unavailable`, async path => {
     spyOn(routeMatcher, 'matchRouteAndFetchMetaTags').mockResolvedValue(null);
     const response = await app.request(path, { method });

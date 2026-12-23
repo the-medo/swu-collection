@@ -394,23 +394,19 @@ if (process.env.NODE_ENV !== 'production') {
   app.get('/index.html', serveStatic({ root: './frontend' }));
 }
 
-// Only disambiguate dotted page parameters after trying real files. A known
-// asset or backup suffix still denotes a file, even under a page prefix.
+// Artist keys preserve punctuation. After a static miss, allow initials in
+// artist names while treating known asset and backup suffixes as files.
 const backupExtensions = new Set(['sql', 'sqlite', 'sqlite3', 'db', 'bak', 'backup', 'dump']);
 
-function isDottedPage(pathname: string) {
+function isDottedArtistPage(pathname: string) {
   const page = pathname.toLowerCase().replace(/\/$/, '');
+  if (!/^\/artists\/[^/]+$/.test(page)) return false;
   const extension = page.slice(page.lastIndexOf('.') + 1);
-  if (Object.hasOwn(mimes, extension) || backupExtensions.has(extension)) return false;
-  return (
-    /^\/artists\/[^/]+$/.test(page) ||
-    /^\/cards\/detail\/[^/]+$/.test(page) ||
-    /^\/users\/[^/]+(?:\/(?:calendar|tournaments))?$/.test(page)
-  );
+  return !Object.hasOwn(mimes, extension) && !backupExtensions.has(extension);
 }
 
 app.get('*', c => {
-  if (isDottedPage(c.req.path)) return c.html(indexHtml);
+  if (isDottedArtistPage(c.req.path)) return c.html(indexHtml);
   return c.text('Not Found', 404, { 'Cache-Control': 'no-store' });
 });
 
