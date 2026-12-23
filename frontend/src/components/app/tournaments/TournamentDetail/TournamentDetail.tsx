@@ -192,7 +192,10 @@ const TournamentDetail: React.FC<TournamentDetailProps> = ({
 
   return (
     <>
-      <Helmet titleTemplate={`%s - ${pageTitle}`} />
+      <Helmet
+        defaultTitle={pageTitle}
+        titleTemplate={tournament?.name ? `${tournament.name} - %s | SWUBase` : undefined}
+      />
       <div className={cn('space-y-2 w-full', competitionStyles.page)}>
         {/* Tournament header */}
         {displayHeader && (

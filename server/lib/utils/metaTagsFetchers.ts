@@ -1,642 +1,283 @@
-import { db } from '../../db';
-import { tournament } from '../../db/schema/tournament';
-import { readDecks } from '../decks/deckReferences.ts';
-import { meta } from '../../db/schema/meta';
-import { collection } from '../../db/schema/collection';
-import { eq, desc, and } from 'drizzle-orm';
-import { cardList } from '../../db/lists.ts';
-import { tournamentTypesInfo } from '../../../types/Tournament.ts';
-import { selectDefaultVariant } from '../cards/selectDefaultVariant.ts';
+import { and, asc, desc, eq, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { isUuid } from '../../../shared/lib/zod/uuid.ts';
 import { CollectionType } from '../../../types/enums.ts';
+import { db } from '../../db';
 import { user } from '../../db/schema/auth-schema.ts';
-import { tournamentGroup } from '../../db/schema/tournament_group.ts';
+import { cardPools } from '../../db/schema/card_pool.ts';
+import { cardPoolDecks } from '../../db/schema/card_pool_deck.ts';
+import { collection } from '../../db/schema/collection.ts';
+import { creation, creatorProfile } from '../../db/schema/creator_hub.ts';
+import { team } from '../../db/schema/team.ts';
+import { userAlbum, userAlbumItem } from '../../db/schema/user_album.ts';
+import { userFile } from '../../db/schema/user_file.ts';
+import { getMergedCardList } from '../cards/cardListProvider.ts';
+import { creationListSelection, publicCreation } from '../creators/list.ts';
+import { readDecks } from '../decks/deckReferences.ts';
+import { getForumThread } from '../discussions/forum.ts';
+import { createUserFileStorage } from '../user-files/storage.ts';
+import { type PageMetadata, previewImage, thumbnail } from './htmlTemplate.ts';
 
-export async function getTournamentMetaTags(tournamentId: string, extraParams?: Record<string, string>) {
-  const weekId = extraParams?.weekId;
-  try {
-    // Special case for /tournaments/featured, /tournaments/planetary-qualifiers, and /tournaments/all routes
-    if (tournamentId === 'featured') {
-      return {
-        robots: 'index, follow',
-        keywords:
-          'swubase, swu, star wars, tcg, tournaments, competetive, featured tournaments, top tournaments, competitive play',
-        description:
-          'Browse featured Star Wars: Unlimited tournaments. View metagame analysis and top performing decks.',
-        'og:title': 'Featured Tournaments | SWUBase',
-        'og:description':
-          'Browse featured Star Wars: Unlimited tournaments. View tournament groups, metagame analysis, and top performing decks.',
-        'og:image': 'https://images.swubase.com/thumbnails/tournaments-featured.webp',
-        'og:url': 'https://swubase.com/tournaments/featured',
-        'og:type': 'website',
-      };
-    } else if (tournamentId === 'planetary-qualifiers') {
-      // Handle different weekId values for planetary-qualifiers
-      if (weekId === 'wtw') {
-        return {
-          robots: 'index, follow',
-          keywords:
-            'swubase, swu, star wars, tcg, tournaments, competetive, planetary qualifiers, week-to-week, meta shifts, competitive play',
-          description:
-            'Week-to-week Planetary Qualifiers meta shifts. Track how the Star Wars: Unlimited meta evolves across PQ weeks.',
-          'og:title': 'Week-to-week PQ meta shifts | SWU Base',
-          'og:description':
-            'Week-to-week Planetary Qualifiers meta shifts. Track how the Star Wars: Unlimited meta evolves across PQ weeks.',
-          'og:image': 'https://images.swubase.com/thumbnails/pq-meta-week-to-week.webp',
-          'og:url': 'https://swubase.com/tournaments/planetary-qualifiers?weekId=wtw',
-          'og:type': 'website',
-        };
-      } else if (weekId === 'all') {
-        return {
-          robots: 'index, follow',
-          keywords:
-            'swubase, swu, star wars, tcg, tournaments, competetive, planetary qualifiers, all weeks, competitive play',
-          description:
-            'All weeks of Star Wars: Unlimited Planetary Qualifiers. View comprehensive data across all PQ weeks.',
-          'og:title': 'All weeks - Planetary Qualifiers | SWU Base',
-          'og:description':
-            'All weeks of Star Wars: Unlimited Planetary Qualifiers. View comprehensive data across all PQ weeks.',
-          'og:image': 'https://images.swubase.com/thumbnails/pq-meta-all-weeks.webp',
-          'og:url': 'https://swubase.com/tournaments/planetary-qualifiers?weekId=all',
-          'og:type': 'website',
-        };
-      } else if (weekId) {
-        // weekId is a GUID, fetch tournament group data
-        try {
-          const tournamentGroupData = (
-            await db.select().from(tournamentGroup).where(eq(tournamentGroup.id, weekId))
-          )[0];
+const creatorTabs = new Map([
+  ['videos', 'Videos'],
+  ['articles', 'Articles'],
+  ['podcasts', 'Podcasts'],
+  ['decks', 'Decks'],
+  ['series', 'Series'],
+  ['about', 'About'],
+]);
 
-          if (tournamentGroupData) {
-            // Parse week number from name (format: "PQ Week X")
-            const weekNumberMatch = tournamentGroupData.name.match(/Week\s+(\d+)/i);
-            const weekNumber = weekNumberMatch ? weekNumberMatch[1] : '';
-
-            return {
-              robots: 'index, follow',
-              keywords:
-                `swubase, swu, star wars, tcg, tournaments, competetive, planetary qualifiers, ${tournamentGroupData.name}, competitive play`,
-              description:
-                `${tournamentGroupData.name} - Star Wars: Unlimited Planetary Qualifiers. View tournament information, results, and qualifying decks.`,
-              'og:title': `${tournamentGroupData.name} | SWU Base`,
-              'og:description':
-                `${tournamentGroupData.name} - Star Wars: Unlimited Planetary Qualifiers. View tournament information, results, and qualifying decks.`,
-              'og:image': `https://images.swubase.com/thumbnails/pq-meta-week-${weekNumber}.webp`,
-              'og:url': `https://swubase.com/tournaments/planetary-qualifiers?weekId=${weekId}`,
-              'og:type': 'website',
-            };
-          }
-        } catch (error) {
-          console.error('Error fetching tournament group data:', error);
-        }
-      }
-
-      // Default case for planetary-qualifiers (no weekId or invalid weekId)
-      return {
-        robots: 'index, follow',
-        keywords:
-          'swubase, swu, star wars, tcg, tournaments, competetive, planetary qualifiers, official tournaments, competitive play',
-        description:
-          'Star Wars: Unlimited Planetary Qualifiers. View official tournament information, results, and qualifying decks.',
-        'og:title': 'Planetary Qualifiers | SWUBase',
-        'og:description':
-          'Star Wars: Unlimited Planetary Qualifiers. View official tournament information, results, and qualifying decks.',
-        'og:image': 'https://images.swubase.com/thumbnails/tournaments-planetary-qualifiers.webp',
-        'og:url': 'https://swubase.com/tournaments/planetary-qualifiers',
-        'og:type': 'website',
-      };
-    } else if (tournamentId === 'all') {
-      return {
-        robots: 'index, follow',
-        keywords:
-          'swubase, swu, star wars, tcg, all tournaments, tournament database, tournament search',
-        description:
-          'Browse all Star Wars: Unlimited tournaments. Search, filter, and find tournaments by format, date, location, and more.',
-        'og:title': 'All Tournaments | SWUBase',
-        'og:description':
-          'Browse all Star Wars: Unlimited tournaments. Search, filter, and find tournaments by format, date, location, and more.',
-        'og:image': 'https://images.swubase.com/thumbnails/tournaments-all.webp',
-        'og:url': 'https://swubase.com/tournaments/all',
-        'og:type': 'website',
-      };
-    }
-
-    // Regular tournament handling for valid UUIDs
-    const tournamentData = (
-      await db.select().from(tournament).where(eq(tournament.id, tournamentId))
-    )[0];
-
-    if (!tournamentData) {
-      return null;
-    }
-
-    const tType = tournamentTypesInfo[tournamentData.type as keyof typeof tournamentTypesInfo].name;
-    const title = `${tournamentData.name} | SWUBase`;
-
-    return {
-      description: `Star Wars: Unlimited ${tType} in ${tournamentData.location} with ${tournamentData.attendance} players. View metagame, matchup statistics, decklists and most played cards.`,
-      robots: 'index, follow',
-      keywords: `swubase, swu, star wars, tcg, tournament, ${tType}, meta, deck, decklist, match, matchup, statistics`,
-      'og:title': title,
-      'og:description': `SWU ${tType} - in ${tournamentData.location} with ${tournamentData.attendance} players. View metagame, matchup statistics, decklists and most played cards.`,
-      'og:image': `https://images.swubase.com/tournament/${tournamentId}.webp`,
-      'og:url': `https://swubase.com/tournaments/${tournamentId}`,
-      'og:type': 'website',
-    };
-  } catch (error) {
-    console.error('Error fetching tournament meta tags:', error);
-    return null;
-  }
-}
-
-export async function getDeckMetaTags(deckId: string) {
-  try {
-    // Special case for /decks/public and /decks/your routes
-    if (deckId === 'public') {
-      return {
-        robots: 'index, follow',
-        keywords: 'swubase, swu, star wars, tcg, public decks, community decks',
-        description:
-          'Browse public Star Wars: Unlimited decks shared by the community. Find inspiration for your next deck build.',
-        'og:title': 'Public Decks | SWUBase',
-        'og:description':
-          'Browse public Star Wars: Unlimited decks shared by the community. Find inspiration for your next deck build.',
-        'og:image': 'https://images.swubase.com/thumbnails/base-thumbnail.webp',
-        'og:url': 'https://swubase.com/decks/public',
-        'og:type': 'website',
-      };
-    } else if (deckId === 'your') {
-      return {
-        robots: 'noindex, nofollow', // Private content shouldn't be indexed
-        keywords: 'swubase, swu, star wars, tcg, my decks, personal decks',
-        description:
-          'Manage your personal Star Wars: Unlimited decks. Create, edit, and organize your deck collection.',
-        'og:title': 'Your Decks | SWUBase',
-        'og:description':
-          'Manage your personal Star Wars: Unlimited decks. Create, edit, and organize your deck collection.',
-        'og:image': 'https://images.swubase.com/thumbnails/base-thumbnail.webp',
-        'og:url': 'https://swubase.com/decks/your',
-        'og:type': 'website',
-      };
-    }
-
-    // Regular deck handling for valid UUIDs
-    const deckData = (await readDecks([deckId], undefined, false)).decks[deckId]?.deck;
-
-    if (!deckData || !deckData.leaderCardId1 || !deckData.baseCardId || !deckData.public) {
-      return null;
-    }
-
-    const leaderCard = cardList[deckData.leaderCardId1];
-    const baseCard = cardList[deckData.baseCardId];
-    const description = `${leaderCard?.name} [${baseCard?.name}] - ${deckData.description || 'View deck details, cards, and statistics'}`;
-
-    return {
-      robots: 'index, follow',
-      keywords: `swubase, swu, star wars, tcg, meta, deck, decklist`,
-      description: description,
-      'og:title': `${deckData.name} | SWUBase`,
-      'og:description': description,
-      'og:image': `https://images.swubase.com/decks/${deckData.leaderCardId1}_${deckData.baseCardId}.webp`,
-      'og:url': `https://swubase.com/decks/${deckId}`,
-      'og:type': 'website',
-    };
-  } catch (error) {
-    console.error('Error fetching deck meta tags:', error);
-    return null;
-  }
-}
-
-export async function getMetaMetaTags(
-  metaId?: string,
-  page: string = 'meta',
-  tournamentGroupId: string | undefined = undefined,
-) {
-  try {
-    let metaData;
-    let tournamentGroupData;
-
-    if (metaId) {
-      // Fetch meta data for the given metaId
-      metaData = (
-        await db
-          .select()
-          .from(meta)
-          .where(eq(meta.id, parseInt(metaId)))
-      )[0];
-    } else {
-      // Fetch the latest meta with format premier (format id = 1)
-      metaData = (
-        await db.select().from(meta).where(eq(meta.format, 1)).orderBy(desc(meta.date)).limit(1)
-      )[0];
-    }
-
-    if (tournamentGroupId) {
-      tournamentGroupData = (
-        await db.select().from(tournamentGroup).where(eq(tournamentGroup.id, tournamentGroupId))
-      )[0];
-    }
-
-    if (!metaData) {
-      return null;
-    }
-
-    // Validate page parameter
-    const validPages = ['tournaments', 'meta', 'matchups', 'decks', 'card-stats'];
-    const validatedPage = validPages.includes(page) ? page : 'meta';
-
-    // For tournaments page, use meta_meta.webp image
-    const imagePage = validatedPage === 'tournaments' ? 'meta' : validatedPage;
-
-    let title = `Meta Analysis - ${metaData.name} | SWUBase`;
-    if (tournamentGroupData) {
-      title = `${tournamentGroupData.name} - ${metaData.name} | SWUBase`;
-    }
-    const description = `Star Wars: Unlimited ${metaData.name} meta analysis. View metagame, matchup statistics, decklists and most played cards.`;
-
-    return {
-      robots: 'index, follow',
-      keywords: `swubase, swu, star wars, tcg, meta, deck, decklist, ${metaData.set}, ${metaData.name}, statistics`,
-      description: description,
-      'og:title': title,
-      'og:description': description,
-      'og:image': `https://images.swubase.com/thumbnails/sets/${metaData.set}/meta_${imagePage}.webp`,
-      'og:url': `https://swubase.com/meta?metaId=${metaData.id}&page=${validatedPage}`,
-      'og:type': 'website',
-    };
-  } catch (error) {
-    console.error('Error fetching meta meta tags:', error);
-    return null;
-  }
-}
-
-export async function getCardDetailMetaTags(cardId: string) {
-  try {
-    const card = cardList[cardId];
-
-    if (!card) {
-      return null;
-    }
-
-    // Get the default variant of the card
-    const defaultVariantId = selectDefaultVariant(card);
-    if (!defaultVariantId || !card.variants[defaultVariantId]) {
-      return null;
-    }
-
-    const defaultVariant = card.variants[defaultVariantId];
-
-    // Create a description with card details
-    const cardDetails = [];
-    if (card.type) cardDetails.push(`Type: ${card.type}`);
-    if (card.cost !== null) cardDetails.push(`Cost: ${card.cost}`);
-    if (card.aspects.length > 0) cardDetails.push(`Aspects: ${card.aspects.join(', ')}`);
-    if (card.hp !== null) cardDetails.push(`HP: ${card.hp}`);
-    if (card.power !== null) cardDetails.push(`Power: ${card.power}`);
-    if (card.traits.length > 0) cardDetails.push(`Traits: ${card.traits.join(', ')}`);
-    if (card.keywords.length > 0) cardDetails.push(`Keywords: ${card.keywords.join(', ')}`);
-
-    const description = `${card.name}${card.subtitle ? ` - ${card.subtitle}` : ''} | ${cardDetails.join(' | ')}`;
-    const title = `${card.name} | SWUBase`;
-
-    // Use the default variant's image as the meta image
-    const imageUrl = `https://images.swubase.com/cards/${defaultVariant?.image.front}`;
-
-    return {
-      robots: 'index, follow',
-      keywords: `swubase, swu, star wars, tcg, card, ${card.name}, ${card.type}, ${card.aspects.join(', ')}`,
-      description: description,
-      'og:title': title,
-      'og:description': description,
-      'og:image': imageUrl,
-      'og:url': `https://swubase.com/cards/detail/${cardId}`,
-      'og:type': 'website',
-    };
-  } catch (error) {
-    console.error('Error fetching card detail meta tags:', error);
-    return null;
-  }
-}
-
-export async function getCollectionMetaTags(collectionId: string) {
-  try {
-    // Special case for /collections/public and /collections/your routes
-    if (collectionId === 'public') {
-      return {
-        robots: 'index, follow',
-        keywords: 'swubase, swu, star wars, tcg, public collections, community collections',
-        description: 'Browse public Star Wars: Unlimited card collections shared by the community.',
-        'og:title': 'Public Collections | SWUBase',
-        'og:description':
-          'Browse public Star Wars: Unlimited card collections shared by the community.',
-        'og:image': 'https://images.swubase.com/thumbnails/collection.webp',
-        'og:url': 'https://swubase.com/collections/public',
-        'og:type': 'website',
-      };
-    } else if (collectionId === 'your') {
-      return {
-        robots: 'noindex, nofollow', // Private content shouldn't be indexed
-        keywords: 'swubase, swu, star wars, tcg, my collections, personal collections',
-        description:
-          'Manage your personal Star Wars: Unlimited card collections. Track your cards and wantlists.',
-        'og:title': 'Your Collections | SWUBase',
-        'og:description':
-          'Manage your personal Star Wars: Unlimited card collections. Track your cards and wantlists.',
-        'og:image': 'https://images.swubase.com/thumbnails/collection.webp',
-        'og:url': 'https://swubase.com/collections/your',
-        'og:type': 'website',
-      };
-    }
-
-    // Regular collection handling for valid UUIDs
-    // Get collection data and user data
-    const collectionData = (
-      await db
-        .select({
-          collection: collection,
-          user: user,
-        })
-        .from(collection)
-        .innerJoin(user, eq(collection.userId, user.id))
-        .where(and(eq(collection.id, collectionId), eq(collection.public, true)))
-    )[0];
-
-    if (!collectionData) {
-      return null;
-    }
-
-    // Determine collection type
-    let collectionTypeText = 'Collection';
-    let imageUrl = 'https://images.swubase.com/thumbnails/collection.webp';
-
-    switch (collectionData.collection.collectionType) {
-      case CollectionType.WANTLIST:
-        collectionTypeText = 'Wantlist';
-        imageUrl = 'https://images.swubase.com/thumbnails/wantlist.webp';
-        break;
-      case CollectionType.OTHER:
-        collectionTypeText = 'Card List';
-        imageUrl = 'https://images.swubase.com/thumbnails/card-list.webp';
-        break;
-    }
-
-    const title = `${collectionData.collection.title} | ${collectionTypeText} | SWUBase`;
-    const description =
-      collectionData.collection.description ||
-      `Star Wars: Unlimited ${collectionTypeText.toLowerCase()} by ${collectionData.user.name}`;
-
-    return {
-      robots: 'index, follow',
-      keywords: `swubase, swu, star wars, tcg, ${collectionTypeText.toLowerCase()}, cards`,
-      description: description,
-      'og:title': title,
-      'og:description': description,
-      'og:image': imageUrl,
-      'og:url': `https://swubase.com/collections/${collectionId}`,
-      'og:type': 'website',
-    };
-  } catch (error) {
-    console.error('Error fetching collection meta tags:', error);
-    return null;
-  }
-}
-
-export function getComparerMetaTags() {
-  try {
-    const title = 'Card Comparer | SWUBase';
-    const description =
-      'Compare Star Wars: Unlimited cards side by side. Analyze differences in cost, power, abilities, and more.';
-    const imageUrl = 'https://images.swubase.com/thumbnails/comparer.webp';
-
-    return {
-      robots: 'index, follow',
-      keywords: 'swubase, swu, star wars, tcg, card comparer, compare cards, card analysis',
-      description: description,
-      'og:title': title,
-      'og:description': description,
-      'og:image': imageUrl,
-      'og:url': 'https://swubase.com/comparer',
-      'og:type': 'website',
-    };
-  } catch (error) {
-    console.error('Error creating comparer meta tags:', error);
-    return null;
-  }
-}
-
-export function getSearchMetaTags() {
-  try {
-    const title = 'Card Search | SWUBase';
-    const description =
-      'Search for Star Wars: Unlimited cards by name, type, aspect, cost, and more. Find the perfect cards for your deck.';
-    const imageUrl = 'https://images.swubase.com/thumbnails/search.webp';
-
-    return {
-      robots: 'index, follow',
-      keywords: 'swubase, swu, star wars, tcg, card search, find cards, card database',
-      description: description,
-      'og:title': title,
-      'og:description': description,
-      'og:image': imageUrl,
-      'og:url': 'https://swubase.com/cards/search',
-      'og:type': 'website',
-    };
-  } catch (error) {
-    console.error('Error creating search meta tags:', error);
-    return null;
-  }
-}
-
-export async function getUserProfileMetaTags(userId: string) {
-  try {
-    // Get user data
-    const userData = (await db.select().from(user).where(eq(user.id, userId)))[0];
-
-    if (!userData) {
-      return null;
-    }
-
-    const title = `${userData.name} | User Profile | SWUBase`;
-    const description = `View ${userData.name}'s Star Wars: Unlimited profile, collections, wantlists, and decks on SWUBase.`;
-    const imageUrl = 'https://images.swubase.com/thumbnails/user-profile.webp';
-
-    return {
-      robots: 'index, follow',
-      keywords: `swubase, swu, star wars, tcg, user profile, ${userData.name}`,
-      description: description,
-      'og:title': title,
-      'og:description': description,
-      'og:image': imageUrl,
-      'og:url': `https://swubase.com/users/${userId}`,
-      'og:type': 'website',
-    };
-  } catch (error) {
-    console.error('Error fetching user profile meta tags:', error);
-    return null;
-  }
-}
-
-export function getToolsMetaTags() {
-  try {
-    const title = 'SWU Tools | SWUBase';
-    const description =
-      'Access a collection of helpful tools for Star Wars: Unlimited TCG players. Convert deck formats, analyze card data, and optimize your gameplay.';
-    const imageUrl = 'https://images.swubase.com/thumbnails/base-thumbnail.webp';
-
-    return {
-      robots: 'index, follow',
-      keywords:
-        'swubase, swu, star wars, tcg, tools, deck converter, card analysis, gameplay optimization',
-      description: description,
-      'og:title': title,
-      'og:description': description,
-      'og:image': imageUrl,
-      'og:url': 'https://swubase.com/tools',
-      'og:type': 'website',
-    };
-  } catch (error) {
-    console.error('Error creating tools meta tags:', error);
-    return null;
-  }
-}
-
-export function getDeckFormatConverterMetaTags() {
-  try {
-    const title = 'Deck Format Converter | SWUBase';
-    const description =
-      'Convert Star Wars: Unlimited decklists between different formats. Transform decklists from melee.gg or text format into JSON for easy import and sharing.';
-    const imageUrl = 'https://images.swubase.com/thumbnails/base-thumbnail.webp';
-
-    return {
-      robots: 'index, follow',
-      keywords:
-        'swubase, swu, star wars, tcg, deck converter, melee.gg, json, deck format, deck import',
-      description: description,
-      'og:title': title,
-      'og:description': description,
-      'og:image': imageUrl,
-      'og:url': 'https://swubase.com/tools/deck-format-converter',
-      'og:type': 'website',
-    };
-  } catch (error) {
-    console.error('Error creating deck format converter meta tags:', error);
-    return null;
-  }
-}
-
-export function getAboutMetaTags() {
-  try {
-    const title = 'About SWUBase | Star Wars: Unlimited Community Platform';
-    const description =
-      'Learn about SWUBase, the premier platform for Star Wars: Unlimited TCG players. Discover our mission, features, and how we support the SWU community.';
-    const imageUrl = 'https://images.swubase.com/thumbnails/base-thumbnail.webp';
-
-    return {
-      robots: 'index, follow',
-      keywords: 'swubase, swu, star wars, tcg, about, mission, features, community',
-      description: description,
-      'og:title': title,
-      'og:description': description,
-      'og:image': imageUrl,
-      'og:url': 'https://swubase.com/about',
-      'og:type': 'website',
-    };
-  } catch (error) {
-    console.error('Error creating about meta tags:', error);
-    return null;
-  }
-}
-
-export function getCompanionMetaTags() {
-  const description = 'Help, privacy and support for SWUBASE Companion. Learn about sharing decks, playing with teammates, recording games and deleting replays.';
+export async function getCreatorMetaTags(slug: string, tab?: string): Promise<PageMetadata | null> {
+  const label = tab && creatorTabs.get(tab);
+  if ((tab && !label) || slug.length > 60) return null;
+  const [row] = await db
+    .select({ profile: creatorProfile.profile })
+    .from(creatorProfile)
+    .where(eq(creatorProfile.slug, slug));
+  if (!row) return null;
+  const { name, tagline, introduction, bannerUrl, avatarUrl } = row.profile;
   return {
-    description,
-    'og:title': 'SWUBASE Companion | Help and privacy',
-    'og:description': description,
-    'og:image': 'https://images.swubase.com/thumbnails/base-thumbnail.webp',
-    'og:url': 'https://swubase.com/companion',
-    'og:type': 'website',
+    path: `/creators/${encodeURIComponent(slug)}${tab ? '/' + tab : ''}`,
+    title: `${name} | ${label ?? 'Creator Profile'}`,
+    description:
+      tagline || introduction || `Explore Star Wars: Unlimited content from ${name} on SWUBase.`,
+    image: previewImage(bannerUrl, avatarUrl),
+    type: 'profile',
   };
 }
 
-export function getExtensionMetaTags() {
-  const description = 'Install SWUBASE Companion for Chrome to play your decks on Karabast, invite teammates and review private replays.';
+export async function getCreationMetaTags(id: string): Promise<PageMetadata | null> {
+  // Use the discovery projection and retention policy, never drafts or rich-text bodies.
+  const { document, creator, author } = creationListSelection();
+  const [row] = await db
+    .select({ id: creation.id, document, creator, author })
+    .from(creation)
+    .leftJoin(creatorProfile, eq(creation.creatorId, creatorProfile.id))
+    .leftJoin(user, eq(creation.authorId, user.id))
+    .where(and(eq(creation.id, id), publicCreation()));
+  if (!row) return null;
+  const { title, summary, medium, coverUrl } = row.document;
+  const publisher = row.creator?.name ?? row.author?.name;
+  const kind = { article: 'article', video: 'video', audio: 'podcast', external: 'feature' }[
+    medium
+  ];
   return {
-    robots: 'noindex, nofollow',
-    description,
-    'og:title': 'SWUBASE Companion for Karabast',
-    'og:description': description,
-    'og:image': 'https://images.swubase.com/thumbnails/base-thumbnail.webp',
-    'og:url': 'https://swubase.com/extension',
-    'og:type': 'website',
+    path: `/content/${row.id}`,
+    title: publisher ? `${title} | ${publisher}` : title,
+    description:
+      summary || `Star Wars: Unlimited ${kind}${publisher ? ' by ' + publisher : ''} on SWUBase.`,
+    image: previewImage(coverUrl, row.creator?.avatarUrl),
+    type: medium === 'article' ? 'article' : 'website',
   };
 }
 
-export function getPrivacyMetaTags() {
-  try {
-    const title = 'Privacy Policy | SWUBase';
-    const description =
-      'SWUBase privacy policy. Learn how we collect, use, and protect your data while using our Star Wars: Unlimited TCG platform.';
-    const imageUrl = 'https://images.swubase.com/thumbnails/base-thumbnail.webp';
-
-    return {
-      robots: 'index, follow',
-      keywords: 'swubase, privacy policy, data protection, user data, cookies',
-      description: description,
-      'og:title': title,
-      'og:description': description,
-      'og:image': imageUrl,
-      'og:url': 'https://swubase.com/privacy',
-      'og:type': 'website',
-    };
-  } catch (error) {
-    console.error('Error creating privacy meta tags:', error);
-    return null;
-  }
+export async function getTeamMetaTags(key: string): Promise<PageMetadata | null> {
+  const [row] = await db
+    .select()
+    .from(team)
+    .where(
+      and(eq(team.privacy, 'public'), isUuid(key) ? eq(team.id, key) : eq(team.shortcut, key)),
+    );
+  if (!row) return null;
+  return {
+    path: `/teams/${encodeURIComponent(row.shortcut || row.id)}`,
+    title: `${row.name} | Team`,
+    description:
+      row.description?.trim() || `Meet ${row.name}, a Star Wars: Unlimited team on SWUBase.`,
+    image: previewImage(row.logoUrl),
+  };
 }
 
-export function getTermsMetaTags() {
-  try {
-    const title = 'Terms of Service | SWUBase';
-    const description =
-      'SWUBase terms of service. Understand the rules and guidelines for using our Star Wars: Unlimited TCG platform.';
-    const imageUrl = 'https://images.swubase.com/thumbnails/base-thumbnail.webp';
-
-    return {
-      robots: 'index, follow',
-      keywords: 'swubase, terms of service, user agreement, rules, guidelines',
-      description: description,
-      'og:title': title,
-      'og:description': description,
-      'og:image': imageUrl,
-      'og:url': 'https://swubase.com/terms',
-      'og:type': 'website',
-    };
-  } catch (error) {
-    console.error('Error creating terms meta tags:', error);
-    return null;
+export async function getDeckMetaTags(
+  id: string,
+  view?: 'limited' | 'article' | 'charts',
+): Promise<PageMetadata | null> {
+  if (!isUuid(id)) return null;
+  // Anonymous reads also allow unlisted and folder-shared decks. Only public decks
+  // (including public version links) may be advertised outside the app.
+  const entry = (await readDecks([id], undefined, false)).decks[id];
+  const deck = entry?.deck;
+  if (deck?.public !== 1 || (view === 'limited' && !deck.cardPoolId)) return null;
+  if (deck.cardPoolId) {
+    const [pool] = await db
+      .select({ id: cardPools.id })
+      .from(cardPools)
+      .innerJoin(cardPoolDecks, eq(cardPoolDecks.cardPoolId, cardPools.id))
+      .where(
+        and(
+          eq(cardPoolDecks.deckId, id),
+          eq(cardPoolDecks.visibility, 'public'),
+          eq(cardPools.id, deck.cardPoolId),
+          eq(cardPools.visibility, 'public'),
+          eq(cardPools.status, 'ready'),
+          isNull(cardPools.archivedAt),
+        ),
+      );
+    if (!pool) return null;
   }
+  const cards = await getMergedCardList();
+  const leader = deck.leaderCardId1 && cards[deck.leaderCardId1];
+  const base = deck.baseCardId && cards[deck.baseCardId];
+  const pairing = leader && base ? `${leader.name} [${base.name}]` : '';
+  const title = deck.name.trim() || pairing || 'Star Wars: Unlimited Deck';
+  const tab =
+    view === 'article' && !entry.reference.versionId
+      ? 'Guide & Discussion'
+      : view === 'charts'
+        ? 'Charts'
+        : undefined;
+  return {
+    path: deck.cardPoolId ? `/limited/deck/${id}` : `/decks/${id}${tab ? '?deckTab=' + view : ''}`,
+    title: tab && !deck.cardPoolId ? `${title} | ${tab}` : title,
+    description: [
+      pairing,
+      deck.description.trim() || 'Explore this Star Wars: Unlimited decklist and card breakdown.',
+    ]
+      .filter(Boolean)
+      .join(' — '),
+    image:
+      leader && base
+        ? `https://images.swubase.com/decks/${encodeURIComponent(leader.cardId)}_${encodeURIComponent(base.cardId)}.webp`
+        : undefined,
+  };
 }
 
-export function getDefaultMetaTags() {
-  try {
-    const title = 'SWUBase | Star Wars: Unlimited Meta Analysis & Deckbuilding';
-    const description =
-      'SWUBase is the premier platform for Star Wars: Unlimited TCG meta analysis and deckbuilding. Access powerful tools for deck creation, tournament data analysis, and collection management.';
-    const imageUrl = 'https://images.swubase.com/thumbnails/base-thumbnail.webp';
+export async function getPoolMetaTags(id: string): Promise<PageMetadata | null> {
+  if (!isUuid(id)) return null;
+  const [pool] = await db
+    .select()
+    .from(cardPools)
+    .where(
+      and(
+        eq(cardPools.id, id),
+        eq(cardPools.visibility, 'public'),
+        eq(cardPools.status, 'ready'),
+        isNull(cardPools.archivedAt),
+      ),
+    );
+  if (!pool) return null;
+  return {
+    path: `/limited/pool/${pool.id}/detail`,
+    title: `${pool.name?.trim() || 'Limited'} | Card Pool`,
+    description:
+      pool.description?.trim() ||
+      'View the cards and public deck builds for this Star Wars: Unlimited pool.',
+    image: thumbnail('card-list'),
+  };
+}
 
-    return {
-      robots: 'index, follow',
-      keywords:
-        'swubase, swu, star wars, tcg, meta analysis, deckbuilding, tournament data, card database, deck builder, collection tracker',
-      description: description,
-      'og:title': title,
-      'og:description': description,
-      'og:image': imageUrl,
-      'og:url': 'https://swubase.com',
-      'og:type': 'website',
-    };
-  } catch (error) {
-    console.error('Error creating default meta tags:', error);
-    return null;
-  }
+export async function getCollectionMetaTags(id: string): Promise<PageMetadata | null> {
+  const [row] = await db
+    .select({
+      id: collection.id,
+      title: collection.title,
+      description: collection.description,
+      type: collection.collectionType,
+      owner: user.displayName,
+    })
+    .from(collection)
+    .innerJoin(user, eq(collection.userId, user.id))
+    .where(and(eq(collection.id, id), eq(collection.public, true)));
+  if (!row) return null;
+  const [label, image] =
+    row.type === CollectionType.WANTLIST
+      ? ['Wantlist', 'wantlist']
+      : row.type === CollectionType.OTHER
+        ? ['Card List', 'card-list']
+        : ['Collection', 'collection'];
+  return {
+    path: `/collections/${row.id}`,
+    title: `${row.title} | ${label}`,
+    description:
+      row.description.trim() || `Star Wars: Unlimited ${label.toLowerCase()} by ${row.owner}.`,
+    image: thumbnail(image),
+  };
+}
+
+const userTabs = new Map([
+  ['decks', 'Decks'],
+  ['collections', 'Collections'],
+  ['wantlists', 'Wantlists'],
+  ['albums', 'Albums'],
+  ['calendar', 'Calendar'],
+  ['tournaments', 'Tournaments'],
+]);
+
+export async function getUserProfileMetaTags(
+  id: string,
+  tab: string | null,
+): Promise<PageMetadata | null> {
+  if (tab === 'galleries') tab = 'albums';
+  if (tab !== null && !userTabs.has(tab)) return null;
+  const [profile] = await db
+    .select({ name: user.displayName })
+    .from(user)
+    .where(
+      and(
+        eq(user.id, id),
+        or(isNull(user.banned), eq(user.banned, false)),
+        tab === 'calendar' ? eq(user.calendarPrivacy, 'public') : undefined,
+      ),
+    );
+  if (!profile) return null;
+  const label = tab && tab !== 'decks' ? userTabs.get(tab) : undefined;
+  return {
+    path: `/users/${encodeURIComponent(id)}${label ? '?userTab=' + tab : ''}`,
+    title: `${profile.name} | ${label ?? 'User Profile'}`,
+    description: `View ${profile.name}’s public Star Wars: Unlimited ${label?.toLowerCase() ?? 'decks, collections and wantlists'} on SWUBase.`,
+    image: thumbnail('user-profile'),
+    type: 'profile',
+  };
+}
+
+export async function getAlbumMetaTags(
+  id: string,
+  tournamentId?: string,
+): Promise<PageMetadata | null> {
+  // Only an image actually included in the public album can become its preview.
+  const [album] = await db
+    .select({
+      id: userAlbum.id,
+      title: userAlbum.title,
+      description: userAlbum.description,
+      cover: userFile.thumbnailKey,
+    })
+    .from(userAlbum)
+    .leftJoin(userAlbumItem, eq(userAlbum.id, userAlbumItem.albumId))
+    .leftJoin(
+      userFile,
+      and(eq(userFile.id, userAlbumItem.fileId), eq(userFile.userId, userAlbum.userId)),
+    )
+    .where(
+      and(
+        eq(userAlbum.id, id),
+        eq(userAlbum.visibility, 'public'),
+        tournamentId
+          ? and(eq(userAlbum.tournamentId, tournamentId), isNotNull(userAlbumItem.fileId))
+          : undefined,
+      ),
+    )
+    .orderBy(
+      desc(sql`${userAlbumItem.fileId} = ${userAlbum.coverFileId}`),
+      asc(userAlbumItem.position),
+      asc(userAlbumItem.fileId),
+    )
+    .limit(1);
+  if (!album) return null;
+  return {
+    path: `/albums/${album.id}`,
+    title: `${album.title} | Photo Album`,
+    description:
+      album.description.trim() || 'Explore this Star Wars: Unlimited community photo album.',
+    image: album.cover ? createUserFileStorage().publicUrl(album.cover) : undefined,
+  };
+}
+
+export async function getForumMetaTags(id: string): Promise<PageMetadata | null> {
+  const thread = await getForumThread(id);
+  if ('error' in thread) return null;
+  return {
+    path: `/forum/${thread.data.id}`,
+    title: `${thread.data.title} | Forum`,
+    description: `Join the Star Wars: Unlimited community discussion about “${thread.data.title}”.`,
+  };
 }
