@@ -81,8 +81,9 @@ the compressed replay directly to R2 and verifies it before committing a link.
   production buckets. Disable both [public access paths](https://developers.cloudflare.com/r2/buckets/public-buckets/)
   and avoid expiry rules on live objects. Use [bucket-scoped credentials](https://developers.cloudflare.com/r2/api/tokens/).
   The API and job share one runtime-only production object read/write key
-  in the existing Coolify app. Keep the 15-minute job disabled and the
-  default mode set to `postgres` until the new readers are deployed.
+  in the existing Coolify app.
+- [x] Stage `KARABAST_REPLAY_STORAGE=r2` before merge. Keep the running
+  container unchanged and the 15-minute job disabled.
 - [x] Run the local [archive fixtures](../../extension/testing/archive.ts), then
   verify a [disposable staging replay](../../extension/testing/r2-smoke.ts)
   in the development bucket. The smoke test targets one ID without draining
@@ -93,13 +94,14 @@ the compressed replay directly to R2 and verifies it before committing a link.
   Verify the worker subsequently removes the detached object.
 - [x] Restore a paired recording row and object in isolation and verify
   playback, recalculation and deletion.
-- [ ] After merge, check the deployed reader and job environment. Verify
-  backup coverage, then use the runbook to transfer one production replay.
-  Compare the dashboard with the report before enabling the bounded Coolify
-  schedule, initially `--limit 50` per operation every 15 minutes.
-- [ ] Switch the API runtime to `KARABAST_REPLAY_STORAGE=r2` and redeploy.
-  Verify a fresh recording is archived before the next job. Monitor
-  `karabast-recordings` in Sentry, retries and pending deletions.
+- [ ] Verify backup coverage before merging. The merge deployment enables
+  direct uploads for new games.
+- [ ] Verify a new recording reaches R2 while the job is disabled. Check
+  playback, access control and deletion. Run the first bounded transfer
+  for existing recordings and compare the dashboard with the report.
+- [ ] Enable the Coolify schedule with `--limit 50` per operation every
+  15 minutes. Monitor `karabast-recordings` in Sentry, retries and pending
+  deletions.
 - [ ] If verification or playback fails, use `cleanup` on both the API and job, keep
   archive reads and deletions working and investigate before resuming.
   Switching to `postgres` alone cannot restore archived bytes. Keep rollback

@@ -421,7 +421,7 @@ per-game card and round rows without opening replay files.
 
 ## Storage, measurement and recalculation
 
-Apply migration `0101_karabast_recordings` before deploying the API. During testing leave
+Apply migration `0101_karabast_recordings` before deploying the API. For local testing leave
 `KARABAST_REPLAY_STORAGE=postgres` (the default). The worker sends gzip when
 smaller. The API accepts older JSON clients and limits both upload and
 uncompressed JSON to 6 MiB. It records both lengths, position count, compressed
@@ -496,19 +496,26 @@ Game results and server-provided card counters are preserved.
    isolated integration test uses `swu-replays-dev`. Keep public domains and
    r2.dev access off. Avoid expiration rules on active objects. Plan recovery
    for matching database and object snapshots. Keep credentials server-side.
-2. On the existing production Coolify app set `KARABAST_REPLAY_STORAGE=postgres`
-   and the four runtime variables `KARABAST_REPLAY_R2_ACCOUNT_ID`,
+2. Before merging, stage `KARABAST_REPLAY_STORAGE=r2` on the existing
+   production Coolify app with the four runtime variables `KARABAST_REPLAY_R2_ACCOUNT_ID`,
    `KARABAST_REPLAY_R2_BUCKET`, `KARABAST_REPLAY_R2_ACCESS_KEY_ID` and
    `KARABAST_REPLAY_R2_SECRET_ACCESS_KEY`. Exclude builds and previews.
    The API and scheduled command run in the same container. They share a
    single object read/write key restricted to the production replay bucket.
    This also grants the API object deletion privileges. The API reads archived
    games using those credentials regardless of the worker mode.
-3. Leave **Companion replay archive** disabled through merge and deployment.
-   Check the deployed API can read the archive and record the all-time report.
-   With approval for the first production transfer, run a small batch in the
-   deployed container. Each limit applies separately to deletions, statistics
-   rebuilds and transfers.
+   Leave the running container alone and **Companion replay archive** disabled.
+   Check backup coverage for both the database and bucket before merging.
+3. The merge deployment enables direct uploads for new games. Check the
+   running API's storage mode and save a disposable game while the job is
+   still disabled. Verify that the R2 count increases in Administration →
+   Companion, the owner can play the replay and another account cannot.
+   Delete the game and confirm access ends immediately. The file stays
+   queued for deletion until maintenance runs.
+
+   For the first batch of historical or fallback recordings, run the following
+   commands in the deployed container. The limit applies separately to
+   deletions, statistics rebuilds and transfers.
 
    ```bash
    bun run server/crons/karabast-recordings.ts --report
@@ -516,8 +523,8 @@ Game results and server-provided card counters are preserved.
    bun run server/crons/karabast-recordings.ts --report
    ```
 
-   Verify owner playback, other-account denial and counts against
-   Administration → Companion. Verify deletion on a disposable game.
+   Verify deletion, owner playback of the transferred replay and all-time
+   counts against Administration → Companion.
 4. Enable **Companion replay archive** in Coolify every 15 minutes
    (`*/15 * * * *`). This command sets the mode for the job only.
 
@@ -525,10 +532,8 @@ Game results and server-provided card counters are preserved.
    env KARABAST_REPLAY_STORAGE=r2 bun run server/crons/karabast-recordings.ts --limit 50
    ```
 
-   Set **the application's runtime** `KARABAST_REPLAY_STORAGE=r2` and
-   redeploy to enable direct uploads. Save a new game and check that its
-   replay is in R2 before the next job. The worker now handles historical
-   games, fallback uploads, recalculation and deletion. It verifies remote
+   The worker handles historical games, fallback uploads, recalculation and
+   deletion. It verifies remote
    bytes before releasing a local copy. Monitor the `karabast-recordings`
    Sentry check-in, exit status, pending work and retry counts. Failed
    worker items wait 15 minutes before becoming eligible again.
