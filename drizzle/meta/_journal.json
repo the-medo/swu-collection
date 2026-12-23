@@ -726,15 +726,8 @@
     {
       "idx": 103,
       "version": "7",
-      "when": 1797978854628,
+      "when": 1798023525289,
       "tag": "0103_global_search",
-      "breakpoints": true
-    },
-    {
-      "idx": 104,
-      "version": "7",
-      "when": 1797978856190,
-      "tag": "0104_search_accents",
       "breakpoints": true
     }
   ]

@@ -41,6 +41,6 @@ GLOBAL_SEARCH_BROWSER_TEST=1 bun --env-file=.env.worktree frontend/tests/global-
 bun run --cwd frontend build
 ```
 
-Migration `0103_global_search` enables `pg_trgm` and builds indexes on decks and tournament entries. Migration `0104_search_accents` replaces the two text indexes with indexes on the normalized deck title and Melee nickname. It uses PostgreSQL's built-in Unicode normalization. Confirm the database uses UTF-8 and the migration role can enable `pg_trgm` before deployment.
+Migration `0103_global_search` enables `pg_trgm`, builds trigram indexes on normalized deck titles and Melee nicknames, and indexes `tournament_deck.deck_id`. Confirm the database uses UTF-8 and the migration role can enable `pg_trgm` before deployment.
 
-The app runs both pending migrations in one transaction at startup. Dropping the old indexes takes an exclusive table lock that can block reads and writes to `deck` and `tournament_deck` until commit. Schedule a quiet window and check for long-running transactions first. In a PostgreSQL 16 rehearsal with 80,389 sanitized deck rows and 64,801 tournament entries, both migrations together took 2.67–2.92 seconds across three runs. Actual duration depends on data, load and lock waits.
+The app runs the migration in a transaction at startup. Dropping the redundant `deck-name_idx` can block reads and writes to `deck` until commit. Building the tournament indexes can block writes to `tournament_deck`. Schedule a quiet window and check for long-running transactions first. Three local PostgreSQL 16 runs with 80,389 sanitized deck rows and 64,801 tournament entries took 1.28–1.37 seconds each. Actual duration depends on data, load and lock waits.
