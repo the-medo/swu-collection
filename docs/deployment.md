@@ -16,6 +16,8 @@ tests and show a plan without deployment secrets or deployment calls.
 | ---------------------------------------------------------------------------------- | -------------------------- |
 | `scripts/remote-dev/` cleanup script, SQL, Dockerfile or Compose file              | Maintainer                 |
 | `frontend/`, root `Dockerfile`, ordinary API routes/services                       | Main app                   |
+| Companion download inputs under `extension/`, including `store/package.py`           | Main app                   |
+| `extension/testing/`, store screenshots, promotional artwork and offline store guide | None                       |
 | `play/worker/`, `play/deploy/`, `Dockerfile.crossfire*`                            | Crossfire                  |
 | `mcp/`, `Dockerfile.mcp*`                                                          | MCP                        |
 | Other production `play/` code, including engine, cards, storage and view contracts | Main app + Crossfire       |

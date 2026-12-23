@@ -18,6 +18,27 @@ test('service boundaries follow independently deployed build/runtime inputs', ()
       ['maintainer'],
     ],
     [['frontend/src/main.tsx', 'frontend/bun.lock'], ['main']],
+    ...[
+      'extension/src/worker.ts',
+      'extension/popup.html',
+      'extension/skyline.svg',
+      'extension/version.ts',
+      'extension/build.ts',
+      'extension/store/package.py',
+    ].map(path => [[path], ['main']]),
+    [['extension/testing/team-browser.ts', 'extension/testing/preview.html'], []],
+    [
+      [
+        'extension/store/guide.html',
+        'extension/store/artwork/small-440x280.png',
+        'extension/store/screenshots/01-companion.png',
+      ],
+      [],
+    ],
+    [
+      ['extension/src/team/socket.ts', 'play/worker/server.ts'],
+      ['main', 'crossfire'],
+    ],
     [['frontend/src/components/app/canvas/CanvasScene.tsx'], ['main', 'mcp']],
     [['frontend/src/components/app/canvas/renderMcp.tsx'], ['mcp']],
     [['frontend/src/components/app/global/cardImageLib.ts'], ['main', 'mcp']],
