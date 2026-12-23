@@ -18,6 +18,7 @@ import { deckRoute } from './routes/deck.ts';
 import { deckFoldersRoute } from './routes/deck-folders.ts';
 import { crossfireRoute } from './routes/crossfire.ts';
 import { serveStatic, upgradeWebSocket, websocket } from 'hono/bun';
+import { mimes } from 'hono/utils/mime';
 import { authRoute } from './routes/auth.ts';
 import { auth, type AuthExtension } from './auth/auth.ts';
 import { mcpResourceUrl } from './auth/auth.ts';
@@ -372,66 +373,46 @@ try {
   }
 }
 
-// Add SSR middleware for meta tags
+// Keep unmatched API requests out of both static serving and the SPA.
+app.all('/api/*', c => c.json({ message: 'Not Found' }, 404, { 'Cache-Control': 'no-store' }));
+
+// Hono decodes escaped dots in req.path and excludes the query string.
 app.get('*', async (c, next) => {
+  if (c.req.path.includes('.') || /^\/assets(?:\/|$)/.test(c.req.path)) {
+    return next();
+  }
+
   const url = new URL(c.req.url);
-  const pathname = url.pathname;
-
-  // Skip for API routes and static assets
-  if (pathname.startsWith('/api') || pathname.includes('.')) {
-    return next();
-  }
-
-  // Try to match the route and fetch meta tags
-  const metaTags = await matchRouteAndFetchMetaTags(pathname, url.searchParams);
-
-  // If no meta tags were found, continue to the next middleware
-  if (!metaTags) {
-    return next();
-  }
-
-  // Inject meta tags into the HTML
-  const modifiedHtml = await injectMetaTags(indexHtml, metaTags);
-
-  // Return the modified HTML
-  return c.html(modifiedHtml);
+  const metaTags = await matchRouteAndFetchMetaTags(url.pathname, url.searchParams);
+  return c.html(metaTags ? await injectMetaTags(indexHtml, metaTags) : indexHtml);
 });
 
-// Try to serve static files from dist directory first (production)
-app.get('*', async (c, next) => {
-  try {
-    return await serveStatic({ root: './frontend/dist' })(c);
-  } catch (error) {
-    // If file not found in dist, continue to next middleware
-    return next();
-  }
+// serveStatic calls next on a miss. Only the built files ship in production.
+app.get('*', serveStatic({ root: './frontend/dist' }));
+if (process.env.NODE_ENV !== 'production') {
+  app.get('/src/*', serveStatic({ root: './frontend' }));
+  app.get('/index.html', serveStatic({ root: './frontend' }));
+}
+
+// Only disambiguate dotted page parameters after trying real files. A known
+// asset or backup suffix still denotes a file, even under a page prefix.
+const backupExtensions = new Set(['sql', 'sqlite', 'sqlite3', 'db', 'bak', 'backup', 'dump']);
+
+function isDottedPage(pathname: string) {
+  const page = pathname.toLowerCase().replace(/\/$/, '');
+  const extension = page.slice(page.lastIndexOf('.') + 1);
+  if (Object.hasOwn(mimes, extension) || backupExtensions.has(extension)) return false;
+  return (
+    /^\/artists\/[^/]+$/.test(page) ||
+    /^\/cards\/detail\/[^/]+$/.test(page) ||
+    /^\/users\/[^/]+(?:\/(?:calendar|tournaments))?$/.test(page)
+  );
+}
+
+app.get('*', c => {
+  if (isDottedPage(c.req.path)) return c.html(indexHtml);
+  return c.text('Not Found', 404, { 'Cache-Control': 'no-store' });
 });
-
-// In development, try to serve from the frontend source directory
-app.get('*', async (c, next) => {
-  // Skip for API routes
-  const url = new URL(c.req.url);
-  const pathname = url.pathname;
-
-  if (pathname.startsWith('/api')) {
-    return next();
-  }
-
-  // Only try to serve files with extensions (not routes)
-  if (pathname.includes('.')) {
-    try {
-      return await serveStatic({ root: './frontend' })(c);
-    } catch (error) {
-      // If file not found, continue to next middleware
-      return next();
-    }
-  }
-
-  return next();
-});
-
-// Fallback to serving index.html for all other routes
-app.get('*', c => c.html(indexHtml));
 
 Sentry.setupHonoErrorHandler(app);
 
