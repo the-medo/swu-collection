@@ -1,4 +1,5 @@
 """Build the Chrome Web Store upload and offline guide without touching extension/dist."""
+from argparse import ArgumentParser
 from hashlib import sha256
 from json import loads
 from pathlib import Path
@@ -119,6 +120,9 @@ def guide(manifest, upload, icon):
 
 
 def package():
+    parser = ArgumentParser()
+    parser.add_argument("--download-only", action="store_true", help="Skip the offline store kit")
+    args = parser.parse_args()
     output = ROOT / ".swubase/chrome-store"
     output.mkdir(exist_ok=True, parents=True)
     with TemporaryDirectory(dir=output) as temp:
@@ -127,6 +131,9 @@ def package():
         upload = folder / f"swubase-companion-{manifest['version']}.zip"
         kit = folder / f"{upload.stem}-store-kit.zip"
         write_archive(upload, files)
+        if args.download_only:
+            print(f"Companion download: {upload.replace(output / upload.name)}")
+            return
         write_archive(kit, guide(manifest, upload, files["icon-128.png"]))
         for archive in (upload, kit):
             archive.replace(output / archive.name)

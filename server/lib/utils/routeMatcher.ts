@@ -10,6 +10,7 @@ import {
   getToolsMetaTags,
   getDeckFormatConverterMetaTags,
   getAboutMetaTags,
+  getExtensionMetaTags,
   getPrivacyMetaTags,
   getTermsMetaTags,
   getDefaultMetaTags,
@@ -58,6 +59,11 @@ const routes: RoutePattern[] = [
     getParams: matches => matches[1],
   },
   // Static routes (no parameters)
+  {
+    pattern: /^\/extension\/?$/,
+    fetcher: async () => getExtensionMetaTags(),
+    getParams: () => '',
+  },
   {
     pattern: /^\/comparer\/?$/,
     fetcher: async () => getComparerMetaTags(),

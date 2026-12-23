@@ -1,6 +1,6 @@
 # SWUBASE Companion for the Chrome Web Store
 
-**Release candidate.** The current build is for [private admin testing](browser-extension.md#private-production-test).
+**Release candidate.** The current build is for [unlisted testing](browser-extension.md#unlisted-production-test).
 Before submission, enable access for the intended audience on the server and
 website, publish the bundled guide at `/companion` with its help, privacy and
 contact anchors, and restore the link from `/privacy`. Use a non-admin reviewer

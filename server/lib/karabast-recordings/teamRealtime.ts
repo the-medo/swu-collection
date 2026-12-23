@@ -1,6 +1,5 @@
 import { and, eq, gt, inArray, sql } from 'drizzle-orm';
 import type { WSContext } from 'hono/ws';
-import { hasRole } from '../../../shared/lib/auth/roles.ts';
 import {
   teamSocketMessage,
   type Member,
@@ -115,7 +114,7 @@ export function issueTeamTicket(scope: Scope) {
 }
 
 // One query for the whole team, including live authorization of all recipients.
-// Never select the session token or return session/role information to clients.
+// Never select the session token or return session information to clients.
 async function snapshot(teamId: string, peers: Peer[]) {
   const ids = [...new Set(peers.map(p => p.sessionId))];
   const rows = await db
@@ -124,7 +123,6 @@ async function snapshot(teamId: string, peers: Peer[]) {
       id: user.id,
       name: user.displayName,
       image: user.image,
-      role: user.role,
       sessionId: session.id,
     })
     .from(teamMember)
@@ -145,7 +143,7 @@ async function snapshot(teamId: string, peers: Peer[]) {
   const authorized = new Map<string, string>();
   for (const row of rows) {
     roster.set(row.id, { id: row.id, name: row.name || 'Player', image: row.image });
-    if (row.sessionId && hasRole(row.role, 'admin')) authorized.set(row.sessionId, row.id);
+    if (row.sessionId) authorized.set(row.sessionId, row.id);
   }
   return {
     team: { id: teamId, name: rows[0]?.teamName ?? '' },
@@ -240,7 +238,7 @@ function refresh(teamId: string) {
 }
 
 // One refresh per active team, regardless of tab count. This also discovers
-// role changes, revocations and new members during a quiet game.
+// session revocations and membership changes during a quiet game.
 let nextCheck = 0;
 setInterval(() => {
   const now = Date.now();

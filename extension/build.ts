@@ -4,6 +4,7 @@ import { selectDefaultVariant } from '../server/lib/cards/selectDefaultVariant.t
 import sharp from 'sharp';
 import { mkdir, copyFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { companionVersion } from './version.ts';
 
 if (!process.argv[2]) throw new Error('Provide the SWUBASE origin as the first argument.');
 const origin = new URL(process.argv[2]);
@@ -82,7 +83,7 @@ await Bun.write(
     {
       manifest_version: 3,
       name: 'SWUBASE Companion',
-      version: '0.14.1',
+      version: companionVersion,
       icons,
       description:
         'Choose SWUBASE decks on Karabast and record Star Wars: Unlimited games for private replays and deck statistics.',

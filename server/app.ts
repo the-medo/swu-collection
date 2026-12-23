@@ -56,6 +56,7 @@ import { cardPricesRoute } from './routes/card-prices.ts';
 import { cardPoolsRoute } from './routes/card-pools.ts';
 import { dailySnapshotRoute } from './routes/daily-snapshot.ts';
 import { integrationRoute } from './routes/integration.ts';
+import { extensionRoute } from './routes/extension.ts';
 import { karabastRecordingsRoute } from './routes/karabast-recordings.ts';
 import { gameResultRoute } from './routes/game-results.ts';
 import { teamsRoute } from './routes/teams.ts';
@@ -180,6 +181,11 @@ app.get('/.well-known/oauth-authorization-server/api/auth', c =>
     ? oauthProviderAuthServerMetadata(auth)(c.req.raw)
     : c.json({ message: 'MCP is not enabled.' }, 404),
 );
+app.use('/extension/*', async (c, next) => {
+  await next();
+  c.header('X-Robots-Tag', 'noindex, nofollow');
+  c.header('Cache-Control', 'private, no-store');
+});
 app.use('/auth/*', async (c, next) => {
   await next();
   c.header('Referrer-Policy', 'no-referrer');
@@ -335,6 +341,7 @@ const apiRoutes = app
   .route('/card-pools', cardPoolsRoute)
   .route('/daily-snapshot', dailySnapshotRoute)
   .route('/integration', integrationRoute)
+  .route('/extension', extensionRoute)
   .route('/karabast-recordings', karabastRecordingsRoute)
   .route('/game-results', gameResultRoute)
   .route('/teams', teamsRoute)

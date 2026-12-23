@@ -17,7 +17,6 @@ import {
   noteSchema,
   reachedRoundTwo,
 } from '../../shared/karabast/recording.ts';
-import { requireAdmin } from '../auth/requireAdmin.ts';
 import type { AuthExtension } from '../auth/auth.ts';
 import { deckStatistics, statisticsQuery } from '../lib/karabast-recordings/deckStatistics.ts';
 import { decodeRecording } from '../lib/karabast-recordings/upload.ts';
@@ -46,9 +45,8 @@ export const karabastRecordingsRoute = new Hono<AuthExtension>()
   })
   .use('*', async (c, next) => {
     c.header('Cache-Control', 'private, no-store');
-    // Private rollout. Check before validation, decompression or any account lookup.
-    const { response } = await requireAdmin(c);
-    if (response) return response;
+    // Authenticate before validation, decompression or any account lookup.
+    if (!c.get('user')) return c.json({ message: 'Unauthorized' }, 401);
     await next();
   })
   .route('/teams', karabastTeamRoute)

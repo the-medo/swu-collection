@@ -1,4 +1,3 @@
-import { hasRole } from '../../../../../shared/lib/auth/roles.ts';
 import { summarizeMatch } from './lib/summarizeMatch.ts';
 import { isPracticeResult } from '../../../../../shared/lib/statisticsScope.ts';
 import { useSession } from '@/lib/auth-client.ts';
@@ -61,7 +60,6 @@ export const useGameResults = (
   const selectedMatchType = sMatchType as MatchType | undefined;
 
   const session = useSession();
-  const canViewRecordings = !teamId && hasRole(session.data?.user.role, 'admin');
 
   const {
     data: gameResultData,
@@ -125,9 +123,9 @@ export const useGameResults = (
         if (sKarabastFormat && game.format !== sKarabastFormat) return;
         if (teamId && game.deckId && !teamDataMap.decks[game.deckId]) return;
 
-        // Previously cached replay links must disappear when admin access is removed.
+        // Never show private replay links in a shared team view.
         gamesObject[game.id] =
-          !canViewRecordings && game.otherData?.karabastReplay
+          teamId && game.otherData?.karabastReplay
             ? { ...game, otherData: { ...game.otherData, karabastReplay: undefined } }
             : game;
       }
@@ -345,7 +343,6 @@ export const useGameResults = (
       },
     };
   }, [
-    canViewRecordings,
     gameResultData,
     isLoading,
     isError,

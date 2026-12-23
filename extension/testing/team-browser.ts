@@ -261,7 +261,7 @@ async function player(id: string) {
 try {
   for (const id of users)
     await sql`insert into "user" (id,name,display_name,email,email_verified,currency,role,created_at,updated_at)
- values (${id},${id},${id},${id + '@invalid.local'},true,'USD','admin',now(),now())`;
+ values (${id},${id},${id},${id + '@invalid.local'},true,'USD',${id === users[0] ? 'admin' : 'user'},now(),now())`;
   await sql`insert into team(id,name) values(${team},'Nova Squadron')`;
   for (const id of users) await sql`insert into team_member(team_id,user_id) values(${team},${id})`;
   await sql`insert into deck(id,user_id,name,format,leader_card_id_1,base_card_id,public)
@@ -269,6 +269,7 @@ try {
   await sql`insert into deck_card(deck_id,card_id,quantity,board) values(${deck},'battlefield-marine',3,1)`;
   const h = await player(users[0]),
     g = await player(users[1]);
+  expect((await g.context.request.get(admin, { headers: adminHeaders })).status()).toBe(403);
   await h.press('Games in progress');
   await expect(h.page.getByText('Spectate')).toBeVisible();
   await expect(h.page.getByText('Available Lobbies')).toBeHidden();

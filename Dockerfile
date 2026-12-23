@@ -20,6 +20,8 @@ RUN cd frontend && bun ci
 
 # Copy source code
 COPY --link . .
+# Package the unlisted download outside frontend/dist while the guide and icon sources exist.
+RUN python3 extension/store/package.py --download-only
 WORKDIR /app/frontend
 RUN bun run direct-build
 RUN find . -mindepth 1 ! -regex '^./dist\(/.*\)?' -delete
