@@ -1,5 +1,14 @@
 import type { DeckChoice } from '../../../shared/karabast/decks.ts';
 import logo from '../../../frontend/src/assets/logo-dark-theme.svg' with { type: 'text' };
+import palette from '../karabast.css' with { type: 'text' };
+
+export function attachKarabastUI(host: HTMLElement, css: string) {
+  const shadow = host.attachShadow({ mode: 'closed' });
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(palette + css);
+  shadow.adoptedStyleSheets = [sheet];
+  return shadow;
+}
 
 const paths = {
   team: 'M15 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M12 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M16 3a4 4 0 0 1 0 8M18 15a4 4 0 0 1 4 4v2',

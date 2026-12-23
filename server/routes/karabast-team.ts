@@ -16,7 +16,7 @@ import {
   teamMaintenance,
 } from '../lib/karabast-recordings/teamRealtime.ts';
 
-// Mounted inside the Companion admin gate. Both owners and members may play.
+// Mounted inside the Companion access check. Both owners and members may play.
 export const karabastTeamRoute = new Hono<AuthExtension>()
   .use('*', async (c, next) => {
     const id = c.get('user')!.id;

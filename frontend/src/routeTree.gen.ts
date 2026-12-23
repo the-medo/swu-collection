@@ -17,6 +17,7 @@ import { Route as Statistics2RouteImport } from './routes/statistics2'
 import { Route as StatisticsRouteImport } from './routes/statistics'
 import { Route as SearchRouteImport } from './routes/search'
 import { Route as PrivacyRouteImport } from './routes/privacy'
+import { Route as ExtensionRouteImport } from './routes/extension'
 import { Route as DevelopersRouteImport } from './routes/developers'
 import { Route as BattlefieldShowcaseRouteImport } from './routes/battlefield-showcase'
 import { Route as AboutRouteImport } from './routes/about'
@@ -165,6 +166,11 @@ const SearchRoute = SearchRouteImport.update({
 const PrivacyRoute = PrivacyRouteImport.update({
   id: '/privacy',
   path: '/privacy',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ExtensionRoute = ExtensionRouteImport.update({
+  id: '/extension',
+  path: '/extension',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DevelopersRoute = DevelopersRouteImport.update({
@@ -799,6 +805,7 @@ export interface FileRoutesByFullPath {
   '/about': typeof AboutRoute
   '/battlefield-showcase': typeof BattlefieldShowcaseRoute
   '/developers': typeof DevelopersRoute
+  '/extension': typeof ExtensionRoute
   '/privacy': typeof PrivacyRoute
   '/search': typeof SearchRoute
   '/statistics': typeof StatisticsStatisticsLayoutRouteWithChildren
@@ -920,6 +927,7 @@ export interface FileRoutesByTo {
   '/about': typeof AboutRoute
   '/battlefield-showcase': typeof BattlefieldShowcaseRoute
   '/developers': typeof DevelopersRoute
+  '/extension': typeof ExtensionRoute
   '/privacy': typeof PrivacyRoute
   '/search': typeof SearchRoute
   '/statistics2': typeof Statistics2Route
@@ -1038,6 +1046,7 @@ export interface FileRoutesById {
   '/about': typeof AboutRoute
   '/battlefield-showcase': typeof BattlefieldShowcaseRoute
   '/developers': typeof DevelopersRoute
+  '/extension': typeof ExtensionRoute
   '/privacy': typeof PrivacyRoute
   '/search': typeof SearchRoute
   '/statistics': typeof StatisticsRouteWithChildren
@@ -1163,6 +1172,7 @@ export interface FileRouteTypes {
     | '/about'
     | '/battlefield-showcase'
     | '/developers'
+    | '/extension'
     | '/privacy'
     | '/search'
     | '/statistics'
@@ -1284,6 +1294,7 @@ export interface FileRouteTypes {
     | '/about'
     | '/battlefield-showcase'
     | '/developers'
+    | '/extension'
     | '/privacy'
     | '/search'
     | '/statistics2'
@@ -1401,6 +1412,7 @@ export interface FileRouteTypes {
     | '/about'
     | '/battlefield-showcase'
     | '/developers'
+    | '/extension'
     | '/privacy'
     | '/search'
     | '/statistics'
@@ -1526,6 +1538,7 @@ export interface RootRouteChildren {
   AboutRoute: typeof AboutRoute
   BattlefieldShowcaseRoute: typeof BattlefieldShowcaseRoute
   DevelopersRoute: typeof DevelopersRoute
+  ExtensionRoute: typeof ExtensionRoute
   PrivacyRoute: typeof PrivacyRoute
   SearchRoute: typeof SearchRoute
   StatisticsRoute: typeof StatisticsRouteWithChildren
@@ -1640,6 +1653,13 @@ declare module '@tanstack/react-router' {
       path: '/privacy'
       fullPath: '/privacy'
       preLoaderRoute: typeof PrivacyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/extension': {
+      id: '/extension'
+      path: '/extension'
+      fullPath: '/extension'
+      preLoaderRoute: typeof ExtensionRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/developers': {
@@ -2667,6 +2687,7 @@ const rootRouteChildren: RootRouteChildren = {
   AboutRoute: AboutRoute,
   BattlefieldShowcaseRoute: BattlefieldShowcaseRoute,
   DevelopersRoute: DevelopersRoute,
+  ExtensionRoute: ExtensionRoute,
   PrivacyRoute: PrivacyRoute,
   SearchRoute: SearchRoute,
   StatisticsRoute: StatisticsRouteWithChildren,

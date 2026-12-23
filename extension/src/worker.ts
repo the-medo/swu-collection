@@ -1,4 +1,4 @@
-import { leaveTeam, teamMessage } from './team/service.ts';
+import { leaveTeam, teamMessage, teamSettings } from './team/service.ts';
 import { deckMessage } from './decks/service.ts';
 import { cleanupKey, outbox, type Session } from './outbox.ts';
 import { advanceRecording, observationSchema } from './session.ts';
@@ -536,6 +536,16 @@ function teamTask(tab: number, run: () => Promise<unknown>) {
   return task;
 }
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
+  if (message.type === 'team-config') {
+    if (!sender.tab?.id || sender.frameId !== 0 || !isKarabast(sender.url)) return false;
+    void account()
+      .then(async user =>
+        user ? { owner: user.id, prefs: (await teamSettings(user.id))?.prefs } : { error: 401 },
+      )
+      .then(respond)
+      .catch(error => respond({ error: error instanceof AccessDenied ? 403 : 503 }));
+    return true;
+  }
   if (message.type === 'team-sync' || message.type === 'team-leave') {
     if (!sender.tab?.id || sender.frameId !== 0 || !isKarabast(sender.url)) return false;
     const tab = sender.tab.id;

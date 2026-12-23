@@ -10,7 +10,6 @@ import { sql, eq, and, lte, desc, gt, inArray, getTableColumns } from 'drizzle-o
 import { team as teamTable } from '../../db/schema/team.ts';
 import { getTeamMembership } from '../../lib/getTeamMembership.ts';
 import { teamDeck } from '../../db/schema/team_deck.ts';
-import { hasRole } from '../../../shared/lib/auth/roles.ts';
 import { isUuid } from '../../../shared/lib/zod/uuid.ts';
 
 const schema = z.object({
@@ -99,16 +98,6 @@ export const gameResultGetRoute = new Hono<AuthExtension>().get(
       whereClause = and(eq(gameResult.userId, user.id), gt(gameResult.updatedAt, datetimeFrom));
     } else {
       whereClause = eq(gameResult.userId, user.id);
-    }
-
-    // Keep ordinary accounts on the original query during the private rollout.
-    if (!hasRole(user.role, 'admin')) {
-      const results = await db
-        .select(gameResultColumns)
-        .from(gameResult)
-        .where(whereClause)
-        .orderBy(desc(gameResult.createdAt));
-      return c.json(results);
     }
 
     // Only the personal view gets a replay link. Never cache the private frames

@@ -1,7 +1,6 @@
 import DeckVersions from '../DeckVersions/DeckVersions.tsx';
 import { useGetDeck } from '@/api/decks/useGetDeck.ts';
 import { useSidebar } from '@/components/ui/sidebar.tsx';
-import { useRole } from '@/hooks/useRole.ts';
 import KarabastPlayButton from './KarabastPlayButton.tsx';
 import DeckPlayButton from './DeckPlayButton.tsx';
 import DeckLeaderBase from '@/components/app/decks/DeckContents/DeckLeaderBase.tsx';
@@ -101,10 +100,8 @@ const DeckContents: React.FC<DeckContentsProps> = ({
   const [localTab, setLocalTab] = useState<DeckDetailTab>('decklist');
   const subpages = useRef<HTMLDivElement>(null);
   const user = useUser();
-  const isAdmin = useRole()('admin');
   const companionReady = React.useSyncExternalStore(subscribeToCompanion, isCompanionReady);
-  const canLaunchKarabast =
-    isAdmin && companionReady && !embedded && !deckbuilder && !!user && !!detail;
+  const canLaunchKarabast = companionReady && !embedded && !deckbuilder && !!user && !!detail;
   const sharingId = React.useId();
   const { data: collectionInfoInDecks } = useGetUserSetting('collectionInfoInDecks');
   const requestedTab = tab ?? localTab;

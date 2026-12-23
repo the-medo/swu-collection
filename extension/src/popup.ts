@@ -122,7 +122,7 @@ function render(status: Status) {
   get('nav').hidden = !user;
   get('#welcome').hidden = !!user && !error;
   get('#intro').textContent = status.denied
-    ? 'Private testing is limited to SWUBASE admins. Switch accounts on SWUBASE and reopen this popup.'
+    ? 'This account doesn’t have access to Companion. Switch accounts on SWUBASE and reopen this popup.'
     : error
       ? 'Check your connection to SWUBASE and try again.'
       : enabled

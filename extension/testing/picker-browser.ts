@@ -214,6 +214,31 @@ export async function testDeckPicker(
     await page.keyboard.press('Enter');
     await expect(input.last()).toHaveValue(/Training/);
     await expect(page.locator('output')).toHaveAttribute('data-count', '0');
+    const quickQueue = 'Join queue with selected deck';
+    // The shortcut uses Quick Match even from Create Lobby. It must not
+    // change the host's queue settings or submit the private form.
+    await page.getByRole('tab', { name: 'Create Lobby' }).click();
+    await press(quickQueue);
+    await expect(page.locator('output')).toHaveAttribute('data-count', '1');
+    expect(JSON.parse((await page.locator('output').textContent())!).deckID).toBe(ids[0]);
+    await expect(page.locator('form').first()).toBeVisible();
+    await page.reload();
+    await expect(input.first()).toHaveValue(/Training/);
+    const queueSubmit = page.locator('form').first().locator('button[type=submit]');
+    await queueSubmit.evaluate(button => ((button as HTMLButtonElement).disabled = true));
+    await press(quickQueue);
+    await expect
+      .poll(async () =>
+        (await tree()).some(n => String(n.name?.value).includes('Check Karabast’s Quick Match')),
+      )
+      .toBe(true);
+    await expect(page.locator('output')).toHaveAttribute('data-count', '0');
+    await queueSubmit.evaluate(button => ((button as HTMLButtonElement).disabled = false));
+    await press(quickQueue);
+    await expect(page.locator('output')).toHaveAttribute('data-count', '1');
+    expect(JSON.parse((await page.locator('output').textContent())!).deckID).toBe(ids[0]);
+    await page.reload();
+    await expect(input.first()).toHaveValue(/Training/);
     await press('Private Bo3');
     await expect(page.locator('output')).toHaveAttribute('data-count', '1');
     const sent = JSON.parse((await page.locator('output').textContent())!);
@@ -243,6 +268,7 @@ export async function testDeckPicker(
     await expect(page.getByRole('button', { name: 'Copy Invite Link' })).toBeVisible();
     await expect(page.locator('output')).toHaveAttribute('data-count', '0');
     await expect(input).toHaveCount(0);
+    expect(await find(quickQueue)).toBeUndefined();
     await press('Change lobby deck');
     await page.keyboard.type('Rebel');
     await expect.poll(async () => !!(await find('Rebel rush'))).toBe(true);
@@ -261,7 +287,7 @@ export async function testDeckPicker(
     await expect(page.locator('output')).toContainText('Training');
     await expect(page.locator('output')).toHaveAttribute('data-count', '2');
     console.log(
-      'Private Bo3, disabled and unconfirmed options, lobby reload and deck change passed',
+      'Quick Match, Private Bo3, disabled and unconfirmed options, lobby reload and deck change passed',
     );
     await page.goto('https://karabast.net/');
     await expect(input).toHaveValue(/Training/);

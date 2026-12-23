@@ -546,6 +546,19 @@ export function getAboutMetaTags() {
   }
 }
 
+export function getExtensionMetaTags() {
+  const description = 'Install SWUBASE Companion for Chrome to play your decks on Karabast, invite teammates and review private replays.';
+  return {
+    robots: 'noindex, nofollow',
+    description,
+    'og:title': 'SWUBASE Companion for Karabast',
+    'og:description': description,
+    'og:image': 'https://images.swubase.com/thumbnails/base-thumbnail.webp',
+    'og:url': 'https://swubase.com/extension',
+    'og:type': 'website',
+  };
+}
+
 export function getPrivacyMetaTags() {
   try {
     const title = 'Privacy Policy | SWUBase';

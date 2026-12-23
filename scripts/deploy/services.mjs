@@ -29,6 +29,18 @@ export function servicesForPath(path) {
     return services;
   }
   if (path.startsWith('.github/')) return [];
+  if (path.startsWith('extension/')) {
+    // The main image builds the Companion ZIP with package.py --download-only.
+    // Browser fixtures and the offline Web Store kit stay out of that ZIP.
+    if (
+      path.startsWith('extension/testing/') ||
+      path.startsWith('extension/store/artwork/') ||
+      path.startsWith('extension/store/screenshots/') ||
+      path === 'extension/store/guide.html'
+    )
+      return [];
+    return ['main'];
+  }
   if (path.startsWith('mcp/') || ['Dockerfile.mcp', 'Dockerfile.mcp.dockerignore'].includes(path)) {
     return ['mcp'];
   }

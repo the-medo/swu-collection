@@ -8,18 +8,27 @@ Crossfire does not execute the game or allow play from a position.
 For a store build, see the [Chrome Web Store submission guide](chrome-store.md).
 The release archive uses the production origin and is separate from the worktree build.
 
-## Private production test
+## Unlisted production test
 
-Only SWUBASE admins can use the recording API, deck picker, replay viewer
-and detailed statistics during this test. Each admin can access only their
-own recordings. The normal Karabast integration remains available to other
-players. The extension includes the help and privacy guide in the popup.
-There is no public `/companion` page or link on the website during this test.
+Share the unlisted `/extension` page directly.
+Anyone with the URL can download the ZIP, including signed-out visitors.
+Keep it out of navigation, search and sitemaps. The page and ZIP both use
+`X-Robots-Tag: noindex, nofollow`. The URL can be forwarded. The popup includes help and privacy.
+There is no public `/companion` listing during this test.
 
-After the PR is merged and the main app has deployed, check that a signed-out
-request to `https://swubase.com/api/karabast-recordings/account` returns JSON
-and HTTP 401. A signed-in, non-admin account must get HTTP 403. The server
-applies migrations on startup. Keep PostgreSQL replay storage for this pilot.
+The app image runs `python3 extension/store/package.py --download-only` before
+removing the frontend sources. Run that command locally to prepare the download
+for a worktree too. It builds for **https://swubase.com**, even on a preview.
+Bump `extension/version.ts` when shipping changes. The manifest, file name and
+download endpoint use the same version. Only the production extension ZIP is
+served, through `/api/extension/download`. The store kit stays outside the web root.
+An unpacked installation must be updated manually.
+
+Any signed-in SWUBASE account can use Companion. A signed-out request to
+`/api/karabast-recordings/account` must get HTTP 401. Team features require
+current membership. Recordings, notes and detailed statistics are owner-only.
+The maintenance dashboard remains admin-only. Keep PostgreSQL replay storage
+for this pilot.
 
 To build an unpacked production copy from the repository root with root and
 frontend dependencies installed, run the following command.
@@ -32,7 +41,7 @@ Disable any development copy first. In `chrome://extensions`, enable
 **Developer mode**, choose **Load unpacked** and select the folder containing
 `manifest.json`. If using the production ZIP from `bun run extension:store`,
 extract the inner extension ZIP first and choose its extracted folder.
-Keep that folder in place. Sign in at `https://swubase.com` as an admin in the
+Keep that folder in place. Sign in at `https://swubase.com` in the
 same browser profile, reopen the popup and follow the recording steps below.
 Reload open Karabast tabs. Finish pending uploads before updating the files and
 clicking **Reload** in Chrome. This installation requires no store submission.
@@ -65,7 +74,7 @@ bun run extension:build "$BETTER_AUTH_URL"
 1. On the Chrome extensions page, enable Developer mode, select **Load
    unpacked** and choose `extension/dist`. Reload the extension after rebuilding.
 2. Open the extension and choose **Sign in to SWUBASE**. Sign in to this development
-   instance as an admin in the same browser profile. Open the popup again, verify the
+   instance in the same browser profile. Open the popup again, verify the
    avatar and name, then turn on **Game recording**. The switch is
    independent of the deck picker.
 3. Open a deck in SWUBASE and click **Play on Karabast**, or reload Karabast and start a fresh game. The extension expects the lobby
@@ -111,14 +120,19 @@ sharing** for details about automatic deck loading and saved games.
 ## Teammate invitations
 
 Both players need Companion access and membership in the same SWUBASE team.
-In the extension popup, choose an active team if you have several. Team controls
-default to off. Switching teams resets the switches. **Show online teammates**
+Companion checks membership when Karabast opens, even before you open the popup.
+It selects your first team if you have no active selection. All four settings
+start on for each team. Use the popup to change teams or turn individual settings
+off. Companion remembers your choices per account and team in this browser.
+Without a team, the switches stay hidden and Public Games stays in place.
+
+**Show online teammates**
 replaces Public Games on Karabast’s homepage. **Games in progress** still opens
 the native spectator list. **Appear online** enables invitations and shares your
 availability while Karabast is open. **Share match details** optionally adds
 leader, base, format, game and round. These controls are separate from recording.
 
-Turn on **Appear online** and **Let teammates spectate** to share live games
+**Appear online** and **Let teammates spectate** together share live games
 that allow spectators, including private games. The **Spectate** button appears
 beside **Invite** during play. It disappears between games and at game end.
 Viewers can appear offline. The roster carries a temporary reference. On click,
@@ -141,13 +155,13 @@ then the most recently focused eligible tab. Teammates never see tab activity.
 
 With either team switch enabled, the service worker opens one WebSocket per
 Karabast tab at `/api/ws/companion`. It obtains a single-use ticket from
-`POST /api/karabast-recordings/teams/socket` using the signed-in admin session
+`POST /api/karabast-recordings/teams/socket` using the signed-in user’s session
 and account header. A ticket expires in 15 seconds and is bound to the exact
 extension origin, session, account, team and tab. The first frame carries
 the ticket. Keep it out of URLs, logs and page messages.
 
 The worker sends changes and commands on the socket. Each tab gets its own
-view of the roster and its invitations. The server checks session, admin role
+view of the roster and its invitations. The server checks session validity
 and team membership before delivery. A 20-second heartbeat keeps the worker
 and tab lease alive. The worker checks the browser’s signed-in account on
 that heartbeat, sharing the check between tabs. The API also checks each
@@ -166,7 +180,7 @@ The API keeps the team state in one process. Invitations expire after 90
 seconds without a reply, after 90 minutes waiting for a match, after 90 seconds
 creating a lobby or after two minutes waiting for the guest. The invitation
 delivers the lobby ID only to the accepted guest tab until joining, cancellation
-or expiry. Sharing a live game with spectators is a separate opt-in.
+or expiry. Spectator sharing has its own switch.
 A restart drops invitations. Use shared ephemeral storage before adding API
 replicas. Run `bun run test:browser:team` with the local extension build and
 worktree running to exercise two isolated profiles against fabricated Karabast
@@ -235,6 +249,11 @@ All layouts support search, format filters and **Karabast controls** to
 restore the original form. Choose **Select deck** to change the selection.
 The native JSON parser may reject long decks or unsupported card IDs. The
 original form stays available on unfamiliar layouts and when signed out of SWUBASE.
+
+With a deck ready, choose **Join queue** to refresh that deck or saved version
+and submit Karabast’s Quick Match form with its current settings. If Create Lobby
+is open, Companion switches to Quick Match first. A disabled or missing queue
+button stops the shortcut.
 
 **Private Bo3** refreshes the selected deck and switches to Create Lobby.
 The shortcut uses Karabast's current format and checks the Private and
@@ -469,7 +488,7 @@ The browser check requires the running isolated worktree above, a matching
 unpacked build and Playwright's full Chromium. Set `CHROMIUM_PATH` to the
 browser executable if necessary. It uses synthetic Karabast traffic, creates
 temporary local users and sessions, and removes them after the run. It covers
-admin access, role revocation, hidden controls, launching saved versions from deck detail, switching between versions,
+the unlisted ZIP, ordinary accounts, session revocation, launching saved versions from deck detail, switching between versions,
 expired launch requests, recording status, end-game summaries, early concessions,
 Deck Stats provider messages, session counts,
 private notes, bookmarks, score corrections and retries after closing the tab.

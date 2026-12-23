@@ -16,7 +16,7 @@ import type {
   TopCut,
 } from '../../../shared/karabast/decks.ts';
 import css from './picker.css' with { type: 'text' };
-import { icon, button, el, art, flag, brand, cardImage } from './elements.ts';
+import { attachKarabastUI, icon, button, el, art, flag, brand, cardImage } from './elements.ts';
 import { bracketView } from './bracket.ts';
 
 declare const SWUBASE_ORIGIN: string;
@@ -49,6 +49,7 @@ const identity = (d: DeckChoice) =>
     el('strong', '', d.name + (d.versionNumber ? ' · v' + d.versionNumber : '')),
     el('span', 'byline', d.leader, ' · ', d.base),
   );
+type Shortcut = (deck: DeckChoice) => Promise<void>;
 type Actions = {
   versions?: (id: string) => Promise<{ id: string; number: number }[]>;
   snapshot?: (id: string) => Promise<DeckChoice | undefined>;
@@ -59,16 +60,14 @@ type Actions = {
   list: (id: string) => Promise<DeckListItem[]>;
   lobby?: boolean;
   dismissAutoNotice?: () => void;
-  privateBo3?: (deck: DeckChoice) => Promise<void>;
+  privateBo3?: Shortcut;
+  joinQueue?: Shortcut;
   apply: (deck: DeckChoice, automatic: boolean) => Promise<void>;
   layout: (layout: Layout) => void;
   native: () => void;
 };
 export function mountPicker(host: HTMLElement, shelf: Shelf, actions: Actions) {
-  const shadow = host.attachShadow({ mode: 'closed' });
-  const sheet = new CSSStyleSheet();
-  sheet.replaceSync(css);
-  shadow.adoptedStyleSheets = [sheet];
+  const shadow = attachKarabastUI(host, css);
   const box = el('div', 'picker');
   const inline = el('div', 'inline');
   const dialog = el('dialog');
@@ -299,16 +298,41 @@ export function mountPicker(host: HTMLElement, shelf: Shelf, actions: Actions) {
       label,
     );
     const line = el('div', 'line', trigger);
-    if (actions.privateBo3 && active && applied) {
-      const quick = button(
-        'quick',
-        'Private Bo3',
-        e => void launch(e, quick),
-        icon('lock'),
-        'Private Bo3',
+    if (active && applied && (actions.joinQueue || actions.privateBo3)) {
+      const shortcuts = el('div', 'shortcuts');
+      const add = (
+        action: 'joinQueue' | 'privateBo3',
+        name: string,
+        title: string,
+        symbol: 'swords' | 'lock',
+        label = name,
+      ) => {
+        const run = actions[action];
+        if (!run) return;
+        const quick = button(
+          action === 'joinQueue' ? 'quick queue' : 'quick',
+          label,
+          e => void launch(e, run, shortcuts),
+          icon(symbol),
+          name,
+        );
+        quick.title = title;
+        shortcuts.append(quick);
+      };
+      add(
+        'joinQueue',
+        'Join queue',
+        'Join Quick Match with this deck',
+        'swords',
+        'Join queue with selected deck',
       );
-      quick.title = 'Create a private best-of-three lobby with this deck';
-      line.append(quick);
+      add(
+        'privateBo3',
+        'Private Bo3',
+        'Create a private best-of-three lobby with this deck',
+        'lock',
+      );
+      line.append(shortcuts);
     }
     inline.replaceChildren(el('div', 'meta', brand(), badge, native), line);
     if (dismissNotice && active && !actions.lobby)
@@ -332,23 +356,22 @@ export function mountPicker(host: HTMLElement, shelf: Shelf, actions: Actions) {
         ),
       );
   }
-  async function launch(e: MouseEvent, quick: HTMLButtonElement) {
-    if (!e.isTrusted || busy || !active || !applied || !actions.privateBo3 || quick.disabled)
-      return;
+  async function launch(e: MouseEvent, run: Shortcut, shortcuts: HTMLElement) {
+    const buttons = shortcuts.querySelectorAll('button');
+    if (!e.isTrusted || busy || !active || !applied || shortcuts.querySelector(':disabled')) return;
     busy = true;
-    quick.disabled = true;
+    const disable = (value: boolean) => buttons.forEach(b => (b.disabled = value));
+    disable(true);
     inlineError.textContent = '';
     box.setAttribute('aria-busy', 'true');
     try {
-      await actions.privateBo3(active);
-      // The native submission may wait for a Karabast prompt or server response.
-      window.setTimeout(() => {
-        quick.disabled = false;
-      }, 4000);
+      await run(active);
+      // A native prompt or server response may still be pending.
+      window.setTimeout(() => disable(false), 4000);
     } catch (error) {
-      quick.disabled = false;
+      disable(false);
       inlineError.textContent =
-        error instanceof Error ? error.message : 'Could not create the lobby.';
+        error instanceof Error ? error.message : 'Could not start the game.';
     } finally {
       busy = false;
       box.removeAttribute('aria-busy');

@@ -45,7 +45,7 @@ const api = origin + '/api/karabast-recordings';
 async function login(user: string) {
   const token = crypto.randomUUID();
   await sql`insert into "user" (id,name,display_name,email,email_verified,currency,role,created_at,updated_at)
-    values (${user},'Replay tester',${user},${user + '@invalid.local'},true,'USD',${user === ids[0] ? 'user,admin' : 'admin'},now(),now())`;
+    values (${user},'Replay tester',${user},${user + '@invalid.local'},true,'USD','user',now(),now())`;
   if (user === ids[0]) await sql`update "user" set image=${avatarUrl} where id=${user}`;
   await sql`insert into session (id,token,user_id,expires_at,created_at,updated_at)
     values (${crypto.randomUUID()},${token},${user},now()+interval '1 hour',now(),now())`;
@@ -103,13 +103,40 @@ try {
   });
   await expect(policy.locator('a[href*="/companion"]')).toHaveCount(0);
   await expect(policy.getByText('SWUBASE Companion', { exact: false })).toHaveCount(0);
+  await expect(policy.locator('a[href="/extension"]')).toHaveCount(0);
+  await policy.goto(origin + '/extension');
+  await expect(policy.locator('meta[name=robots]').first()).toHaveAttribute('content', /noindex/);
+  const download = policy.getByRole('link', { name: 'Download ZIP' });
+  await expect(download).toBeVisible();
+  await policy.reload();
+  await expect(download).toBeVisible();
+  const downloadResponse = await context.request.get(
+    new URL((await download.getAttribute('href'))!, origin).href,
+  );
+  expect(downloadResponse.status()).toBe(200);
+  expect(downloadResponse.headers()['content-type']).toContain('application/zip');
+  expect(downloadResponse.headers()['x-robots-tag']).toContain('noindex');
+  const filename = 'swubase-companion-' + manifest.version + '.zip';
+  expect(downloadResponse.headers()['content-disposition']).toBe(
+    'attachment; filename="' + filename + '"',
+  );
+  expect(
+    (await downloadResponse.body()).equals(
+      await Bun.file('.swubase/chrome-store/' + filename).bytes(),
+    ),
+  ).toBe(true);
   await policy.close();
   expect((await context.request.get(api + '/account')).status()).toBe(401);
   expect((await context.request.get(api + '/decks')).status()).toBe(401);
   await login(ids[0]);
   await testDeckPicker(context, sql, ids[0], api);
+  // A player without a team keeps Karabast's original public games.
+  expect(await worker.evaluate(() => chrome.storage.local.getKeys())).not.toContain(
+    'team:' + ids[0],
+  );
   await popup.reload();
   await expect(popup.locator('#account')).toHaveText('Replay tester');
+  await expect(popup.locator('#team')).toBeHidden();
   await expect(popup.locator('#handle')).toHaveText('@' + ids[0]);
   await expect(popup.locator('#avatar')).toBeVisible();
   await expect(popup.locator('#avatar img')).toHaveAttribute('src', avatarUrl);
@@ -776,8 +803,8 @@ try {
   expect((await recorded('?period=all')).games).toBe(2);
   await sql`delete from game_result where user_id=${ids[0]} and game_id=${skipped.gameId}`;
   console.log('Round-one exclusion, tracker totals and linked results in both orders passed');
-  // Revoke the recording owner's role without replacing their session or browser cache.
-  await sql`update "user" set role='user' where id=${ids[0]}`;
+  // Revoking the session must stop access even when the browser still holds the cookie.
+  await sql`delete from session where user_id=${ids[0]}`;
   for (const suffix of [
     '/account',
     '/decks',
@@ -788,42 +815,20 @@ try {
     '/' + id,
   ]) {
     const denied = await context.request.get(api + suffix, { headers });
-    expect(denied.status(), suffix).toBe(403);
+    expect(denied.status(), suffix).toBe(401);
     expect(denied.headers()['cache-control']).toContain('no-store');
   }
-  expect((await upload(recording)).status()).toBe(403);
+  expect((await upload(recording)).status()).toBe(401);
   expect(
     (
       await context.request.put(api + '/' + id + '/note', { headers, data: { note: 'Denied' } })
     ).status(),
-  ).toBe(403);
-  const ordinaryResults = await (await context.request.get(origin + '/api/game-results')).json();
-  expect(ordinaryResults).toHaveLength(2);
-  for (const row of ordinaryResults) expect(row.otherData.karabastReplay).toBeUndefined();
+  ).toBe(401);
+  expect((await context.request.get(origin + '/api/game-results')).status()).toBe(401);
   await popup.reload();
-  await expect(popup.locator('#intro')).toContainText('limited to SWUBASE admins');
   await expect(popup.locator('#latest')).toBeHidden();
   await expect(popup.locator('#deck')).toBeHidden();
-  const ordinary = await context.newPage();
-  const replays: string[] = [];
-  ordinary.on('request', request => {
-    if (request.url().startsWith(api)) replays.push(request.url());
-  });
-  await ordinary.goto(origin + '/crossfire/karabast/' + id);
-  await ordinary.waitForURL('**/statistics/history**');
-  await expect(ordinary.getByRole('button', { name: /^View match:/ }).first()).toBeVisible();
-  await expect(ordinary.locator('a[href*="/crossfire/karabast/"]')).toHaveCount(0);
-  await ordinary.goto(origin + '/statistics/decks?sDeckId=' + played + '&sSubpage=card-stats');
-  await expect(ordinary.getByText('Pre-sideboard', { exact: false }).first()).toBeVisible();
-  await expect(ordinary.getByRole('region', { name: 'Private recording statistics' })).toHaveCount(
-    0,
-  );
-  await ordinary.goto(origin + '/decks/' + played);
-  await expect(ordinary.getByText('Recording fixture', { exact: false }).first()).toBeVisible();
-  await expect(ordinary.getByRole('button', { name: 'Play on Karabast' })).toHaveCount(0);
-  expect(replays).toEqual([]);
-  await ordinary.close();
-  console.log('Revoked admin, ordinary results, direct replay and hidden controls passed');
+  console.log('Anonymous download, non-admin features and session revocation passed');
   await login(ids[1]);
   expect((await recorded('?period=all')).games).toBe(0);
   expect((await context.request.get(api + '/tracker?' + params, { headers })).status()).toBe(403);

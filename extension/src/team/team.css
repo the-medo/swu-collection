@@ -5,12 +5,12 @@
     15px/1.4 Inter,
     system-ui,
     sans-serif;
-  color: #f1f5f2;
-  --accent: #bdd8ad;
-  --muted: #acbaba;
-  --line: #ffffff1a;
-  --green: #76e3ac;
-  --blue: #88c9ff;
+  color: #fff;
+  --accent: #9ad5ff;
+  --muted: #aec0d2;
+  --line: #ffffff26;
+  --green: #77dbc0;
+  --blue: #8dcaff;
 }
 * {
   box-sizing: border-box;
@@ -49,8 +49,8 @@ svg {
   flex: none;
 }
 button {
-  color: #e1ebeb;
-  background: #ffffff06;
+  color: #f4f9fe;
+  background: var(--match-rest);
   font: inherit;
   font-weight: 600;
   display: inline-flex;
@@ -61,11 +61,11 @@ button {
   padding: 0 16px;
   min-height: 42px;
   border-radius: 9px;
-  border: 1px solid #ffffff30;
+  border: 1px solid #58758b66;
   white-space: nowrap;
 }
 button:hover {
-  background: #ffffff18;
+  background: #30485f;
 }
 button:focus-visible {
   outline: 2px solid white;
@@ -76,17 +76,28 @@ button:disabled {
   cursor: default;
 }
 .primary {
-  color: #11271e;
-  background: var(--accent);
+  color: #fff;
+  background: var(--match-selected);
   border-color: transparent;
 }
 .primary:hover {
-  background: #d2edbf;
+  background: var(--match-selected-hover);
 }
-.outline {
-  color: var(--accent);
-  border-color: #a7d7a84a;
-  background: #a7d7a80e;
+.watch,
+.outline,
+.actions button:not(.primary) {
+  background: var(--match-rest);
+  border-color: var(--match-edge);
+  color: var(--match-text);
+}
+.watch svg,
+.outline svg {
+  color: #bed6e8;
+}
+.watch:hover,
+.outline:hover,
+.actions button:not(.primary):hover {
+  background: var(--match-rest-hover);
 }
 .muted {
   color: var(--muted);
@@ -123,9 +134,9 @@ header,
   height: 100%;
   display: flex;
   flex-direction: column;
-  background: linear-gradient(150deg, #111c1d, #090f11 62%);
+  background: linear-gradient(154deg, #0d1b28e8, #060f19f2 60%);
   border-radius: 14px;
-  box-shadow: 0 0 0 1px #9ea99d30 inset;
+  box-shadow: 0 0 0 1px #b4e1ff1f inset;
   position: relative;
   overflow: hidden;
 }
@@ -133,7 +144,9 @@ header {
   height: clamp(78px, 13.3%, 110px);
   flex: none;
   padding: 0 28px;
-  background: #16332d center 61% / cover;
+  /* Tint the shared skyline here so the toolbar popup keeps its own colors. */
+  background: #244d73 center 61% / cover;
+  background-blend-mode: luminosity, luminosity;
   border-bottom: 1px solid var(--line);
   gap: 17px;
 }
@@ -144,7 +157,7 @@ header img {
 }
 header h2 {
   font-size: 29px;
-  text-shadow: 0 2px 6px #07191688;
+  text-shadow: 0 2px 6px #0008;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -170,6 +183,10 @@ header h2 {
   font-weight: 720;
   text-transform: uppercase;
   gap: 10px;
+}
+.kicker,
+.deck small {
+  color: #93cdff;
 }
 .heading {
   margin: 12px 0 7px;
@@ -222,14 +239,6 @@ header h2 {
   font-size: 14px;
   gap: 6px;
 }
-.watch {
-  color: #b1dbff;
-  background: #76c1ff12;
-  border-color: #88c9ff59;
-}
-.watch:hover {
-  background: #76c1ff26;
-}
 .row strong,
 .mini b,
 .strip > span {
@@ -260,10 +269,10 @@ header h2 {
   border-radius: 50%;
   width: 52px;
   height: 52px;
-  color: #d9ebdb;
+  color: #e4f3ff;
   font-weight: 670;
-  background: linear-gradient(130deg, #354b42, #1a2629);
-  box-shadow: 0 0 0 1px #ffffff42;
+  background: linear-gradient(145deg, #334b60, var(--match-rest));
+  box-shadow: 0 0 0 1px #b9dfff38;
 }
 .avatar img {
   position: absolute;
@@ -282,7 +291,7 @@ header h2 {
   width: 24%;
   height: 24%;
   background: var(--tone);
-  box-shadow: 0 0 0 3px #101818;
+  box-shadow: 0 0 0 3px #08121e;
 }
 .offline .rows {
   display: flex;
@@ -292,7 +301,7 @@ header h2 {
 }
 .mini {
   max-width: 100%;
-  color: #a6b0b4;
+  color: #a7b5c5;
 }
 .mini b {
   font-weight: 550;
@@ -301,8 +310,7 @@ header h2 {
   width: 33px;
   height: 33px;
   font-size: 12px;
-  filter: grayscale(0.85);
-  opacity: 0.7;
+  opacity: 0.82;
 }
 .pair,
 .art {
@@ -338,7 +346,9 @@ header h2 {
 .spectate {
   border: 0;
   border-radius: 0;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid #ffffff21;
+  color: white;
+  background: #15233188;
   min-height: 58px;
   padding: 0 26px;
   justify-content: start;
@@ -392,9 +402,9 @@ header h2 {
 }
 .box,
 .error {
-  background: linear-gradient(145deg, #172c2a 0%, #0b1518 72%);
+  background: linear-gradient(145deg, #152838, #081420 82%);
   box-shadow: 0 14px 56px #000a;
-  border: 1px solid #536c56;
+  border: 1px solid #405e75;
   border-radius: 16px;
   padding: 26px;
   max-width: 100%;
@@ -407,7 +417,7 @@ header h2 {
   gap: 21px;
 }
 .box .muted {
-  color: #c3d0cf;
+  color: #c3d2e0;
 }
 .close {
   padding: 0;
@@ -419,20 +429,19 @@ header h2 {
   gap: 18px;
   border-radius: 11px;
   padding: 16px;
-  background: #03090b77;
-  border: 1px solid var(--line);
+  background: var(--match-rest);
+  border: 1px solid #ffffff18;
 }
 .deck .muted {
   font-size: 13px;
 }
 .deck small {
-  color: var(--accent);
   letter-spacing: 0.11em;
   font-weight: 700;
   font-size: 11px;
 }
 .private {
-  color: #d0deda;
+  color: #c3d2e0;
   font-size: 14px;
   gap: 6px;
 }
@@ -446,23 +455,22 @@ header h2 {
   margin-left: auto;
 }
 .modes {
-  background: #0003;
+  background: var(--match-rest);
   padding: 4px;
   gap: 4px;
   border-radius: 9px;
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   margin-top: 12px;
 }
 .modes button {
   flex: 1;
   border-color: transparent;
   background: none;
-  color: #b1bfbe;
+  color: #ebf5fd;
 }
 .modes .selected {
-  background: #27332e;
-  color: var(--accent);
-  border-color: #bdd8ad66;
+  background: var(--match-selected);
+  color: #fff;
 }
 .actions button {
   flex: 1;
@@ -499,8 +507,8 @@ header h2 {
 }
 .strip {
   padding: 12px 19px;
-  background: linear-gradient(100deg, #204336, #1b352d);
-  border-bottom: 1px solid #bdd8ad24;
+  background: linear-gradient(100deg, #25435e, #182f43);
+  border-bottom: 1px solid var(--line);
   margin: 0 -19px;
   justify-content: space-between;
   font-size: 14px;
@@ -531,7 +539,7 @@ header h2 {
   width: 328px;
   border-left: 3px solid var(--accent);
   border-radius: 10px;
-  background: #0d1d23;
+  background: #0e1e2c;
 }
 .board:has(.next) {
   top: 39vh;
