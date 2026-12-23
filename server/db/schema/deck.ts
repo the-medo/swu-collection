@@ -2,7 +2,8 @@ import { pgTable, text, timestamp, uuid, integer, varchar, index } from 'drizzle
 import { user } from './auth-schema.ts';
 import { format } from './format.ts';
 import { cardPools } from './card_pool.ts';
-import type { InferSelectModel } from 'drizzle-orm';
+import { sql, type InferSelectModel } from 'drizzle-orm';
+import { searchText } from '../searchText.ts';
 
 export const deck = pgTable(
   'deck',
@@ -28,7 +29,10 @@ export const deck = pgTable(
     return {
       userIdIdx: index('deck-user_id_idx').on(table.userId),
       formatIdx: index('deck-format_idx').on(table.format),
-      nameIdx: index('deck-name_idx').on(table.leaderCardId1),
+      nameIdx: index('deck_search_name_trgm_idx').using(
+        'gin',
+        sql`${searchText(table.name)} gin_trgm_ops`,
+      ),
       leaderCardId1Idx: index('deck-leader_card_id_1_idx').on(table.leaderCardId1),
       leaderCardId2Idx: index('deck-leader_card_id_2_idx').on(table.leaderCardId2),
       baseCardIdIdx: index('deck-base_card_id_idx').on(table.baseCardId),

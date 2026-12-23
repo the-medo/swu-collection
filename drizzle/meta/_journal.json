@@ -722,6 +722,13 @@
       "when": 1797957183163,
       "tag": "0102_canvas",
       "breakpoints": true
+    },
+    {
+      "idx": 103,
+      "version": "7",
+      "when": 1798023525289,
+      "tag": "0103_global_search",
+      "breakpoints": true
     }
   ]
 }

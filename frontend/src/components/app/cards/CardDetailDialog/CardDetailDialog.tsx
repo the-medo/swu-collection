@@ -14,6 +14,8 @@ const CardDetailDialog: React.FC = () => {
   return (
     <Dialog
       trigger={null}
+      header="Card details"
+      headerHidden
       open={true}
       contentClassName={`w-screen h-screen md:max-w-[90%] min-h-[90%]`}
       onOpenChange={o => {

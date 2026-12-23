@@ -43,7 +43,7 @@ import NewDeckDialog from '@/components/app/dialogs/NewDeckDialog/NewDeckDialog.
 import { NewCanvasButton } from '@/components/app/canvas/NewCanvasButton.tsx';
 import NewTeamDialog from '@/components/app/dialogs/NewTeamDialog.tsx';
 import { useTeam, useTeams } from '@/api/teams';
-import CardSearchCommand from '@/components/app/global/CardSearchCommand/CardSearchCommand.tsx';
+import { SearchTrigger } from '@/components/app/search/GlobalSearch.tsx';
 import SocialLinks from '@/components/app/navigation/LeftSidebar/SocialLinks.tsx';
 import { cn } from '@/lib/utils.ts';
 import { CollectionType } from '../../../../../../types/enums.ts';
@@ -311,7 +311,7 @@ const getGroups = ({
   ];
 };
 
-export function LeftSidebar() {
+export function LeftSidebar({ onSearch }: { onSearch: () => void }) {
   const user = useUser();
   const { data: sidebarSettings, isPending: sidebarSettingsPending } = useSidebarSettings();
   const showLists =
@@ -462,11 +462,7 @@ export function LeftSidebar() {
         >
           <SidebarGroup className="gap-2 pt-2 pb-0">
             <SidebarGroupContent className="space-y-2">
-              {expanded && (
-                <div className={sidebarStyles.cardSearch}>
-                  <CardSearchCommand id="card-search-left-sidebar" />
-                </div>
-              )}
+              <SearchTrigger mode={expanded ? 'sidebar' : 'collapsed'} open={onSearch} />
               <SidebarMenu>
                 <SidebarMenuItem>
                   <SidebarMenuButton

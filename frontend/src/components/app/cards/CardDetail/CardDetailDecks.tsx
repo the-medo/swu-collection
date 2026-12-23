@@ -1,3 +1,5 @@
+import { Link } from '@tanstack/react-router';
+import { Search } from 'lucide-react';
 import { useGetDecksForCard } from '@/api/decks/useGetDecksForCard.ts';
 import DeckTable from '@/components/app/decks/DeckTable/DeckTable.tsx';
 import { Button } from '@/components/ui/button.tsx';
@@ -7,6 +9,11 @@ export default function CardDetailDecks({ cardId }: { cardId: string }) {
 
   return (
     <section aria-label="Decks with this card" className="min-w-0 space-y-3">
+      <Button asChild size="sm" variant="outline">
+        <Link to="/search" search={{ scope: 'decks', include: cardId }}>
+          <Search /> Find decks with this card
+        </Link>
+      </Button>
       {isError && (
         <div className="space-y-2" role="alert">
           <p className="text-sm text-destructive">

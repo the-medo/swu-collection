@@ -13,6 +13,7 @@ import {
   FileJson2,
   Loader2,
   Send,
+  Search,
   ShieldCheck,
   Trash2,
   TableProperties,
@@ -200,6 +201,16 @@ const TournamentDetail: React.FC<TournamentDetailProps> = ({
 
             {!loading && tournament && (
               <div className="flex flex-wrap gap-2">
+                {tournament.imported && (
+                  <Button asChild size="sm" variant="outline">
+                    <Link
+                      to="/search"
+                      search={{ scope: 'players', eventId: tournament.id, orderBy: 'placement' }}
+                    >
+                      <Search /> Search players and decks
+                    </Link>
+                  </Button>
+                )}
                 {tournament.meleeId && <MeleeButton meleeId={tournament.meleeId} />}
 
                 {showAdminMenu && (

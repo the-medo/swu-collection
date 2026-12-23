@@ -62,6 +62,7 @@ import { wsRoute } from './routes/ws.ts';
 import { applicationConfigurationRoute } from './routes/application-configuration.ts';
 import { tournamentWeekendsRoute } from './routes/tournament-weekends.ts';
 import { playerWatchRoute } from './routes/player-watch.ts';
+import { searchRoute } from './routes/search.ts';
 import { tournamentMatchupFiltersRoute } from './routes/tournament-matchup-filters.ts';
 import { matchRouteAndFetchMetaTags } from './lib/utils/routeMatcher';
 import { injectMetaTags } from './lib/utils/htmlTemplate';
@@ -208,6 +209,7 @@ app.use('*', async (c, next) => {
     c.req.path.startsWith('/api/karabast-recordings') ||
     c.req.path.startsWith('/api/integration-apps') ||
     c.req.path.startsWith('/settings/link/app') ||
+    /^\/(?:api\/)?search\/?$/.test(c.req.path) ||
     c.req.path.startsWith('/api/creator-hub') ||
     c.req.path.startsWith('/api/admin/creator-imports')
   )
@@ -338,6 +340,7 @@ const apiRoutes = app
   .route('/tournament-weekends', tournamentWeekendsRoute)
   .route('/tournament-matchup-filters', tournamentMatchupFiltersRoute)
   .route('/player-watch', playerWatchRoute)
+  .route('/search', searchRoute)
   .route('/ws', wsRoute);
 
 // Read the index.html template once at startup
