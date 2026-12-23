@@ -3,7 +3,6 @@ import TournamentDetail from '@/components/app/tournaments/TournamentDetail/Tour
 import { TournamentCommunityContent } from '@/components/app/tournaments/TournamentCommunityContent.tsx';
 
 export const Route = createFileRoute('/tournaments/$tournamentId/community-content')({
-  head: () => ({ meta: [{ title: 'Community content | SWUBase' }] }),
   component: TournamentCommunityPage,
 });
 

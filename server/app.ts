@@ -7,7 +7,7 @@ import { ProfanityError } from './lib/moderation/content.ts';
 import { battlefieldsRoute } from './routes/battlefields.ts';
 import { canvasesRoute } from './routes/canvases.ts';
 import { battlefieldPresetsRoute } from './routes/battlefield-presets.ts';
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { developersRoute } from './routes/developers.ts';
 import { discussionsRoute } from './routes/discussions.ts';
 import { requestLogger } from './lib/ws/requestLogger.ts';
@@ -385,15 +385,20 @@ try {
 // Keep unmatched API requests out of both static serving and the SPA.
 app.all('/api/*', c => c.json({ message: 'Not Found' }, 404, { 'Cache-Control': 'no-store' }));
 
+async function renderFrontend(c: Context) {
+  const url = new URL(c.req.url);
+  const page = await matchRouteAndFetchMetaTags(url.pathname, url.searchParams);
+  if (!page || page.noindex) c.header('X-Robots-Tag', 'noindex, nofollow');
+  return c.html(injectMetaTags(indexHtml, page));
+}
+
 // Hono decodes escaped dots in req.path and excludes the query string.
 app.get('*', async (c, next) => {
   if (c.req.path.includes('.') || /^\/assets(?:\/|$)/.test(c.req.path)) {
     return next();
   }
 
-  const url = new URL(c.req.url);
-  const metaTags = await matchRouteAndFetchMetaTags(url.pathname, url.searchParams);
-  return c.html(metaTags ? await injectMetaTags(indexHtml, metaTags) : indexHtml);
+  return renderFrontend(c);
 });
 
 // serveStatic calls next on a miss. Only the built files ship in production.
@@ -415,7 +420,7 @@ function isDottedArtistPage(pathname: string) {
 }
 
 app.get('*', c => {
-  if (isDottedArtistPage(c.req.path)) return c.html(indexHtml);
+  if (isDottedArtistPage(c.req.path)) return renderFrontend(c);
   return c.text('Not Found', 404, { 'Cache-Control': 'no-store' });
 });
 

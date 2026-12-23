@@ -326,7 +326,7 @@ export default function CreationPage({ id, returnTo }: { id: string; returnTo?: 
       <Helmet
         title={`${document.title} | ${creator?.name ?? query.data.author?.name ?? 'Deleted user'} | SWUBASE`}
       >
-        <meta name="description" content={document.summary} />
+        {document.summary && <meta name="description" content={document.summary} />}
       </Helmet>
       <div
         className={cn(

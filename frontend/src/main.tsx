@@ -12,11 +12,22 @@ import { DatabaseProvider } from '@/providers/DatabaseProvider.tsx';
 import { HelmetProvider } from 'react-helmet-async';
 import { TooltipProvider } from '@/components/ui/tooltip.tsx';
 import * as Sentry from '@sentry/react';
+import { manageInitialMetadata } from '@/lib/initialMetadata.ts';
 import { initAmplitude } from '@/lib/amplitude.ts';
 import { isSensitiveMcpUrl } from '@/lib/mcpPrivacy.ts';
 import { isSensitiveAuthUrl } from '../../shared/auth.ts';
 
 const router = createRouter({ routeTree });
+const clearInitialMetadata = manageInitialMetadata(document);
+// onBeforeNavigate can be skipped after a redirect that normalizes the initial search.
+const unsubscribe = router.subscribe(
+  'onBeforeLoad',
+  ({ fromLocation, toLocation, pathChanged }) => {
+    if (!fromLocation || (!pathChanged && fromLocation.searchStr === toLocation.searchStr)) return;
+    clearInitialMetadata(pathChanged);
+    if (pathChanged) unsubscribe();
+  },
+);
 
 declare module '@tanstack/react-router' {
   interface Register {

@@ -1,11 +1,11 @@
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
-import { asc, eq, inArray } from 'drizzle-orm';
+import { asc, inArray } from 'drizzle-orm';
 import type { AuthExtension } from '../auth/auth.ts';
 import { db } from '../db';
 import { artist, artistAlias, artistLink } from '../db/schema/artist.ts';
-import { getMergedCardList } from '../lib/cards/cardListProvider.ts';
-import { getArtistPrintings, isArtistLinkUrl } from '../../shared/lib/artists.ts';
+import { getArtistShowcase } from '../lib/artists/showcase.ts';
+import { isArtistLinkUrl } from '../../shared/lib/artists.ts';
 import {
   artistParamsSchema,
   type ArtistIdentity,
@@ -33,23 +33,9 @@ export const artistsRoute = new Hono<AuthExtension>()
   })
   .get('/:artistKey', zValidator('param', artistParamsSchema), async c => {
     const { artistKey } = c.req.valid('param');
-    const [alias] = await db.select().from(artistAlias).where(eq(artistAlias.key, artistKey));
-    const key = alias?.canonicalKey ?? artistKey;
-    const aliases = await db.select().from(artistAlias).where(eq(artistAlias.canonicalKey, key));
-    const creditKeys = [key, ...aliases.map(alias => alias.key).sort()];
-    const profiles = await db
-      .select()
-      .from(artist)
-      .where(inArray(artist.key, creditKeys))
-      .orderBy(asc(artist.key));
-    const profile = profiles.find(profile => profile.key === key);
-    // Hidden duplicate treatments still establish an artist's catalog identity.
-    const printings = getArtistPrintings(await getMergedCardList(), key, {
-      includeDuplicates: true,
-      creditKeys,
-    });
-    if (!profile && !printings.length) return c.json({ message: 'Artist not found' }, 404);
-
+    const showcase = await getArtistShowcase(artistKey);
+    if (!showcase) return c.json({ message: 'Artist not found' }, 404);
+    const { profiles, profile, identity } = showcase;
     const links = profiles.length
       ? await db
           .select({
@@ -77,13 +63,6 @@ export const artistsRoute = new Hono<AuthExtension>()
         return true;
       })
       .map(({ id, label, url }) => ({ id, label, url }));
-    const data: ArtistShowcase = {
-      key,
-      creditKeys,
-      name: profile?.name ?? printings[0].variant.artist.trim(),
-      biography:
-        profile?.biography || profiles.find(profile => profile.biography)?.biography || null,
-      links: publicLinks,
-    };
+    const data: ArtistShowcase = { ...identity, links: publicLinks };
     return c.json({ data });
   });
