@@ -26,6 +26,7 @@
     "patreon:sync": "bun scripts/patreon/sync.ts",
     "play:browser:editors": "RICH_TEXT_EDITOR_TEST=1 bun --env-file=.env --env-file=.env.worktree frontend/tests/rich-text-editor.browser.ts",
     "play:check": "bun run --cwd play check",
+    "play:bot:eval": "bun --no-env-file play/bot/eval/cli.ts",
     "play:demo": "bun run --cwd play demo",
     "play:archive": "bun run --cwd play archive",
     "play:archive:verify": "bun run --cwd play archive:verify",
