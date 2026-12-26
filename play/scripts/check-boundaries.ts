@@ -60,6 +60,7 @@ for (const file of await files(resolve(root, '../frontend/src'))) {
       (entry.path.startsWith('.') &&
         [
           'engine/',
+          'bot/',
           'cards/',
           'host/',
           'worker/',

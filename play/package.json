@@ -36,6 +36,7 @@
   },
   "scripts": {
     "test": "bun test testing",
+    "bot:parity": "bun bot/gate.ts",
     "typecheck": "../node_modules/.bin/tsgo --project tsconfig.json && ../node_modules/.bin/tsgo --project browser/tsconfig.json",
     "boundaries": "bun scripts/check-boundaries.ts",
     "check": "bun run typecheck && bun run boundaries && bun run test",
