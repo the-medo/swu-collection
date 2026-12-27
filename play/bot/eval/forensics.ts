@@ -14,6 +14,9 @@ export function publicBalance(view: GameView, seat: string) {
   return Math.round(n * 10) / 10;
 }
 
+export const eventsSince = (view: GameView, since: number) =>
+  view.events.slice(since).map(e => [e.actor, e.type, e.cards.map(c => c.cardId), e.amount]);
+
 // Projected traces only. A row is a checkpoint for a human reviewing a
 // loss, never a private recording or a source of policy-training targets.
 export function point(view: GameView, seat: string, answer: Answer, since: number) {
@@ -23,13 +26,22 @@ export function point(view: GameView, seat: string, answer: Answer, since: numbe
   const inspected = new Map(d.inspectedCards.map(c => [c.id, c.face.cardId]));
   const name = (id: string) => cards.get(id)?.face?.cardId ?? inspected.get(id) ?? '?';
   const option = d.options[move.option]!;
-  const possibleLethal = d.options.some(o => {
+  const baseAttacks = d.options.filter(
+    o => o.kind === 'attack' && cards.get(o.cards[1]!)?.face?.kind === 'base',
+  );
+  const readyDamage = baseAttacks.reduce(
+    (t, o) => t + Math.max(0, cards.get(o.cards[0]!)?.face?.power ?? 0),
+    0,
+  );
+  const threatensLethal = (o: typeof option) => {
     if (o.kind !== 'attack') return false;
     const target = cards.get(o.cards[1]!);
     return (
       target?.face?.kind === 'base' && (cards.get(o.cards[0]!)?.face?.power ?? 0) >= hp(target)
     );
-  });
+  };
+  const possibleLethal = d.options.some(threatensLethal);
+  const missedFinish = possibleLethal && !threatensLethal(option);
   const units = view.cards.filter(
     c => c.face?.kind === 'unit' && ['space', 'ground'].includes(c.zone),
   );
@@ -40,6 +52,8 @@ export function point(view: GameView, seat: string, answer: Answer, since: numbe
     initiative: view.initiative,
     advantage: publicBalance(view, seat),
     possibleLethal,
+    missedFinish,
+    readyDamage,
     choice: option.kind,
     action: option.action?.id,
     cards: option.cards.map(name),
@@ -63,21 +77,16 @@ export function point(view: GameView, seat: string, answer: Answer, since: numbe
       view.cards.filter(c => c.zone === 'resources' && !c.face?.token && c.controller === p.id)
         .length,
     ]),
-    events: view.events
-      .slice(since)
-      .map(e => [e.actor, e.type, e.cards.map(c => c.cardId), e.amount]),
+    events: eventsSince(view, since),
   };
 }
 export type TracePoint = ReturnType<typeof point>;
 export function lossPriority(trace: TracePoint[]) {
   // Suspicions for replay review. Displayed power alone is not proof of lethal.
-  const possible = trace.some(p => p.possibleLethal && p.choice !== 'attack');
+  const possible = trace.some(p => p.missedFinish);
   const lead = Math.max(0, ...trace.map(p => p.advantage));
   const idle = trace.filter(
-    p =>
-      p.kind === 'action' &&
-      ['pass', 'take-initiative'].includes(p.choice) &&
-      p.units.some(row => row[5] === 'ready'),
+    p => p.kind === 'action' && ['pass', 'take-initiative'].includes(p.choice) && p.readyDamage > 0,
   ).length;
   return lead + Number(possible) * 50 + Math.min(idle, 5);
 }

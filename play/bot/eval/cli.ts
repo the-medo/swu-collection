@@ -6,7 +6,7 @@ import { assertInvariance } from './invariance.ts';
 import { oneHp, scorePairs } from './tactics.ts';
 import { capacity, root } from './storage.ts';
 import { resolvePolicy, isAnchor, fixed, type Spec } from './registry.ts';
-import { distribute, schedule, type Series } from './worker.ts';
+import { distribute, schedule, verifyLosses, type Series } from './worker.ts';
 import { record, type Assessment } from './report.ts';
 import { provenance, ratingName } from './provenance.ts';
 import { scoreChains } from './chains.ts';
@@ -24,6 +24,8 @@ const flags = {
   pairs: { type: 'string', default: '8' },
   budget: { type: 'string', default: '300' },
   'opponent-budget': { type: 'string' },
+  timed: { type: 'boolean' },
+  'uniform-opponent': { type: 'boolean' },
   'open-list': { type: 'boolean' },
   'allow-sealed-test': { type: 'boolean' },
   'export-decks': { type: 'boolean' },
@@ -41,10 +43,20 @@ export function config(args: string[]) {
   const { values: v } = parseArgs({ args, options: flags, strict: true, allowPositionals: false });
   if (v.manifest !== undefined && v.split !== undefined)
     throw new Error('Use exactly one manifest');
-  const spec = (id: string, v: string): Spec => ({ id, budget: int(v, 1, 2000) });
+  const spec = (id: string, vv: string): Spec => {
+    const budget = int(vv, 1, 2000);
+    if (isAnchor({ id, budget })) return { id, budget };
+    return { id, budget, work: Math.max(8, Math.floor(budget * 0.55)), timed: !!v.timed };
+  };
+  const y = spec(v.opponent, v['opponent-budget'] ?? v.budget);
+  if (v['uniform-opponent']) {
+    if (isAnchor(y) || v['open-list'])
+      throw new Error('Uniform control requires a closed-list search opponent');
+    y.uniform = true;
+  }
   return {
     x: spec(v.candidate, v.budget),
-    y: spec(v.opponent, v['opponent-budget'] ?? v.budget),
+    y,
     seed: int(v.seed, 0, 0xffffffff),
     workers: int(v.workers, 1, 8),
     pairs: int(v.pairs, 1, 10000),
@@ -65,6 +77,9 @@ async function main(args: string[]) {
     console.log(`bun run play:bot:eval [--split val-seen-leaders | --manifest decks.json]
   [--candidate greedy] [--opponent random] [--seed 2481] [--pairs 8]
   [--offset 0] [--workers 2] [--open-list] [--hypothesis text]
+  [--candidate beam|puct] [--budget 300] [--opponent-budget 300] [--timed]
+  Search uses fixed work by default. --timed uses wall-clock milliseconds for the main games.
+  --uniform-opponent    Use uniform aspect-compatible hidden draws for the search opponent.
   --export-decks    Rebuild the pinned splits from this worktree's local DB.
   --allow-sealed-test    For human-authorized final qualification only.
 Custom input has the shape {"decks":[{"leader":"...","base":"...","deck":[{"cardId":"...","quantity":3}]}]}.
@@ -148,13 +163,26 @@ Anchors are calibration only. Promotion requires a passed self-play, baseline an
       ...match,
     ];
     const data = await distribute(jobs, cfg.workers);
+    let replay: Assessment['replay'];
+    let verificationError: string | undefined;
+    if (phase === 2 && m.split === 'val-seen-leaders') {
+      try {
+        replay = await verifyLosses(jobs, data.losses, cfg.workers);
+      } catch (error) {
+        verificationError = 'Replay verification failed. ' + String(error);
+      }
+    }
     const games = (s: Series) => data.results.filter(r => r.series === s).map(r => r.game);
     const main = games('match'),
       baseline = baselineIsMain ? main : games('baseline');
-    const result = assess(main, games('self'), baseline, tactics, isAnchor(x));
+    const result = { ...assess(main, games('self'), baseline, tactics, isAnchor(x)) };
     if (data.results.length !== jobs.length * 2 || data.failure) {
       result.controls.complete = false;
       if (result.status !== 'failed') throw new Error('Incomplete arena');
+    }
+    if (verificationError) {
+      result.status = 'failed';
+      result.controls.complete = false;
     }
     const valid = result.controls.complete && result.controls.selfPlay;
     const ratings = valid
@@ -169,6 +197,8 @@ Anchors are calibration only. Promotion requires a passed self-play, baseline an
       ...info,
       ...result,
       status: qualification(result, m.split, openList, baselineIsMain),
+      replay,
+      verificationError,
       chains,
       routingWork: control.work!,
       split: m.split,
@@ -188,11 +218,15 @@ Anchors are calibration only. Promotion requires a passed self-play, baseline an
     ledger(
       metrics,
       result.status === 'failed' ? 'stop' : 'keep',
-      data.failure?.message ??
+      data.failures
+        ?.map(f => f.series + ' pair ' + f.index + ' ' + f.message.split('\n')[0])
+        .join('\n') ??
+        data.failure?.message ??
         (isAnchor(x) ? 'Calibration only. Anchor is never eligible for promotion.' : report.status),
     );
     logged = true;
     console.log(JSON.stringify(metrics));
+    if (verificationError) throw new Error(verificationError);
     if (data.failure) throw new Error(data.failure.message);
     if (result.status === 'failed') process.exitCode = 2;
   } catch (e) {

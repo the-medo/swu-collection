@@ -43,5 +43,13 @@ export function provenance() {
   };
 }
 export function ratingName(name: string, spec: Spec, source: string) {
-  return isAnchor(spec) ? name : name + ' ' + spec.budget + 'ms @' + source.slice(0, 12);
+  return isAnchor(spec)
+    ? name
+    : name +
+        ' ' +
+        spec.budget +
+        'ms ' +
+        (spec.timed ? 'timed' : 'work-' + spec.work) +
+        ' @' +
+        source.slice(0, 12);
 }

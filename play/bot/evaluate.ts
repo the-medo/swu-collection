@@ -1,0 +1,159 @@
+import type { CardInstance, GameState } from '../engine/model.ts';
+import { withQueries } from '../engine/queries.ts';
+import { effectiveAbilities } from '../engine/effective-abilities.ts';
+import { isUnit, unitStats, attachedUpgrades } from '../engine/attachments.ts';
+import { opponent } from '../engine/state.ts';
+import { cardDefinition } from '../cards/catalog.ts';
+import { attacking, describe, type Profile } from './profile.ts';
+
+export function life(s: GameState, seat: string) {
+  const base = s.cards[s.players[seat]!.base]!;
+  const def = cardDefinition(s, base.cardId);
+  if (def.kind !== 'base') throw new Error('Bad base identity');
+  return def.hp - base.damage;
+}
+
+export function combat(s: GameState, c: CardInstance) {
+  const stat = unitStats(s, c);
+  const a = effectiveAbilities(s, c);
+  const keywords = a.keywords ?? [];
+  const upgrades = attachedUpgrades(s, c);
+  const shield = upgrades.filter(u => u.cardId === 'shield').length;
+  const power = stat.power;
+  const raid = a.raid ?? 0;
+  const attack = a.cannotAttack ? 0 : Math.max(0, power + raid);
+  const hp = Math.max(0, stat.hp - c.damage);
+  return {
+    c,
+    attack,
+    hp,
+    power,
+    raid,
+    shield,
+    upgrades: upgrades.length,
+    restore: a.restore ?? 0,
+    sentinel: keywords.includes('Sentinel'),
+    saboteur: keywords.includes('Saboteur'),
+    overwhelm: keywords.includes('Overwhelm'),
+    grit: keywords.includes('Grit'),
+    ambush: keywords.includes('Ambush'),
+    ready: !c.exhausted && !a.cannotAttack,
+    base: !a.cannotAttackBases,
+    first: !!a.firstCombatDamage,
+    engine: !!a.triggers?.some(t => t.timing !== 'played' && t.timing !== 'defeated'),
+  };
+}
+export type Combat = ReturnType<typeof combat>;
+
+export function material(u: Combat) {
+  const size = 0.72 * u.power + 0.43 * Math.min(u.hp, 9) + 0.25;
+  const shield = Math.min(2.4, 0.65 + 0.34 * u.power + 0.12 * u.hp) * Math.min(u.shield, 2);
+  return (
+    size +
+    shield +
+    0.1 * u.upgrades +
+    0.43 * u.raid +
+    0.55 * u.restore +
+    Number(u.sentinel) * (0.4 + 0.08 * u.hp) +
+    Number(u.overwhelm) * 0.33 +
+    Number(u.saboteur) * 0.22 +
+    Number(u.grit) * 0.25 +
+    Number(u.ambush) * 0.04 +
+    Number(u.first) * 0.65 +
+    Number(u.engine) * 0.45
+  );
+}
+
+function side(s: GameState, seat: string, units: Combat[], p?: Profile) {
+  const player = s.players[seat]!,
+    enemy = opponent(s, seat);
+  const own = units.filter(u => u.c.controller === seat);
+  const opposing = units.filter(u => u.c.controller === enemy);
+  const done = s.phase === 'action' && s.initiative.claimed && s.initiative.holder === seat;
+  let ground = 0,
+    space = 0,
+    ready = 0,
+    now = 0,
+    next = 0,
+    biggest = 0,
+    incomingDraw = 0;
+  for (const u of own) {
+    const same = opposing.filter(v => v.c.zone === u.c.zone);
+    const clear = u.saboteur || !same.some(v => v.sentinel);
+    const value = material(u) + (same.length ? 0 : 0.14 * u.attack);
+    if (u.c.zone === 'ground') ground += value;
+    else space += value;
+    if (u.engine && describe(u.c.cardId).draw) incomingDraw += 0.6;
+    if (u.ready && !done) {
+      ready += u.attack * 0.6 + u.restore * 0.42 + 0.15;
+      if (u.base && clear) {
+        now += u.attack;
+        biggest = Math.max(biggest, u.attack);
+      }
+    }
+    if (u.base && clear) next += u.attack;
+  }
+  const health = life(s, seat);
+  const hand = player.hand.length;
+  const cards = 0.92 * Math.min(6, hand) + 0.35 * Math.max(0, hand - 6) + incomingDraw;
+  const count = player.resources.length;
+  const available = done ? 0 : player.resources.filter(id => !s.cards[id]!.exhausted).length;
+  const credits = player.tokens.filter(id => s.cards[id]!.cardId === 'credit').length;
+  const mana =
+    Math.min(count, p?.target ?? 7) * 0.64 +
+    Math.min(available, hand * 4 + 1) * 0.52 +
+    credits * 0.8;
+  const leader = s.cards[player.leader]!;
+  const definition = cardDefinition(s, leader.cardId);
+  const cost = definition.kind === 'leader' ? definition.printedCost : null;
+  const reserve =
+    cost && leader.zone === 'base' && !leader.abilityUses.deploy
+      ? count >= cost
+        ? 2.45
+        : count + 1 >= cost
+          ? 1.55
+          : 0.5
+      : 0;
+  const action = !done && !leader.exhausted && leader.zone === 'base' ? 0.36 : 0;
+  const lead = s.initiative.holder === seat ? (s.initiative.claimed ? 1.1 : 0.35) : 0;
+  return { health, ground, space, ready, cards, mana, reserve, action, lead, now, next, biggest };
+}
+type Side = ReturnType<typeof side>;
+function subtotal(x: Side) {
+  return x.ground + x.space + x.ready + x.cards + x.mana + x.reserve + x.action + x.lead;
+}
+// Predict pressure through the next initiative window. Board access here
+// is an estimate. Only simulation is allowed to declare a win or safe reply.
+function clock(s: GameState, seat: string, x: Side, target: Side) {
+  const priority = s.execution.decision?.playerId === seat;
+  const first = priority ? 1 : 0.5;
+  const answer = s.initiative.holder === seat ? 0.64 : 0.42;
+  const expected = x.now + answer * x.next;
+  const immediate =
+    target.health <= x.biggest && priority ? 17 : target.health <= x.now ? 6 * first : 0;
+  return immediate + Math.min(5, Math.max(0, expected - target.health + 2) * 0.55) * first;
+}
+export function breakdown(s: GameState, seat: string, p: Profile) {
+  return withQueries(s, () => {
+    const units = [...s.ground, ...s.space]
+      .map(id => s.cards[id]!)
+      .filter(c => isUnit(s, c))
+      .map(c => combat(s, c));
+    const foe = opponent(s, seat);
+    const own = side(s, seat, units, p),
+      other = side(s, foe, units);
+    const close = Math.min(own.health, other.health) < 10;
+    const race = attacking(p) ? 1.05 : p.role === 'control' ? 0.71 : 0.87;
+    const health = (own.health - other.health) * (close ? 1.14 : race);
+    const danger = clock(s, seat, own, other) - clock(s, foe, other, own);
+    const board = (subtotal(own) - subtotal(other)) * (close ? 0.85 : 1);
+    const tempo = s.activePlayer === seat ? 0.42 : -0.42;
+    const total = board + health + danger + tempo;
+    return { own, other, board, health, danger, tempo, total };
+  });
+}
+export function evaluate(s: GameState, seat: string, p: Profile) {
+  if (s.result) return s.result.winner === null ? 0 : s.result.winner === seat ? 1 : -1;
+  const value = breakdown(s, seat, p).total;
+  return (0.95 * value) / Math.sqrt(16 * 16 + value * value);
+}

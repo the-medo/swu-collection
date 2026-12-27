@@ -1,11 +1,19 @@
+import { auditHidden } from './audit.ts';
 import { LocalGame } from '../../host/session.ts';
 import { IllegalInput, type GameState } from '../../engine/model.ts';
 import { forcedInput } from '../sim.ts';
 import { seeded } from '../random.ts';
 import { Projector } from '../../projection/projector.ts';
 import { sha } from './storage.ts';
-import { command, decide, type Policy } from './policy.ts';
-import { lossPriority, point, type TracePoint } from './forensics.ts';
+import {
+  command,
+  decide,
+  observeDecision,
+  policyView,
+  type Policy,
+  type SearchStats,
+} from './policy.ts';
+import { lossPriority, point, eventsSince, type TracePoint } from './forensics.ts';
 import type { Deck, Entry } from './decks.ts';
 
 export type Seat = 'A' | 'B';
@@ -18,10 +26,19 @@ export type GameResult = {
   commands: number;
   rounds: number;
   latency: number[];
+  opponentLatency?: number[];
+  searches?: SearchStats[];
+  opponentSearches?: SearchStats[];
+  auditedPositions?: number;
   nodes: number;
   end: string;
 };
-export type Loss = { priority: number; game: GameResult; trace: TracePoint[] };
+export type Loss = {
+  priority: number;
+  game: GameResult;
+  trace: TracePoint[];
+  endEvents: ReturnType<typeof eventsSince>;
+};
 export type Match = { game: GameResult; loss?: Loss };
 export type Conditions = {
   seed: number;
@@ -36,6 +53,7 @@ export class ArenaFailure extends Error {
     public readonly game: GameResult,
     public readonly trace: TracePoint[],
     cause: unknown,
+    public readonly endEvents: ReturnType<typeof eventsSince> = [],
   ) {
     super(
       kind +
@@ -103,6 +121,10 @@ export function playGame(
     decks: [a.id, b.id],
     score: null,
     latency: [],
+    opponentLatency: [],
+    searches: [],
+    opponentSearches: [],
+    auditedPositions: 0,
     commands: 0,
     rounds: 0,
     nodes: 0,
@@ -114,7 +136,7 @@ export function playGame(
       if (actor !== 'A' && actor !== 'B') throw new Error('Missing host decision');
       const current = sides[actor];
       const inactive = sides[actor === 'A' ? 'B' : 'A'];
-      if (inactive.agent.observe) inactive.agent.observe(inactive.p.project(state));
+      if (inactive.agent.observe) inactive.agent.observe(policyView(inactive.p.project(state)));
       const forced = forcedInput(state);
       game.rounds = state.round;
       if (forced && !current.agent.observe && !current.agent.acted) {
@@ -123,16 +145,23 @@ export function playGame(
         continue;
       }
       const view = current.p.project(state);
-      current.agent.observe?.(view);
+      observeDecision(current.agent, state, view);
       if (forced) {
         state = submit(forced);
-        current.agent.acted?.(view, { option: 0, picks: forced.selections.map(() => 0) });
+        current.agent.acted?.(policyView(view), {
+          option: 0,
+          picks: forced.selections.map(() => 0),
+        });
         game.commands++;
         continue;
       }
       const start = performance.now();
       const answer = decide(current.agent, state, actor, view, current.rand(2 ** 32));
       const elapsed = performance.now() - start;
+      if (current.agent.sample && auditHidden(current.agent.sample, state, actor, current.p, view))
+        game.auditedPositions!++;
+      if (answer.search)
+        (actor === seat ? game.searches! : game.opponentSearches!).push(answer.search);
       if (actor === seat) {
         game.latency.push(elapsed);
         game.nodes += answer.nodes ?? 0;
@@ -140,14 +169,14 @@ export function playGame(
           trace.push(point(view, seat, answer, since));
           since = view.events.length;
         }
-      }
+      } else game.opponentLatency!.push(elapsed);
       if (elapsed > (opts.timeoutMs ?? 5000)) {
         game.end = 'timeout';
         return { game };
       }
       const input = current.p.command(state, command(view, answer.move));
       state = submit(input);
-      current.agent.acted?.(view, answer.move);
+      current.agent.acted?.(policyView(view), answer.move);
       game.commands++;
     }
     game.inputDigest = sha(inputs.join('\n'));
@@ -159,12 +188,26 @@ export function playGame(
     return {
       game,
       ...(game.score === 0 && trace.length
-        ? { loss: { game, trace, priority: lossPriority(trace) } }
+        ? {
+            loss: {
+              game,
+              trace,
+              priority: lossPriority(trace),
+              endEvents: eventsSince(sides[seat].p.project(state), since),
+            },
+          }
         : {}),
     };
   } catch (e) {
+    game.inputDigest = sha(inputs.slice(0, game.commands).join('\n'));
     game.end = e instanceof IllegalInput ? 'illegal' : 'error';
-    throw new ArenaFailure(game.end === 'illegal' ? 'illegal' : 'error', game, trace, e);
+    throw new ArenaFailure(
+      game.end === 'illegal' ? 'illegal' : 'error',
+      game,
+      trace,
+      e,
+      opts.traces ? eventsSince(sides[seat].p.project(state), since) : [],
+    );
   }
 }
 export function pair(a: Entry, b: Entry, x: Policy, y: Policy, opts: Conditions) {

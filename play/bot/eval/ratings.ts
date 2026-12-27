@@ -17,6 +17,22 @@ export function summary(games: GameResult[]) {
   const draws = games.filter(g => g.score === 0.5).length;
   const n = wins + losses + draws;
   const latencies = games.flatMap(g => g.latency).sort((a, b) => a - b);
+  const other = games.flatMap(g => g.opponentLatency ?? []).sort((a, b) => a - b);
+  const opponentMeanMs = other.reduce((a, b) => a + b, 0) / Math.max(other.length, 1);
+  const opponentP95Ms = other[Math.max(0, Math.ceil(other.length * 0.95) - 1)] ?? 0;
+  function depth(rows: NonNullable<GameResult['searches']>) {
+    const searched = rows.filter(x => x.depth > 0);
+    const times = rows.map(x => x.proofMs).sort((a, b) => a - b);
+    const avg = (over: (s: (typeof rows)[number]) => number) =>
+      searched.reduce((t, s) => t + over(s), 0) / Math.max(1, searched.length);
+    return {
+      searched: searched.length,
+      meanDepth: avg(s => s.depth),
+      meanWorlds: avg(s => s.worlds),
+      prechecks: rows.length,
+      precheckP95Ms: times[Math.ceil(times.length * 0.95) - 1] ?? 0,
+    };
+  }
   const mean = latencies.reduce((a, b) => a + b, 0) / Math.max(latencies.length, 1);
   const quantile = (q: number) => latencies[Math.max(0, Math.ceil(q * latencies.length) - 1)] ?? 0;
   const points = wins + draws / 2;
@@ -37,8 +53,13 @@ export function summary(games: GameResult[]) {
     score: n ? points / n : null,
     scoreWilson95: wilson(points, n),
     decisions: latencies.length,
+    auditedPositions: games.reduce((t, g) => t + (g.auditedPositions ?? 0), 0),
     nodes: games.reduce((t, g) => t + g.nodes, 0),
     meanMs: mean,
+    opponentMeanMs,
+    opponentP95Ms,
+    search: depth(games.flatMap(g => g.searches ?? [])),
+    opponentSearch: depth(games.flatMap(g => g.opponentSearches ?? [])),
     p50Ms: quantile(0.5),
     p95Ms: quantile(0.95),
     maxMs: quantile(1),

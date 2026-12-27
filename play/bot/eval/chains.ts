@@ -4,7 +4,7 @@ import { scenario, type ScenarioInput } from '../../testing/scenario.ts';
 import { forcedInput, randomInput } from '../sim.ts';
 import { seeded } from '../random.ts';
 import { greedy } from './anchors.ts';
-import { command, decide, projector, type Policy } from './policy.ts';
+import { command, decide, observeDecision, projector, type Policy } from './policy.ts';
 import type { Deck } from './decks.ts';
 
 const examples = [
@@ -94,7 +94,7 @@ export function solve(p: ScenarioInput, policy: Policy, openList: boolean) {
     }
     const d = s.execution.decision!;
     const view = mine.project(s);
-    learner.observe?.(view);
+    observeDecision(learner, s, view);
     const forced = forcedInput(s);
     if (forced) {
       s = advance(s, forced).state;

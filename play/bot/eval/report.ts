@@ -16,6 +16,8 @@ import type { Manifest } from './manifest.ts';
 import type { scorePairs } from './tactics.ts';
 
 export type Assessment = ReturnType<typeof provenance> & {
+  replay?: { verified: number; commands: number; auditedPositions: number };
+  verificationError?: string;
   chains: Record<string, boolean>;
   routingWork: number;
   split: Manifest['split'];
@@ -52,6 +54,17 @@ function markdown(a: Assessment, ratings: ReturnType<typeof ladder>) {
   const tracks: string[] = [...splits];
   if (a.split === 'custom') tracks.push('custom');
   const elo = ratings.find(r => r.name === a.candidate);
+  const search = (s: Summary['search']) =>
+    s.searched +
+    ' searches reaching a mean maximum of ' +
+    s.meanDepth.toFixed(2) +
+    ' action plies over ' +
+    s.meanWorlds.toFixed(2) +
+    ' common worlds. ' +
+    s.prechecks +
+    ' tactical checks at ' +
+    s.precheckP95Ms.toFixed(2) +
+    ' ms p95.';
   return [
     '# ' + a.candidate + ' vs ' + a.opponent,
     '',
@@ -120,7 +133,32 @@ function markdown(a: Assessment, ratings: ReturnType<typeof ladder>) {
       m.errors +
       ' errors in the main match.',
     '',
+    'Opponent decisions averaged ' +
+      m.opponentMeanMs.toFixed(2) +
+      ' ms (' +
+      m.opponentP95Ms.toFixed(2) +
+      ' ms p95).',
+    '',
+    ...(m.search.prechecks ? ['Candidate ran ' + search(m.search), ''] : []),
+    ...(m.opponentSearch.prechecks ? ['Opponent ran ' + search(m.opponentSearch), ''] : []),
+    ...(a.replay
+      ? [
+          'Replayed ' +
+            a.replay.verified +
+            ' retained losses with matching command digests across ' +
+            a.replay.commands +
+            ' inputs and ' +
+            a.replay.auditedPositions +
+            ' hidden-position checks.',
+          '',
+        ]
+      : []),
+    ...(a.verificationError ? [a.verificationError, ''] : []),
     '## Controls',
+    '',
+    'Compared redacted worlds under hidden mutations in ' +
+      m.auditedPositions +
+      ' match positions across both players, outside the decision timer.',
     '',
     '- The paired self-play routing check scored ' +
       pct(a.self.score) +
@@ -175,7 +213,13 @@ export function record(a: Assessment, data: Outcome, games: RatingGame[]) {
   mkdirSync(bucket, { recursive: true });
   if (realpathSync(bucket) !== bucket) throw new Error('Linked run directory');
   const evidence = {
-    'results.json': JSON.stringify({ ...a, games: data.results, failure: data.failure }) + '\n',
+    'results.json':
+      JSON.stringify({
+        ...a,
+        games: data.results,
+        failure: data.failure,
+        failures: data.failures,
+      }) + '\n',
     'losses.json': JSON.stringify(data.losses) + '\n',
   };
   capacity(Object.values(evidence).reduce((t, s) => t + Buffer.byteLength(s), 1_000_000));

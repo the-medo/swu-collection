@@ -17,10 +17,20 @@ export type Job = {
   openList: boolean;
 };
 export type Played = { series: Series; index: number; game: GameResult };
+type RecordedLoss = Loss & Pick<Job, 'series' | 'index'>;
+type Failure = {
+  message: string;
+  game: GameResult;
+  trace: Loss['trace'];
+  endEvents: Loss['endEvents'];
+  series: Series;
+  index: number;
+};
 export type Outcome = {
   results: Played[];
-  losses: Loss[];
-  failure?: { message: string; game: GameResult; trace: Loss['trace'] };
+  losses: RecordedLoss[];
+  failure?: Failure;
+  failures?: Failure[];
 };
 export function schedule(
   series: Series,
@@ -47,17 +57,51 @@ export function schedule(
     };
   });
 }
-export function worst(losses: Loss[]) {
+// Replay a timed result on any CPU by stopping at exactly the same tree
+// checkpoints. Reconstruct all inputs from policies, views and seat seeds.
+export function replayMatch(job: Job, expected: GameResult) {
+  if (
+    job.seed !== expected.seed ||
+    job.a.id !== expected.decks[0] ||
+    job.b.id !== expected.decks[1] ||
+    expected.score === null ||
+    !expected.inputDigest
+  )
+    throw new Error('Wrong or incomplete replay job');
+  const boundaries = (searches: GameResult['searches']) =>
+    (searches ?? []).flatMap(s => (s.cutoff === undefined ? [] : [s.cutoff]));
+  const x = resolvePolicy(job.x, job.x.timed ? boundaries(expected.searches) : undefined);
+  const y = resolvePolicy(job.y, job.y.timed ? boundaries(expected.opponentSearches) : undefined);
+  const match = playGame(job.a, job.b, x, y, expected.seat, {
+    seed: job.seed,
+    openList: job.openList,
+    traces: true,
+  });
+  if (
+    match.game.inputDigest !== expected.inputDigest ||
+    expected.score !== match.game.score ||
+    expected.end !== match.game.end ||
+    expected.commands !== match.game.commands ||
+    JSON.stringify(boundaries(expected.searches)) !==
+      JSON.stringify(boundaries(match.game.searches)) ||
+    JSON.stringify(boundaries(expected.opponentSearches)) !==
+      JSON.stringify(boundaries(match.game.opponentSearches))
+  )
+    throw new Error('Divergent replay at pair ' + job.index);
+  return match;
+}
+export function worst(losses: RecordedLoss[]) {
   return losses
     .sort(
       (x, y) =>
+        Number(y.series === 'match') - Number(x.series === 'match') ||
         y.priority - x.priority ||
         x.game.seed - y.game.seed ||
         x.game.seat.localeCompare(y.game.seat),
     )
     .slice(0, 8);
 }
-export function runShard(jobs: Job[]): Outcome {
+export function runShard(jobs: Job[], play = playGame): Outcome {
   const policies = new Map<string, Policy>();
   function get(spec: Spec) {
     const key = JSON.stringify(spec);
@@ -68,48 +112,88 @@ export function runShard(jobs: Job[]): Outcome {
   for (const { series, index, x, y, a, b, seed, openList } of jobs) {
     for (const seat of ['A', 'B'] as const) {
       try {
-        const match = playGame(a, b, get(x), get(y), seat, {
+        const match = play(a, b, get(x), get(y), seat, {
           seed,
           openList,
           traces: series !== 'self',
         });
         out.results.push({ series, index, game: match.game });
-        if (match.loss) out.losses = worst([...out.losses, match.loss]);
+        if (match.loss) out.losses = worst([...out.losses, { ...match.loss, series, index }]);
       } catch (e) {
         if (!(e instanceof ArenaFailure)) throw e;
         const message = e.message + '\n' + (e.cause instanceof Error ? e.cause.stack : '');
         out.results.push({ series, index, game: e.game });
-        out.failure = { message, game: e.game, trace: e.trace };
-        return out;
+        // A failed game is never retried. Finish the independent games
+        // so a failure doesn't censor the rest of the roster. The CLI
+        // rejects the entire run after writing the evidence.
+        const failure = {
+          message,
+          game: e.game,
+          trace: e.trace,
+          endEvents: e.endEvents,
+          series,
+          index,
+        };
+        out.failure ??= failure;
+        (out.failures ??= []).push(failure);
       }
     }
   }
   return out;
 }
 
-export async function distribute(jobs: Job[], workers: number): Promise<Outcome> {
+type Replay = { job: Job; expected: GameResult };
+type Verification = Pick<GameResult, 'commands' | 'auditedPositions'>;
+
+async function parallel<T, R>(items: T[], workers: number, mode: 'play' | 'verify') {
   if (!Number.isInteger(workers) || workers < 1 || workers > 8)
     throw new Error('Worker limit exceeded');
-  const chunks = Array.from({ length: Math.min(jobs.length, workers) }, () => [] as Job[]);
-  for (const [i, job] of jobs.entries()) chunks[i % chunks.length]!.push(job);
+  const chunks = Array.from({ length: Math.min(items.length, workers) }, () => [] as T[]);
+  for (const [i, item] of items.entries()) chunks[i % chunks.length]!.push(item);
   const runs = await Promise.allSettled(
     chunks.map(async (chunk, cpu) => {
       const task = Bun.spawn(
-        ['taskset', '-c', String(cpu), process.execPath, '--no-env-file', import.meta.path],
+        ['taskset', '-c', String(cpu), process.execPath, '--no-env-file', import.meta.path, mode],
         { stdin: new Blob([JSON.stringify(chunk)]), stdout: 'pipe', stderr: 'inherit' },
       );
       const [exit, json] = await Promise.all([task.exited, new Response(task.stdout).text()]);
       if (exit !== 0) throw new Error('Arena worker ' + cpu + ' failed with exit ' + exit);
-      return JSON.parse(json) as Outcome;
+      return JSON.parse(json) as R;
     }),
   );
-  const outcome: Outcome = { results: [], losses: [] };
-  for (const run of runs) {
+  return runs.map(run => {
     if (run.status === 'rejected') throw run.reason;
-    const batch = run.value;
+    return run.value;
+  });
+}
+
+// Recreate each retained loss with the original policy and both players'
+// exact search boundaries. Only counts leave the verifying worker.
+export async function verifyLosses(jobs: Job[], losses: RecordedLoss[], workers: number) {
+  const requests = losses.map(({ series, index, game }) => {
+    const job = jobs.find(j => j.series === series && j.index === index);
+    if (!job || series === 'self' || game.score !== 0) throw new Error('Unmatched loss');
+    return { job, expected: game };
+  });
+  const verified = (await parallel<Replay, Verification[]>(requests, workers, 'verify')).flat();
+  if (verified.length !== requests.length) throw new Error('Missing loss replays');
+  return {
+    verified: verified.length,
+    commands: verified.reduce((t, v) => t + v.commands, 0),
+    auditedPositions: verified.reduce((t, v) => t + (v.auditedPositions ?? 0), 0),
+  };
+}
+
+export async function distribute(jobs: Job[], workers: number): Promise<Outcome> {
+  const batches = await parallel<Job, Outcome>(jobs, workers, 'play');
+  const outcome: Outcome = { results: [], losses: [] };
+  for (const batch of batches) {
     outcome.results.push(...batch.results);
     outcome.losses = worst([...outcome.losses, ...batch.losses]);
-    if (batch.failure) outcome.failure ??= batch.failure;
+    if (batch.failure) {
+      outcome.failure ??= batch.failure;
+      (outcome.failures ??= []).push(...(batch.failures ?? [batch.failure]));
+    }
   }
   outcome.results.sort(
     (x, y) =>
@@ -120,6 +204,12 @@ export async function distribute(jobs: Job[], workers: number): Promise<Outcome>
   return outcome;
 }
 if (import.meta.main) {
-  const jobs: Job[] = JSON.parse(await Bun.stdin.text());
-  await Bun.write(Bun.stdout, JSON.stringify(runShard(jobs)));
+  const batch = JSON.parse(await Bun.stdin.text());
+  if (process.argv[2] === 'verify') {
+    const verified = (batch as Replay[]).map(({ job, expected }) => {
+      const { commands, auditedPositions } = replayMatch(job, expected).game;
+      return { commands, auditedPositions };
+    });
+    await Bun.write(Bun.stdout, JSON.stringify(verified));
+  } else await Bun.write(Bun.stdout, JSON.stringify(runShard(batch)));
 }

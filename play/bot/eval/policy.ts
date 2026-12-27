@@ -1,3 +1,4 @@
+import { supply, observeInspection } from '../determinize.ts';
 import { Projector } from '../../projection/projector.ts';
 import type { GameView, ViewCommand, VisibleDecision } from '../../view/types.ts';
 import { IllegalInput, type GameState } from '../../engine/model.ts';
@@ -10,11 +11,18 @@ import { sha } from './storage.ts';
 // Option and selection *positions* survive projection and determinization.
 // Neither physical IDs nor HMAC handles are model features.
 export type Move = { option: number; picks: number[]; namedCardId?: string; chosenNumber?: number };
+export type SearchStats = {
+  depth: number;
+  worlds: number;
+  proofMs: number;
+  cutoff?: number | null;
+};
 export type Answer = {
   move: Move;
   policy: { move: Move; p: number }[];
   nodes?: number;
   reason?: string;
+  search?: SearchStats;
 };
 export type Turn = {
   view: GameView & { decision: VisibleDecision };
@@ -86,15 +94,41 @@ export function command(view: GameView, move: Move): ViewCommand {
   };
 }
 
+// Only the adapter needs per-command capabilities. Their values can
+// change when a hidden trigger consumes a serial number. Give policies
+// stable positions and keep the original handles for the host command.
+export function policyView(view: GameView): GameView {
+  const d = view.decision;
+  return {
+    ...view,
+    revision: 0,
+    events: view.events.map((e, i) => ({ ...e, id: 'event' + i })),
+    scheduled: view.scheduled.map((e, i) => ({ ...e, id: 'scheduled' + i })),
+    decision: d && {
+      ...d,
+      id: 'decision',
+      options: d.options.map((o, i) => ({ ...o, id: 'option' + i })),
+    },
+  };
+}
+
+// Forced choices can still teach the acting seat something (for example
+// a mandatory look at a hand with no selections). They skip policy inference.
+export function observeDecision(agent: Agent, state: GameState, view: GameView) {
+  agent.observe?.(policyView(view));
+  if (view.decision?.inspectedCards.length && agent.sample)
+    observeInspection(agent.sample, state, view);
+}
+
 export function decide(agent: Agent, state: GameState, seat: string, view: GameView, seed: number) {
   if (!view.decision || state.execution.decision?.playerId !== seat)
     throw new Error('Decision routed to wrong seat');
   const sample = agent.sample;
   const answer = agent.decide({
-    view: view as Turn['view'],
+    view: policyView(view) as Turn['view'],
     seat,
     seed,
-    ...(sample ? { sample: (rng: RandomSource) => sample(state, view, rng) } : {}),
+    ...(sample ? { sample: (rng: RandomSource) => supply(sample, state, view, rng) } : {}),
   });
   let mass = 0,
     chosen = false;

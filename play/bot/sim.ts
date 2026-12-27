@@ -44,7 +44,10 @@ export function forcedInput(state: GameState): DecisionInput | undefined {
   };
 }
 
-function apply(state: GameState, input: SimInput) {
+// A proof may reject an instruction on observing a reveal, even if the
+// hand and deck counts are unchanged. Never retain the journal in a node.
+type ObserveFacts = (facts: Readonly<GameState['facts']>) => void;
+function apply(state: GameState, input: SimInput, observeFacts?: ObserveFacts) {
   if (
     input.gameId !== state.gameId ||
     input.expectedRevision !== state.revision ||
@@ -55,6 +58,7 @@ function apply(state: GameState, input: SimInput) {
   resolveSimulationInput(state, input);
   state.revision++;
   settle(state);
+  observeFacts?.(state.facts);
   // Facts are used while an instruction resolves. No search node carries
   // a journal, and no speculative position is a checkpoint.
   state.facts = [];
@@ -103,9 +107,13 @@ export function simulationCopy(previous: GameState): GameState {
 }
 
 // Trusted, typed, in-process inputs only. Never accept client commands here.
-export function simStep(previous: GameState, input: SimInput): GameState {
+export function simStep(
+  previous: GameState,
+  input: SimInput,
+  observeFacts?: ObserveFacts,
+): GameState {
   const state = simulationCopy(previous);
-  apply(state, input);
+  apply(state, input, observeFacts);
   return state;
 }
 
@@ -116,13 +124,14 @@ export function simulate(
   input: SimInput,
   rng: RandomSource,
   observe?: (state: GameState, input: SimInput) => void,
+  observeFacts?: ObserveFacts,
 ): GameState {
-  const state = simStep(previous, input);
+  const state = simStep(previous, input, observeFacts);
   for (let n = 0; n < 256; n++) {
     const next = state.execution.random ? randomInput(state, rng) : forcedInput(state);
     if (!next) return state;
     observe?.(state, next);
-    apply(state, next);
+    apply(state, next, observeFacts);
   }
   throw new Error('Forced simulation chain exceeded 256 steps');
 }

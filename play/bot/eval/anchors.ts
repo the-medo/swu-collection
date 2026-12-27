@@ -49,7 +49,9 @@ function baseline({ seat, seed, view }: Turn, random: boolean) {
           ? -100
           : 45 + value(o.cards[0]!) + (second?.controller === seat ? 1 : 0);
       case 'use-ability':
-        return o.action?.deploymentAvailable ? 85 : 12;
+        // Crossfire allows spending the Epic Action below its threshold.
+        // Preserve the deployment when that is all this action would do.
+        return o.action?.deploymentAvailable ? 85 : o.action?.deploymentOnly ? -200 : 12;
       case 'take-initiative':
         return 4;
       case 'pass':
