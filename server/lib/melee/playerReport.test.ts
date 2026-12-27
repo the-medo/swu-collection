@@ -225,3 +225,20 @@ test('unstarted events can be empty; blocked, oversized, wrong-event and malform
     createMeleePlayerReportFetcher(badJson.fetcher)(467203, 'SB_Medo'),
   ).rejects.toMatchObject({ status: 502 });
 });
+
+test('an account change cannot reuse a cached report for the same handle', async () => {
+  const id = '12345678-1234-4123-8123-123456789012';
+  const pageResponses = () => [
+    htmlResponse(),
+    Response.json(page()),
+    Response.json({
+      ...report(),
+      profileImageSource: 'https://cdn.melee.gg/userphotos/userprofiles/' + id + '.jpg?v=0',
+    }),
+  ];
+  const fixture = fetchFixture([...pageResponses(), ...pageResponses()]);
+  const load = createMeleePlayerReportFetcher(fixture.fetcher);
+  expect(await load(467203, 'SB_Medo', id)).toHaveLength(1);
+  await expect(load(467203, 'SB_Medo', crypto.randomUUID())).rejects.toMatchObject({ status: 502 });
+  expect(fixture.calls).toHaveLength(6);
+});

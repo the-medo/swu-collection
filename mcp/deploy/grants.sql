@@ -45,6 +45,10 @@ GRANT SELECT (id, user_id, title, visibility, created_at) ON user_album TO swuba
 GRANT SELECT ON user_file_storage, user_file TO swubase_mcp;
 GRANT INSERT ON user_file TO swubase_mcp;
 GRANT SELECT ON melee_connection, user_melee_tournaments, user_melee_tournament_sync TO swubase_mcp;
+-- Report and history matching only. Keep alias observations and ownership writes private.
+GRANT SELECT (id, melee_user_id) ON melee_player TO swubase_mcp;
+GRANT SELECT (id, player_id, melee_tournament_id, conflicted) ON melee_appearance TO swubase_mcp;
+GRANT SELECT (tournament_id, deck_id, appearance_id, decklist_guid) ON melee_appearance_deck TO swubase_mcp;
 GRANT INSERT, UPDATE, DELETE ON user_melee_tournaments, user_melee_tournament_sync TO swubase_mcp;
 
 -- Collection ownership: read-only, without private notes, prices or secondary amounts.

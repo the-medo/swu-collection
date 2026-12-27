@@ -1,5 +1,11 @@
 import { parseHTML } from 'linkedom';
 import { readMeleeDecklistText } from './meleeDecklist.ts';
+import {
+  decklistIdentity,
+  readEntrant,
+  type Entrant,
+  type AccountEvidence,
+} from '../melee/identity.ts';
 import { delay } from '../../../lib/swu-resources/lib/delay.ts';
 import type { TournamentDeck } from '../../db/schema/tournament_deck.ts';
 import type { TournamentMatchInsert } from '../../db/schema/tournament_match.ts';
@@ -11,18 +17,22 @@ export type TIBasicDecklistInfo = {
 };
 
 export type TIMeleeDecklistReference = TIBasicDecklistInfo & {
+  PlayerId?: number;
   DecklistId?: string;
   DecklistName?: string;
   Format?: string;
 };
 
 export type TINormalizedDecklistInfo = {
+  PlayerId?: number;
   DecklistId?: string;
   DecklistName?: string;
 };
 
 export type TIPlayerDataWithDecklists = {
   decklists: TIBasicDecklistInfo[];
+  username?: string;
+  profileImageSource?: string;
 };
 
 export type TIUserDecklistMap = Record<number, TINormalizedDecklistInfo | undefined>;
@@ -455,20 +465,12 @@ export async function fetchRoundMatches(
  *
  * @param tournamentId - The ID of the tournament
  * @param roundId - The ID of the round to fetch matches from
- * @param playerInfo - A map of player usernames to their deck IDs and match data
- * @returns An array of TournamentMatchInsert objects
+ * @param resolveDeck - Resolves an event entrant or an unambiguous legacy name.
  */
 export async function fetchMatchesFromRound(
   tournamentId: string,
   roundId: number,
-  playerInfo: Record<
-    string,
-    {
-      deckId: string;
-      meleeDeckId: string;
-      matches: TournamentMatchInsert[];
-    }
-  >,
+  resolveDeck: (id: number | undefined, label: string) => string | null,
 ): Promise<TournamentMatchInsert[]> {
   console.log(`Fetching matches for round ${roundId} in tournament ${tournamentId}`);
 
@@ -553,9 +555,10 @@ export async function fetchMatchesFromRound(
         }
       }
 
-      // Find deck IDs from playerInfo
-      const p1DeckId = playerInfo[p1Username]?.deckId || '';
-      const p2DeckId = p2Username ? playerInfo[p2Username]?.deckId || null : null;
+      const p1DeckId = resolveDeck(p1.Team.Players[0].ID, p1Username);
+      const p2DeckId = p2Username
+        ? resolveDeck(match.Competitors[1].Team.Players[0].ID, p2Username)
+        : null;
 
       // Create match object
       matches.push({
@@ -615,6 +618,7 @@ export const toNormalizedDecklistInfo = (
   if (!decklist) return undefined;
 
   return {
+    ...(decklist.PlayerId != null ? { PlayerId: decklist.PlayerId } : {}),
     DecklistId: decklist.DecklistId ?? decklist.id,
     DecklistName: decklist.DecklistName ?? decklist.name,
   };
@@ -628,6 +632,7 @@ const decklistHasFormat = (document: Document, format: string) =>
 type TIDecklistFormatContext = {
   tournamentId: string | number;
   standingFormat?: string;
+  observeAuthor?: (decklistId: string, author: AccountEvidence) => void;
 };
 
 export async function findDecklistForFormat<T extends TIMeleeDecklistReference>(
@@ -655,6 +660,10 @@ export async function findDecklistForFormat<T extends TIMeleeDecklistReference>(
     if (!decklistId) continue;
 
     const document = await fetchDecklistPage(decklistId);
+    if (document && context?.observeAuthor) {
+      const author = decklistIdentity(document, String(context.tournamentId));
+      if (author) context.observeAuthor(decklistId, author);
+    }
     if (document && decklistHasFormat(document, requiredFormat)) {
       return decklist;
     }
@@ -682,11 +691,15 @@ export const findPremierDecklist = <T extends TIMeleeDecklistReference>(
   decklists: T[] | undefined,
 ) => findDecklistForFormat(decklists, 'Premier');
 
-export async function fetchDecklistView(decklistId: string) {
+export async function fetchDecklistView(decklistId: string, context?: TIDecklistFormatContext) {
   const document = await fetchDecklistPage(decklistId);
   if (!document) return '';
 
   try {
+    if (context?.observeAuthor) {
+      const author = decklistIdentity(document, String(context.tournamentId));
+      if (author) context.observeAuthor(decklistId, author);
+    }
     const decklist = readMeleeDecklistText(document);
 
     if (!decklist) {
@@ -706,7 +719,10 @@ export type ParsedStanding = {
   decklistName: string;
   exists: boolean;
   filledPlaceholder: boolean;
-  meleeUserId?: number;
+  entrant: Entrant;
+  hasConflictingEntrant: boolean;
+  discoveredGuid: string | null;
+  previousLabel?: string | null;
 };
 export type ParseStandingsAdditionalInfo = {
   /**
@@ -715,6 +731,7 @@ export type ParseStandingsAdditionalInfo = {
    */
   skippedStandings: ParsedStanding[];
   claimedDeckIds?: Set<string>;
+  entrantByDeck?: Map<string, number>;
 };
 
 export const parseStandingsToTournamentDeck = (
@@ -726,8 +743,8 @@ export const parseStandingsToTournamentDeck = (
 ): ParsedStanding | undefined => {
   const placement = standing.Rank - additionalInfo.skippedStandings.length;
   const meleePlayerUsername = standing.Team.Players[0].DisplayName;
-  const meleeUserId = standing.Team.Players[0].ID;
-  const decklistInfo = userDecklistMap?.[meleeUserId];
+  const entrant = readEntrant(standing.Team.Players[0]);
+  const decklistInfo = userDecklistMap?.[standing.Team.Players[0].ID];
 
   if (decklistInfo) {
     console.log(`Found selected decklist for ${meleePlayerUsername}`);
@@ -737,9 +754,26 @@ export const parseStandingsToTournamentDeck = (
 
   const discoveredGuid = decklistInfo?.DecklistId ?? null;
 
+  const uniqueCandidate = (candidates: TournamentDeck[]) => {
+    if (candidates.length > 1) {
+      throw new Error(
+        `Ambiguous existing tournament decks for ${meleePlayerUsername}. Resolve duplicate participant names or stale tournament rows before re-importing.`,
+      );
+    }
+    return candidates[0];
+  };
   let exists = discoveredGuid
-    ? availableDecks.find(d => d.meleeDecklistGuid === discoveredGuid)
+    ? uniqueCandidate(availableDecks.filter(d => d.meleeDecklistGuid === discoveredGuid))
     : undefined;
+  // Keep renamed entrants attached to their own placeholder. A different entrant
+  // with the same display name cannot claim it on a later pass.
+  const known = additionalInfo.entrantByDeck;
+  if (!exists && entrant.entrantId && known) {
+    const same = availableDecks.filter(
+      d => known.get(d.deckId) === entrant.entrantId && (!discoveredGuid || !d.meleeDecklistGuid),
+    );
+    exists = uniqueCandidate(same);
+  }
   if (!exists && meleePlayerUsername) {
     // Fill a player's placeholder when their decklist becomes available. Null
     // GUIDs are not identities: matching them merges unrelated participants.
@@ -748,17 +782,12 @@ export const parseStandingsToTournamentDeck = (
     );
     const playerDecks = availableDecks.filter(
       d =>
+        !known?.has(d.deckId) &&
         d.meleePlayerUsername === meleePlayerUsername &&
         (!d.meleeDecklistGuid || (!discoveredGuid && !discoveredGuids.has(d.meleeDecklistGuid))),
     );
     const placeholders = playerDecks.filter(d => !d.meleeDecklistGuid);
-    const candidates = placeholders.length ? placeholders : playerDecks;
-    if (candidates.length > 1) {
-      throw new Error(
-        `Ambiguous existing tournament decks for ${meleePlayerUsername}. Resolve duplicate participant names or stale tournament rows before re-importing.`,
-      );
-    }
-    exists = candidates[0];
+    exists = uniqueCandidate(placeholders.length ? placeholders : playerDecks);
   }
   const meleeDecklistGuid = discoveredGuid ?? exists?.meleeDecklistGuid ?? null;
   const decklistName = `#${placement} ${tournament.name} - ${meleePlayerUsername} [${decklistInfo?.DecklistName}]`;
@@ -779,7 +808,17 @@ export const parseStandingsToTournamentDeck = (
     decklistName,
     exists: !!exists,
     filledPlaceholder: !!exists && !exists.meleeDecklistGuid && !!discoveredGuid,
-    meleeUserId,
+    entrant,
+    hasConflictingEntrant:
+      standing.Team.Players.length !== 1 ||
+      (decklistInfo?.PlayerId != null && decklistInfo.PlayerId !== entrant.entrantId),
+    discoveredGuid,
+    previousLabel:
+      exists &&
+      ((exists.meleeDecklistGuid === discoveredGuid && discoveredGuid) ||
+        known?.get(exists.deckId) === entrant.entrantId)
+        ? exists.meleePlayerUsername
+        : null,
   };
 
   console.log(`Parsed ${result.exists ? 'existing' : 'new'} decklist: ${result.decklistName}`);

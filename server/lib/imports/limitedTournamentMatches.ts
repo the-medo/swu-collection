@@ -1,7 +1,8 @@
 import type { TournamentMatchInsert } from '../../db/schema/tournament_match.ts';
+import { readEntrant, type Entrant } from '../melee/identity.ts';
 
 type MeleeCompetitor = {
-  Team?: { Players?: { DisplayName?: string; Username?: string }[] };
+  Team?: { Players?: { ID?: number; DisplayName?: string; Username?: string }[] };
   GameWins?: number;
   GameWinsAndGameByes?: number;
   GameByes?: number;
@@ -25,9 +26,9 @@ const playerName = (competitor: MeleeCompetitor | undefined) => {
 export function buildLimitedTournamentMatches(
   tournamentId: string,
   rounds: { number: number; matches: LimitedMeleeMatch[] }[],
-): TournamentMatchInsert[] {
-  const points = new Map<string, number>();
-  const matches: TournamentMatchInsert[] = [];
+): (TournamentMatchInsert & { entrants: Entrant[] })[] {
+  const points = new Map<string | number, number>();
+  const matches: (TournamentMatchInsert & { entrants: Entrant[] })[] = [];
   const seen = new Set<string>();
 
   for (const round of [...rounds].sort((a, b) => a.number - b.number)) {
@@ -39,7 +40,12 @@ export function buildLimitedTournamentMatches(
       if (!p1Username || (p2 && !p2Username)) {
         throw new Error(`Missing player in round ${round.number}`);
       }
-      const key = JSON.stringify([round.number, [p1Username, p2Username ?? ''].sort()]);
+      const entrants = (raw.Competitors ?? [])
+        .slice(0, 2)
+        .map(c => readEntrant(c.Team!.Players![0]!));
+      const firstKey = entrants[0]?.entrantId ?? p1Username;
+      const secondKey = entrants[1]?.entrantId ?? p2Username;
+      const key = JSON.stringify([round.number, [firstKey, secondKey ?? ''].sort()]);
       if (seen.has(key)) continue;
       seen.add(key);
 
@@ -87,23 +93,24 @@ export function buildLimitedTournamentMatches(
       }
 
       matches.push({
+        entrants,
         tournamentId,
         round: round.number,
         p1Username,
         p2Username,
         p1DeckId: null,
         p2DeckId: null,
-        p1Points: points.get(p1Username) ?? 0,
-        p2Points: p2Username ? (points.get(p2Username) ?? 0) : null,
+        p1Points: points.get(firstKey) ?? 0,
+        p2Points: secondKey ? (points.get(secondKey) ?? 0) : null,
         gameWin,
         gameLose,
         gameDraw,
         result,
         isBye,
       });
-      points.set(p1Username, (points.get(p1Username) ?? 0) + result);
-      if (p2Username) {
-        points.set(p2Username, (points.get(p2Username) ?? 0) + opponentResult);
+      points.set(firstKey, (points.get(firstKey) ?? 0) + result);
+      if (secondKey) {
+        points.set(secondKey, (points.get(secondKey) ?? 0) + opponentResult);
       }
     }
   }

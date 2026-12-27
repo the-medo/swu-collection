@@ -155,6 +155,21 @@ test('reruns preserve known GUIDs and prefer GUID identity over a player placeho
   });
 });
 
+test('a missing list cannot create another placeholder for an entrant with multiple decks', () => {
+  const decks = [existingDeck('Old', 'list1'), existingDeck('New', 'list2')];
+  const entrantByDeck = new Map(decks.map(d => [d.deckId, 2]));
+  const parse = (guid?: string) =>
+    parseStandingsToTournamentDeck(
+      standingFixture,
+      tournamentFixture,
+      decks,
+      { skippedStandings: [], entrantByDeck },
+      guid ? { 2: { DecklistId: guid } } : {},
+    );
+  expect(() => parse()).toThrow('Ambiguous existing tournament decks');
+  expect(parse('list2')?.tournamentDeck.deckId).toBe('New-deck');
+});
+
 test('ambiguous player placeholders fail instead of choosing an arbitrary deck', () => {
   expect(() =>
     parseStanding(

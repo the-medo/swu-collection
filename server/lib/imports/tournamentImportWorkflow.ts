@@ -1,3 +1,4 @@
+import { matchDeckIndex, linkDeckMatches, roundMatchPoints } from './constructedMatches.ts';
 import { db } from '../../db';
 import { tournament } from '../../db/schema/tournament.ts';
 import { and, eq, inArray, sql } from 'drizzle-orm';
@@ -27,6 +28,9 @@ import { isLimitedFormat } from '../../../types/Format.ts';
 import { importLimitedTournamentMatches } from './limitedTournamentImport.ts';
 import { detectMeleeBracketInfo } from './tournamentBracket.ts';
 import { TournamentImportNotReadyError } from './tournamentImportNotReady.ts';
+import { captureAppearances, captureEnabled } from '../melee/appearances.ts';
+import { detailsIdentity, type AccountEvidence } from '../melee/identity.ts';
+import { meleeAppearance, meleeAppearanceDeck } from '../../db/schema/melee_identity.ts';
 
 export async function runTournamentImport(
   tournamentId: string,
@@ -113,19 +117,27 @@ export async function runTournamentImport(
   console.log('Standing count: ', roundStandings.length);
   let userDecklistMap: TIUserDecklistMap = {};
   let decklistFound = false;
+  const authors = new Map<string, AccountEvidence[]>();
+  const details = new Map<number, AccountEvidence>();
+  const observeAuthor = captureEnabled()
+    ? (guid: string, author: AccountEvidence) => {
+        authors.set(guid, [...(authors.get(guid) ?? []), author]);
+      }
+    : undefined;
 
   for (const standing of roundStandings) {
-    const meleeUserId = standing.Team.Players[0].ID;
-    if (!meleeUserId) continue;
+    const entrantId = standing.Team.Players[0].ID;
+    if (!entrantId) continue;
 
     const decklist = toNormalizedDecklistInfo(
       await findDecklistForFormat(standing.Decklists, requiredDecklistFormat, {
+        observeAuthor,
         tournamentId: meleeTournamentId,
         standingFormat: standing.FormatName,
       }),
     );
     if (decklist?.DecklistId) {
-      userDecklistMap[meleeUserId] = decklist;
+      userDecklistMap[entrantId] = decklist;
       decklistFound = true;
     }
   }
@@ -136,8 +148,8 @@ export async function runTournamentImport(
 
   let checkedHoverDecklists = 0;
   for (const standing of roundStandings) {
-    const meleeUserId = standing.Team.Players[0].ID;
-    if (!meleeUserId || userDecklistMap[meleeUserId]) continue;
+    const entrantId = standing.Team.Players[0].ID;
+    if (!entrantId || userDecklistMap[entrantId]) continue;
 
     checkedHoverDecklists++;
     if (checkedHoverDecklists > 8 && !decklistFound) {
@@ -145,15 +157,18 @@ export async function runTournamentImport(
       break;
     }
 
-    const playerData = await fetchPlayerDetails(meleeUserId);
+    const playerData = await fetchPlayerDetails(entrantId);
+    const identity = detailsIdentity(playerData);
+    if (identity) details.set(entrantId, identity);
     const decklist = toNormalizedDecklistInfo(
       await findDecklistForFormat(playerData?.decklists, requiredDecklistFormat, {
+        observeAuthor,
         tournamentId: meleeTournamentId,
         standingFormat: standing.FormatName,
       }),
     );
     if (decklist?.DecklistId) {
-      userDecklistMap[meleeUserId] = decklist;
+      userDecklistMap[entrantId] = decklist;
       decklistFound = true;
       console.log('Selected decklist: ', decklist);
     }
@@ -171,6 +186,21 @@ export async function runTournamentImport(
   let additionalInfo: ParseStandingsAdditionalInfo = {
     skippedStandings: [],
   };
+  if (captureEnabled() && tournamentDecks.length) {
+    const linked = await db
+      .select({ deckId: meleeAppearanceDeck.deckId, entrantId: meleeAppearance.entrantId })
+      .from(meleeAppearanceDeck)
+      .innerJoin(meleeAppearance, eq(meleeAppearance.id, meleeAppearanceDeck.appearanceId))
+      .where(
+        and(
+          eq(meleeAppearance.tournamentId, t.id),
+          eq(meleeAppearance.meleeTournamentId, meleeTournamentId),
+        ),
+      );
+    additionalInfo.entrantByDeck = new Map(
+      linked.flatMap(row => (row.entrantId ? [[row.deckId, row.entrantId] as const] : [])),
+    );
+  }
 
   const parsedStandings = roundStandings
     .map(s =>
@@ -190,7 +220,7 @@ export async function runTournamentImport(
     if (!guid || (isPartialRoundImport && d.exists && !d.filledPlaceholder)) continue;
     if (preparedDecklists.has(guid) || unavailableDecklists.has(guid)) continue;
 
-    const text = await fetchDecklistView(guid);
+    const text = await fetchDecklistView(guid, { tournamentId: meleeTournamentId, observeAuthor });
     const cards = parseTextToSwubase(text, cardList, '');
     if (
       !cards.leader1 ||
@@ -229,33 +259,8 @@ export async function runTournamentImport(
     );
   }
 
-  const playerInfo: Record<
-    string,
-    {
-      deckId: string;
-      meleeDeckId: string;
-      matches: TournamentMatchInsert[];
-    }
-  > = {};
-
-  tournamentDecks.forEach(td => {
-    if (!td.meleePlayerUsername) {
-      console.warn('Melee player username is empty');
-      return;
-    }
-    playerInfo[td.meleePlayerUsername] = {
-      deckId: td.deckId,
-      meleeDeckId: td.meleeDecklistGuid ?? '',
-      matches: [],
-    };
-  });
-
-  console.log(parsedStandings);
-
-  console.log('==================================');
-
+  const matchesByDeck = new Map<string, TournamentMatchInsert[]>();
   const deleteExistingDecks = !isPartialRoundImport;
-  let totalMatches = 0;
 
   for (const d of parsedStandings) {
     console.log('D: ', d.tournamentDeck.deckId);
@@ -273,18 +278,6 @@ export async function runTournamentImport(
         console.log(
           'Deck existed - deleted deck cards and resources for deck ' + d.tournamentDeck.deckId,
         );
-      } else {
-        await db
-          .update(tournamentDeck)
-          .set({
-            placement: d.tournamentDeck.placement,
-            recordWin: d.tournamentDeck.recordWin,
-            recordLose: d.tournamentDeck.recordLose,
-            recordDraw: d.tournamentDeck.recordDraw,
-            points: d.tournamentDeck.points,
-          })
-          .where(eq(tournamentDeck.deckId, d.tournamentDeck.deckId));
-        console.log('Deck existed - updated placement, point and record info');
       }
       if (d.filledPlaceholder) {
         await db
@@ -306,16 +299,6 @@ export async function runTournamentImport(
       const newDeckId = newDeck[0].id;
       console.log('Created new deck ' + newDeckId);
       d.tournamentDeck.deckId = newDeckId;
-    }
-
-    // Match links must use the resolved deck even when a GUID identifies a
-    // renamed player whose current name also has an old placeholder.
-    if (d.tournamentDeck.meleePlayerUsername) {
-      playerInfo[d.tournamentDeck.meleePlayerUsername] = {
-        deckId: d.tournamentDeck.deckId,
-        meleeDeckId: d.tournamentDeck.meleeDecklistGuid ?? '',
-        matches: [],
-      };
     }
 
     const resources: EntityResourceInsert[] = [
@@ -347,18 +330,22 @@ export async function runTournamentImport(
 
     await db.insert(entityResource).values(resources).onConflictDoNothing();
 
-    const newTournamentDeck = await db
+    // Keep an old label available for a retry if the remaining HTTP requests fail.
+    // Replace it only in the transaction which saves the historical observation.
+    const retainLabel =
+      captureEnabled() &&
+      d.previousLabel &&
+      d.previousLabel !== d.tournamentDeck.meleePlayerUsername;
+    await db
       .insert(tournamentDeck)
-      .values({ ...d.tournamentDeck })
+      .values(d.tournamentDeck)
       .onConflictDoUpdate({
         target: [tournamentDeck.tournamentId, tournamentDeck.deckId],
         set: {
           ...d.tournamentDeck,
+          ...(retainLabel ? { meleePlayerUsername: undefined } : {}),
         },
-      })
-      .returning();
-
-    console.log('Created new tournament deck ' + newTournamentDeck[0].deckId);
+      });
 
     if (!d.tournamentDeck.meleePlayerUsername || d.tournamentDeck.meleePlayerUsername === '') {
       console.warn('Melee player username is empty');
@@ -390,122 +377,85 @@ export async function runTournamentImport(
       }
 
       if (!isPartialRoundImport && d.tournamentDeck.meleePlayerUsername) {
-        //if username exists in playerInfo (player could change it in the meantime probably?)
-        if (playerInfo[d.tournamentDeck.meleePlayerUsername]) {
-          playerInfo[d.tournamentDeck.meleePlayerUsername].matches =
-            await fetchDeckMatchesWithMeleeDeckIds(
-              d.tournamentDeck.meleeDecklistGuid,
-              t.id,
-              d.tournamentDeck.meleePlayerUsername,
-            );
-        } else {
-          //if hes not there, find the player by decklist guid
-          const playerInfoByMeleeDecklistGuid = Object.values(playerInfo).find(
-            pi => pi.meleeDeckId === d.tournamentDeck.meleeDecklistGuid,
-          );
-
-          if (playerInfoByMeleeDecklistGuid) {
-            playerInfo[d.tournamentDeck.meleePlayerUsername] = {
-              deckId: playerInfoByMeleeDecklistGuid.deckId,
-              meleeDeckId: d.tournamentDeck.meleeDecklistGuid ?? '',
-              matches: await fetchDeckMatchesWithMeleeDeckIds(
-                d.tournamentDeck.meleeDecklistGuid,
-                t.id,
-                d.tournamentDeck.meleePlayerUsername,
-              ),
-            };
-          }
-        }
-
-        totalMatches += playerInfo[d.tournamentDeck.meleePlayerUsername]?.matches.length;
+        const matches = await fetchDeckMatchesWithMeleeDeckIds(
+          d.tournamentDeck.meleeDecklistGuid,
+          t.id,
+          d.tournamentDeck.meleePlayerUsername,
+        );
+        matchesByDeck.set(d.tournamentDeck.deckId, matches);
       }
     }
   }
 
-  if (totalMatches === 0) {
-    console.log('No matches found at all. Trying to fetch matches from API.');
+  const index = matchDeckIndex(parsedStandings, tournamentDecks, additionalInfo.entrantByDeck);
+  let matches = linkDeckMatches(index, matchesByDeck);
+  if (!matches.length) {
+    const raw: TournamentMatchInsert[] = [];
     for (const rid of roundIdsToFetch) {
-      const roundMatches = await fetchMatchesFromRound(tournamentId, rid, playerInfo);
-      roundMatches.forEach(m => {
-        if (playerInfo[m.p1Username]) {
-          playerInfo[m.p1Username].matches.push(m);
-        }
-        if (m.p2Username && playerInfo[m.p2Username]) {
-          playerInfo[m.p2Username].matches.push(m);
-        }
-      });
+      raw.push(...(await fetchMatchesFromRound(tournamentId, rid, index.roundDeck)));
     }
-
-    let playerPointMap: Record<string, number> = {};
-    Object.entries(playerInfo).forEach(([username, info]) => {
-      info.matches.sort((m1, m2) => m1.round - m2.round);
-      info.matches.forEach(m => {
-        if (!playerPointMap[username]) playerPointMap[username] = 0;
-        if (m.p1Username === username) {
-          m.p1Points = playerPointMap[username];
-          playerPointMap[username] += m.result;
-        } else if (m.p2Username === username) {
-          m.p2Points = playerPointMap[username];
-          playerPointMap[username] += m.result === 1 ? 1 : Math.abs(3 - m.result);
-        }
-      });
-    });
+    matches = roundMatchPoints(raw);
   }
-
-  console.log('Going to prepare matches with Swubase deck IDs...');
-  const insertedMatches = new Set<string>();
-  const matchesWithSwubaseDeckIds: TournamentMatchInsert[] = [];
-  Object.entries(playerInfo).forEach(([username, info]) => {
-    info.matches.forEach(async match => {
-      const key1 = `${match.round}-${match.p1Username}-${match.p2Username}`;
-      const key2 = `${match.round}-${match.p2Username}-${match.p1Username}`;
-      if (insertedMatches.has(key1) || insertedMatches.has(key2)) {
-        return;
+  const batches = batchArray(
+    matches.filter(row => !isPartialRoundImport || selectedRounds.has(row.round)),
+    3500,
+  );
+  await db.transaction(async tx => {
+    if (captureEnabled()) {
+      const entries = parsedStandings.map(
+        ({
+          entrant,
+          tournamentDeck: row,
+          discoveredGuid,
+          previousLabel,
+          exists,
+          hasConflictingEntrant,
+        }) => {
+          // A legacy name-only match can retain an old list for presentation. It
+          // cannot establish that today's entrant owns the old deck.
+          const legacyMatch =
+            exists && !discoveredGuid && !additionalInfo.entrantByDeck?.has(row.deckId);
+          const detail = entrant.entrantId && details.get(entrant.entrantId);
+          const evidence = discoveredGuid ? (authors.get(discoveredGuid) ?? []) : [];
+          return {
+            ...entrant,
+            hasConflictingEntrant,
+            evidence: detail ? [...evidence, detail] : evidence,
+            deck: legacyMatch
+              ? undefined
+              : { id: row.deckId, guid: row.meleeDecklistGuid, previousLabel },
+          };
+        },
+      );
+      const capture = await captureAppearances(tx, t, entries);
+      for (const { previousLabel, tournamentDeck: row } of parsedStandings) {
+        if (
+          !previousLabel ||
+          previousLabel === row.meleePlayerUsername ||
+          !capture?.savedLabels.has(row.deckId)
+        )
+          continue;
+        await tx
+          .update(tournamentDeck)
+          .set({ meleePlayerUsername: row.meleePlayerUsername })
+          .where(
+            and(
+              eq(tournamentDeck.tournamentId, t.id),
+              eq(tournamentDeck.deckId, row.deckId),
+              eq(tournamentDeck.meleePlayerUsername, previousLabel),
+              sql`${tournamentDeck.meleeDecklistGuid} is not distinct from ${row.meleeDecklistGuid}`,
+            ),
+          );
       }
-      insertedMatches.add(key1);
-      insertedMatches.add(key2);
-
-      if (playerInfo[match.p1Username]) {
-        const newMatch: TournamentMatchInsert = {
-          ...match,
-          p1DeckId: playerInfo[match.p1Username].deckId,
-          p2DeckId: match.p2Username ? playerInfo[match.p2Username]?.deckId : null,
-          p2Points: match.p2Username
-            ? playerInfo[match.p2Username]?.matches?.find(m => m.round === match.round)?.p1Points
-            : null,
-        };
-
-        if (isPartialRoundImport && !selectedRounds.has(newMatch.round)) return;
-        matchesWithSwubaseDeckIds.push(newMatch);
-      } else {
-        console.error('playerInfo[match.p1Username] - ', match.p1Username, ' - doesnt exist!');
-      }
-    });
-  });
-
-  console.log('Inserting matches with Swubase deck IDs...');
-
-  if (isPartialRoundImport) {
-    console.log(
-      `Deleting matches for tournament ${t.id} in rounds: ${selectedRoundNumbers.join(', ')}`,
-    );
-    await db
+    }
+    await tx
       .delete(tournamentMatch)
       .where(
         and(
           eq(tournamentMatch.tournamentId, t.id),
-          inArray(tournamentMatch.round, selectedRoundNumbers),
+          isPartialRoundImport ? inArray(tournamentMatch.round, selectedRoundNumbers) : undefined,
         ),
       );
-  } else {
-    console.log(`Deleting all matches for tournament ${t.id}`);
-    await db.delete(tournamentMatch).where(eq(tournamentMatch.tournamentId, t.id));
-  }
-
-  // Use batch inserts because of 65k param limit
-  const batches = batchArray(matchesWithSwubaseDeckIds, 3500);
-
-  await db.transaction(async tx => {
     for (const batch of batches) {
       await tx.insert(tournamentMatch).values(batch);
     }

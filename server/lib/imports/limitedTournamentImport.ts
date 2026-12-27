@@ -7,6 +7,8 @@ import { fetchRoundMatches, type TournamentViewRound } from './tournamentImportL
 import { buildLimitedTournamentMatches } from './limitedTournamentMatches.ts';
 import { batchArray } from '../utils/batch.ts';
 import { detectMeleeBracketInfo } from './tournamentBracket.ts';
+import { captureAppearances } from '../melee/appearances.ts';
+import { randomUUID } from 'node:crypto';
 
 export async function importLimitedTournamentMatches(
   event: Tournament,
@@ -39,9 +41,10 @@ export async function importLimitedTournamentMatches(
     if (!matches.length) throw new Error(`No matches available for round ${round.number}`);
     rawRounds.push({ number: round.number, matches });
   }
-  const matches = buildLimitedTournamentMatches(event.id, rawRounds).filter(
-    match => !selectedRounds.size || selectedRounds.has(match.round),
-  );
+  const allMatches = buildLimitedTournamentMatches(event.id, rawRounds);
+  const matches = allMatches
+    .filter(match => !selectedRounds.size || selectedRounds.has(match.round))
+    .map(match => ({ ...match, id: randomUUID() }));
   if (!matches.length) throw new Error('No limited matches available to import');
 
   // Some limited events already have manually imported decks. Keep those links
@@ -50,7 +53,19 @@ export async function importLimitedTournamentMatches(
     .select()
     .from(tournamentDeck)
     .where(eq(tournamentDeck.tournamentId, event.id));
-  const deckByPlayer = new Map(existingDecks.map(row => [row.meleePlayerUsername, row.deckId]));
+  const deckByPlayer = new Map<string, string | null>();
+  for (const { meleePlayerUsername: label, deckId } of existingDecks) {
+    if (label) deckByPlayer.set(label, deckByPlayer.has(label) ? null : deckId);
+  }
+  // A manual deck label shared by two event entrants cannot identify either one.
+  const ids = new Map<string, number>();
+  for (const { entrants } of allMatches) {
+    for (const { label, entrantId } of entrants) {
+      if (!entrantId) continue;
+      if (ids.has(label) && ids.get(label) !== entrantId) deckByPlayer.set(label, null);
+      ids.set(label, entrantId);
+    }
+  }
   for (const match of matches) {
     match.p1DeckId = deckByPlayer.get(match.p1Username) ?? null;
     match.p2DeckId = (match.p2Username && deckByPlayer.get(match.p2Username)) || null;
@@ -58,6 +73,13 @@ export async function importLimitedTournamentMatches(
 
   // Fetch and parse everything before replacing rows, then commit the replacement atomically.
   await db.transaction(async tx => {
+    await tx
+      .update(tournament)
+      .set({
+        bracketInfo: detectMeleeBracketInfo(availableRounds),
+        updatedAt: sql`NOW()`,
+      })
+      .where(eq(tournament.id, event.id));
     await tx
       .delete(tournamentMatch)
       .where(
@@ -67,14 +89,17 @@ export async function importLimitedTournamentMatches(
         ),
       );
     for (const batch of batchArray(matches, 3500)) {
-      await tx.insert(tournamentMatch).values(batch);
+      await tx.insert(tournamentMatch).values(batch.map(({ entrants, ...row }) => row));
     }
-    await tx
-      .update(tournament)
-      .set({
-        bracketInfo: detectMeleeBracketInfo(availableRounds),
-        updatedAt: sql`NOW()`,
-      })
-      .where(eq(tournament.id, event.id));
+    await captureAppearances(
+      tx,
+      event,
+      matches.flatMap(({ id, entrants }) =>
+        entrants.map((entrant, index) => ({
+          ...entrant,
+          match: { id, side: index === 0 ? (1 as const) : (2 as const) },
+        })),
+      ),
+    );
   });
 }

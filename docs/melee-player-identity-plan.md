@@ -45,6 +45,14 @@ The three disjoint groups of 62,174, 240 and 2,315 reconcile to 64,729. Repeated
 
 **Release gate.** Follow [the migration guide](migrations.md) for additive schema changes. Keep network activity and historical imports out of migrations. Update [the sanitizer](../scripts/remote-dev/sql/001-core-data.sql) with existence guards, removal of new identity, observation, mapping and batch data, and assertions that none remain. Test old and new schemas and ensure the [separately deployed publisher](deployment.md#development-database-publishing) has these protections before production starts collecting data. Verify a normal import, rerun and partial import locally before enabling capture.
 
+### Phase 1 rollout
+
+1. Apply migration `0104_melee_player_identity` and reapply [the MCP grants](../mcp/deploy/grants.sql) before starting the updated services. The MCP role can match decks against a verified connection. It cannot read historical names or change that connection.
+2. Deploy the updated development-data publisher separately. Verify that a sanitized dump contains no rows in `melee_player`, `melee_appearance`, `melee_appearance_deck`, `melee_appearance_match` or `melee_name_observation`.
+3. Set `MELEE_IDENTITY_CAPTURE=1` on services running tournament imports after those checks pass. Capture defaults on for `ENVIRONMENT=local` and off elsewhere. Set it to `0` to stop new writes while retaining previously captured records. Inspect the aggregate counts in the import logs. Investigate conflicted appearances before using them. A normal retry will preserve the conflict.
+
+The importer reuses existing Melee responses. Explicit history refreshes check the connected profile before replacing saved results. If the handle is gone or belongs to someone else, the main application can verify one recently observed replacement. A failed check keeps the saved snapshot. Public alias display and historical lookup remain separate phases.
+
 ## 2. Run the historical lookup on this machine
 
 Build a Bun CLI under `scripts/` with separate inventory, pilot, resume, status and export operations. These operations are proposed. Inventory reads only the verified local worktree database. The fetch worker needs no database credentials, session cookies or production access. Keep its private state outside the checkout under the user's local state directory, with owner-only permissions.

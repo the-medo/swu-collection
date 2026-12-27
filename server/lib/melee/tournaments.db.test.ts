@@ -1,6 +1,6 @@
 import { afterAll, expect, test } from 'bun:test';
 import { randomInt, randomUUID } from 'node:crypto';
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { db } from '../../db';
 import { user } from '../../db/schema/auth-schema.ts';
 import { meleeConnection } from '../../db/schema/melee_connection.ts';
@@ -12,6 +12,13 @@ import { tournament } from '../../db/schema/tournament.ts';
 import { tournamentDeck } from '../../db/schema/tournament_deck.ts';
 import { deck } from '../../db/schema/deck.ts';
 import { createMeleeTournamentService } from './tournaments.ts';
+import { captureAppearances } from './appearances.ts';
+import {
+  meleePlayer,
+  meleeAppearance,
+  meleeNameObservation,
+  meleeAppearanceDeck,
+} from '../../db/schema/melee_identity.ts';
 import { createMeleeConnectionService } from './connection.ts';
 import type { MeleeResult } from './results.ts';
 
@@ -24,11 +31,14 @@ if (process.env.SWUBASE_MELEE_DB_TEST === '1') {
 const users: string[] = [];
 const tournaments: string[] = [];
 const decks: string[] = [];
+const accounts: string[] = [];
 afterAll(async () => {
   if (tournaments.length) {
     await db.delete(tournamentDeck).where(inArray(tournamentDeck.tournamentId, tournaments));
     await db.delete(tournament).where(inArray(tournament.id, tournaments));
   }
+  if (accounts.length)
+    await db.delete(meleePlayer).where(inArray(meleePlayer.meleeUserId, accounts));
   if (decks.length) await db.delete(deck).where(inArray(deck.id, decks));
   if (users.length) await db.delete(user).where(inArray(user.id, users));
 });
@@ -49,6 +59,21 @@ async function owner() {
     .insert(meleeConnection)
     .values({ userId: id, meleeUserId: randomUUID(), username: 'Example', displayName: 'Example' });
   return id;
+}
+function fixtureService(
+  userId: string,
+  fetchResults: () => Promise<MeleeResult[]>,
+  now?: () => Date,
+) {
+  return createMeleeTournamentService(db, fetchResults, now, undefined, {
+    fetchProfile: async username => {
+      const [link] = await db
+        .select()
+        .from(meleeConnection)
+        .where(eq(meleeConnection.userId, userId));
+      return { meleeUserId: link!.meleeUserId, username, displayName: username, bio: '' };
+    },
+  });
 }
 const result = (overrides: Partial<MeleeResult> = {}): MeleeResult => ({
   UserName: 'Example',
@@ -104,8 +129,8 @@ databaseTest(
     let rows = [first, unranked, unmatched];
     let failure = false;
     let time = Date.now();
-    const service = createMeleeTournamentService(
-      db,
+    const service = fixtureService(
+      userId,
       async () => {
         if (failure) throw new Error('upstream unavailable');
         return rows;
@@ -188,7 +213,7 @@ databaseTest(
       finish = resolve;
     });
     let calls = 0;
-    const service = createMeleeTournamentService(db, async () => {
+    const service = fixtureService(userId, async () => {
       calls++;
       started();
       await pending;
@@ -222,7 +247,7 @@ databaseTest(
     const userId = await owner();
     const entry = result();
     await localTournament(userId, entry.TournamentId);
-    const service = createMeleeTournamentService(db, async () => [entry]);
+    const service = fixtureService(userId, async () => [entry]);
     expect((await service.refresh(userId)).tournaments).toHaveLength(1);
     await createMeleeConnectionService(db).disconnect(userId);
     expect(
@@ -250,8 +275,8 @@ databaseTest(
       refreshedAt: new Date(),
     });
     let time = Date.now();
-    const service = createMeleeTournamentService(
-      db,
+    const service = fixtureService(
+      userId,
       async () => [entry],
       () => new Date(time),
     );
@@ -285,8 +310,8 @@ databaseTest(
       dayTwoPlayerCount: 128,
     });
     let time = Date.now();
-    const service = createMeleeTournamentService(
-      db,
+    const service = fixtureService(
+      userId,
       async () => entries,
       () => new Date(time),
     );
@@ -306,6 +331,195 @@ databaseTest(
     await service.refresh(userId);
     expect(
       await db.select().from(userMeleeTournaments).where(eq(userMeleeTournaments.userId, userId)),
+    ).toHaveLength(1);
+  },
+);
+
+databaseTest(
+  'concurrent retries share one appearance and reject a changed upstream event',
+  async () => {
+    const event = await localTournament(await owner(), result().TournamentId);
+    const guid = randomUUID();
+    accounts.push(guid);
+    const entry = {
+      entrantId: 7,
+      username: 'Account',
+      label: 'Display',
+      evidence: [{ source: 'details' as const, username: 'Account', guid }],
+    };
+    const capture = () => db.transaction(tx => captureAppearances(tx, event, [entry]));
+    const retries = await Promise.all([capture(), capture()]);
+    expect(retries.map(r => r?.resolved)).toEqual([1, 1]);
+    const read = () =>
+      db.select().from(meleeAppearance).where(eq(meleeAppearance.tournamentId, event.id));
+    const before = await read();
+    expect(before).toHaveLength(1);
+    expect(
+      await db
+        .select()
+        .from(meleeNameObservation)
+        .where(eq(meleeNameObservation.appearanceId, before[0]!.id)),
+    ).toHaveLength(2);
+    await db.update(tournament).set({ meleeId: '1' }).where(eq(tournament.id, event.id));
+    await expect(capture()).rejects.toThrow('Melee event changed');
+    expect(await read()).toEqual(before);
+  },
+);
+
+databaseTest(
+  'GUID-based history survives a rename, rejects recycled usernames and freezes conflicting evidence',
+  async () => {
+    const userId = await owner();
+    const [link] = await db
+      .select()
+      .from(meleeConnection)
+      .where(eq(meleeConnection.userId, userId));
+    const guid = link!.meleeUserId,
+      other = randomUUID();
+    accounts.push(guid, other);
+    const old = result(),
+      current = result();
+    const events = [
+      await localTournament(userId, old.TournamentId),
+      await localTournament(userId, current.TournamentId),
+    ];
+    const entries = [];
+    for (const [index, event] of events.entries()) {
+      const [saved] = await db
+        .insert(deck)
+        .values({ userId, name: 'List', format: 1, public: 1 })
+        .returning();
+      decks.push(saved!.id);
+      const list = randomUUID();
+      await db.insert(tournamentDeck).values({
+        tournamentId: event.id,
+        deckId: saved!.id,
+        meleeDecklistGuid: list,
+        meleePlayerUsername: 'Original label',
+        placement: 3,
+        topRelativeToPlayerCount: false,
+        recordWin: 1,
+        recordLose: 0,
+        recordDraw: 0,
+        points: 3,
+      });
+      const username = index ? 'Renamed' : 'Example';
+      const entry = {
+        entrantId: 30 + index,
+        label: 'New display',
+        username,
+        deck: { id: saved!.id, guid: list, previousLabel: 'Original label' },
+        evidence: [{ source: 'decklist' as const, guid, username }],
+      };
+      entries.push(entry);
+      for (let i = 0; i < 2; i++) {
+        const counts = await db.transaction(tx => captureAppearances(tx, event, [entry]));
+        expect(counts?.resolved).toBe(1);
+      }
+    }
+    const appearances = await db
+      .select()
+      .from(meleeAppearance)
+      .where(
+        inArray(
+          meleeAppearance.tournamentId,
+          events.map(e => e.id),
+        ),
+      );
+    expect(appearances).toHaveLength(2);
+    expect(new Set(appearances.map(a => a.playerId)).size).toBe(1);
+    expect(appearances.every(a => a.originalLabel === 'Original label')).toBe(true);
+    expect(
+      await db
+        .select()
+        .from(meleeNameObservation)
+        .where(
+          inArray(
+            meleeNameObservation.appearanceId,
+            appearances.map(a => a.id),
+          ),
+        ),
+    ).toHaveLength(6);
+    let time = Date.now();
+    let changed = false;
+    const calls: string[] = [];
+    const svc = createMeleeTournamentService(
+      db,
+      async name => {
+        calls.push(name);
+        return [old, current].map(r => ({ ...r, UserName: name }));
+      },
+      () => new Date(time),
+      undefined,
+      {
+        fetchProfile: async username => ({
+          username,
+          displayName: 'Display',
+          bio: '',
+          meleeUserId: !changed && username === 'Renamed' ? guid : other,
+        }),
+      },
+    );
+    const resultSnapshot = await svc.refresh(userId);
+    expect(calls).toEqual(['Renamed']);
+    expect(resultSnapshot.tournaments.map(e => e.deck?.id).sort()).toEqual(
+      entries.map(e => e.deck.id).sort(),
+    );
+    expect(JSON.stringify(resultSnapshot)).not.toContain(guid);
+    const [fresh] = await db
+      .select()
+      .from(meleeConnection)
+      .where(eq(meleeConnection.userId, userId));
+    expect(fresh).toMatchObject({ username: 'Renamed', meleeUserId: guid });
+    time += 61000;
+    changed = true;
+    await expect(svc.refresh(userId)).rejects.toMatchObject({ status: 409 });
+    expect(calls).toEqual(['Renamed']);
+    expect((await svc.get(userId)).lastRefreshedAt).toBe(resultSnapshot.lastRefreshedAt);
+
+    const first = entries[0]!;
+    const conflict = await db.transaction(tx =>
+      captureAppearances(tx, events[0]!, [
+        { ...first, evidence: [{ source: 'details', guid: other, username: first.username }] },
+      ]),
+    );
+    expect(conflict?.conflict).toBe(1);
+    const [frozen] = await db
+      .select()
+      .from(meleeAppearance)
+      .where(eq(meleeAppearance.tournamentId, events[0]!.id));
+    expect(frozen).toMatchObject({ playerId: appearances[0]!.playerId, conflicted: true });
+    expect(
+      await db.select().from(meleePlayer).where(eq(meleePlayer.meleeUserId, other)),
+    ).toHaveLength(0);
+    const duplicate = await db.transaction(tx =>
+      captureAppearances(tx, events[1]!, [
+        {
+          entrantId: 99,
+          username: 'Copy',
+          label: 'Duplicate',
+          evidence: [{ source: 'details', username: 'Copy', guid }],
+        },
+      ]),
+    );
+    expect(duplicate?.conflict).toBe(1);
+    const [rejected] = await db
+      .select()
+      .from(meleeAppearance)
+      .where(
+        and(eq(meleeAppearance.tournamentId, events[1]!.id), eq(meleeAppearance.entrantId, 99)),
+      );
+    expect(rejected).toMatchObject({ playerId: null, conflicted: true });
+    expect(
+      (await svc.get(userId)).tournaments.find(r => r.meleeId === old.TournamentId)?.deck,
+    ).toBeNull();
+    await createMeleeConnectionService(db).disconnect(userId);
+    expect((await svc.get(userId)).tournaments).toHaveLength(0);
+    expect(
+      await db
+        .select()
+        .from(meleeAppearanceDeck)
+        .where(eq(meleeAppearanceDeck.tournamentId, events[1]!.id)),
     ).toHaveLength(1);
   },
 );
