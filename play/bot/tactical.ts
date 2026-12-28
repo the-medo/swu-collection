@@ -245,6 +245,7 @@ export function tactical(s: GameState, choices: Choice[], ctx: Context, budget =
     for (const c of choices) {
       if (out.nodes >= budget) break;
       const next = swept.has(c) ? swept.get(c) : run(s, c, ctx.seat);
+      swept.set(c, next);
       if (next && winning(next, foe, 4, true)) out.unsafe.add(c);
     }
   // After an intervening action a proof needs every reply. A hidden
@@ -280,6 +281,25 @@ export function tactical(s: GameState, choices: Choice[], ctx: Context, budget =
         out.win = c;
         break;
       }
+    }
+  // Check direct losses first. Spend only remaining proof work testing
+  // whether *every* target in an unfinished play gives away lethal.
+  if (urgent && !out.win)
+    for (const [c, next] of swept) {
+      if (out.nodes >= budget) break;
+      if (!next) continue;
+      const prompt = next.execution.decision;
+      if (
+        prompt?.playerId === ctx.seat &&
+        !prompt.selection &&
+        out.nodes + 2 * prompt.options.length <= budget &&
+        prompt.options.every(o => o.intent.kind === 'target') &&
+        prompt.options.every(({ intent }, option) => {
+          const end = run(next, { intent, move: { option, picks: [] }, rank: 0 }, ctx.seat);
+          return !!end && winning(end, foe, 4, true);
+        })
+      )
+        out.unsafe.add(c);
     }
   return out;
 }

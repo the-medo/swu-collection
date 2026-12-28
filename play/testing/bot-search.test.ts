@@ -1346,3 +1346,75 @@ test('the recipient can spread indirect damage to preserve both units at one bas
     }),
   ).toBeTrue();
 });
+
+test('claim initiative instead of spending Helgait on a swing that Yoda prevented', () => {
+  const p = position('prevent-combat');
+  const [a, b] = p.players;
+  p.activePlayer = 'bob';
+  p.initiative.holder = 'bob';
+  a.leader.exhausted = b.leader.exhausted = true;
+  a.ground = [{ card: 'helgait--dooku-was-a-visionary', ref: 'helgait' }];
+  b.ground = [{ card: 'yoda--a-disturbing-puzzle', ref: 'yoda' }];
+  const { state, refs } = scenario(p);
+  const blocked = target(attack(state, refs.yoda!, state.players.alice!.base), refs.helgait!);
+  expect(breakdown(blocked, 'alice', profile(puzzleDeck(a))).own).toMatchObject({
+    now: 0,
+    next: 6,
+  });
+  expect(puctDecision(blocked, puzzleDeck(a)).intent.kind).toBe('take-initiative');
+});
+
+test('Ambush compares combat order inside each target branch so The Stranger kills Luke', () => {
+  const p = position('grit-order');
+  const [a, b] = p.players;
+  a.hand = [{ card: 'the-stranger--no-survivors', ref: 'stranger' }];
+  a.resources = resources(11);
+  b.ground = [{ card: ids.trooper }, { card: 'luke-skywalker--jedi-knight', ref: 'luke' }];
+  const { state, refs } = scenario(p);
+  const own = puzzleDeck(a);
+  const predicted = projectedPlay(state, own);
+  expect(predicted.players.bob!.discard).toContain(refs.luke!);
+  const ambush = puctDecision(play(state, refs.stranger!), own);
+  expect(ambush.intent).toEqual({ kind: 'target', card: refs.luke! });
+  const order = puctDecision(ambush.after, own);
+  expect(order.intent).toEqual({ kind: 'choose-mode', mode: 'defender-first' });
+  expect(order.after.cards[refs.stranger!]!.damage).toBe(6);
+  expect(order.after.players.bob!.discard).toContain(refs.luke!);
+  b.ground = [{ card: 'luke-skywalker--profit-or-be-destroyed', ref: 'danger' }];
+  const other = scenario(p);
+  const lethal = target(play(other.state, other.refs.stranger!), other.refs.danger!);
+  expect(options(lethal, context())[0]!.intent).toEqual({
+    kind: 'choose-mode',
+    mode: 'simultaneous',
+  });
+});
+
+test('defend a lost position instead of healing an enemy unit, grouping identical Spy targets', () => {
+  const p = position('lost-defense');
+  const [a, b] = p.players;
+  a.base.damage = 29;
+  a.leader.exhausted = b.leader.exhausted = true;
+  a.hand = [{ card: 'recovery' }];
+  a.resources = resources(3);
+  a.ground = [{ card: ids.marine, ref: 'marine' }];
+  b.ground = [{ card: 'spy' }, { card: 'spy' }, { card: ids.consular, damage: 2 }];
+  const { state, refs } = scenario(p);
+  const answer = puctDecision(state, puzzleDeck(a));
+  expect(answer.intent).toMatchObject({ kind: 'attack', attacker: refs.marine! });
+  expect(options(state, context()).filter(c => c.intent.kind === 'attack')).toHaveLength(3);
+  // With no friendly units, Recovery can only heal a wounded enemy.
+  a.ground = [];
+  b.ground[0]!.damage = b.ground[1]!.damage = 1;
+  const alone = scenario(p).state;
+  for (const ms of [100, 300])
+    expect(puctDecision(alone, puzzleDeck(a), ms).intent.kind).not.toBe('play');
+  const menu = options(alone, context());
+  const proof = tactical(alone, menu, context(), 7);
+  for (const c of menu.filter(c => c.intent.kind === 'pass' || c.intent.kind === 'take-initiative'))
+    expect(proof.unsafe.has(c)).toBeTrue();
+  b.ground[1]!.exhausted = true;
+  a.ground = [{ card: ids.marine }];
+  expect(
+    options(scenario(p).state, context()).filter(c => c.intent.kind === 'attack'),
+  ).toHaveLength(4);
+});

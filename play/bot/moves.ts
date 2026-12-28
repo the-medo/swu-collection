@@ -6,7 +6,8 @@ import { effectiveAbilities } from '../engine/effective-abilities.ts';
 import { damageIsUnpreventable } from '../engine/damage.ts';
 import { withQueries } from '../engine/queries.ts';
 import { bundledCatalog, cardDefinition } from '../cards/catalog.ts';
-import { isUnit, unitStats } from '../engine/attachments.ts';
+import { activeLasting } from '../engine/lasting.ts';
+import { attachedUpgrades, isUnit, unitStats } from '../engine/attachments.ts';
 import { opponent } from '../engine/state.ts';
 import { complete, descending, type Selection } from './eval/choices.ts';
 import type { Move } from './eval/policy.ts';
@@ -311,9 +312,10 @@ function rankAttack(s: GameState, i: Extract<Intent, { kind: 'attack' }>, seat: 
       : 2.25 + 0.21 * u.attack + 0.13 * u.restore + (left <= 8 ? 1.1 : 0);
   }
   const v = combat(s, target),
-    hits = !v.shield || u.saboteur,
+    protectedTarget = activeLasting(s, target).some(e => e.preventCombatDamage),
+    hits = (!v.shield || u.saboteur) && (!protectedTarget || damageIsUnpreventable(s, u.c)),
     kills = hits && u.attack >= v.hp;
-  const survives = u.shield || u.hp > v.power || (u.first && kills);
+  const survives = u.shield || u.hp > v.counter || (u.first && kills);
   const excess = u.overwhelm && kills ? u.attack - v.hp : 0;
   if (excess >= life(s, v.c.controller)) return 11;
   if (kills && v.ready && v.attack >= life(s, seat)) return 8;
@@ -324,7 +326,7 @@ function rankAttack(s: GameState, i: Extract<Intent, { kind: 'attack' }>, seat: 
     excess * 0.4 +
     0.14 * u.restore -
     (survives ? 0 : 0.45 + 0.35 * material(u)) -
-    (survives && !u.shield ? v.power * 0.13 : 0)
+    (survives && !u.shield ? v.counter * 0.13 : 0)
   );
 }
 
@@ -433,6 +435,15 @@ function rank(s: GameState, i: Intent, d: Decision, frame: Frame, ctx: Context):
     case 'decline-effect':
       return frame.kind === 'exploit-payment' || frame.kind === 'free-play-choice' ? -4 : 0.2;
     case 'choose-mode':
+      if (frame.kind === 'combat-order') {
+        const attack = s.attacks.find(a => a.id === frame.attackId)!;
+        if (i.mode === 'attacker-first') return 3;
+        if (i.mode === 'defender-first' && !attack.additionalDefender) {
+          const u = combat(s, s.cards[attack.attacker.instanceId]!);
+          const v = combat(s, s.cards[attack.defender.instanceId]!);
+          if (u.grit && (u.shield || u.hp > v.counter)) return 2.5;
+        }
+      }
       return i.mode === 'play-for-free' ? 4 : i.mode === 'pay-cost' ? 2.5 : 1.75;
     default:
       return 1.6;
@@ -475,6 +486,39 @@ function nameOptions(s: GameState, ctx: Context, actor: string, self: boolean) {
   return [...names.values()];
 }
 
+// Only collapse plain token units. A marked copy, an active combatant,
+// a guard or a host may be worth targeting even at identical printed stats.
+function tokenTarget(s: GameState, intent: Intent) {
+  const id =
+    intent.kind === 'attack' ? intent.defender : intent.kind === 'target' ? intent.card : undefined;
+  if (!id) return;
+  const c = s.cards[id]!;
+  const def = cardDefinition(s, c.cardId);
+  if (
+    def.kind !== 'unit' ||
+    !def.token ||
+    !isUnit(s, c) ||
+    c.copiedCardId ||
+    s.attacks.length ||
+    s.delayedEffects.length ||
+    s.captured.some(x => s.cards[x]!.capturedBy?.instanceId === id) ||
+    activeLasting(s, c).length ||
+    attachedUpgrades(s, c).length ||
+    s.lastingEffects.some(e => e.source.instanceId === id) ||
+    s.phaseHistory.attacks.some(x => x.instanceId === id) ||
+    s.phaseHistory.damageAttempts.some(x => x.instanceId === id) ||
+    s.phaseHistory.healedUnits?.some(x => x.instanceId === id) ||
+    s.phaseHistory.damagedUnits.some(x => x.instanceId === id)
+  )
+    return;
+  const { instanceId, visibility, ...attributes } = c;
+  return JSON.stringify([
+    intent.kind,
+    intent.kind === 'attack' ? intent.attacker : null,
+    attributes,
+  ]);
+}
+
 // All moves address the offered order. Only the server adapter resolves a
 // position to a physical ID. A composite action is always a single edge.
 export function options(s: GameState, ctx: Context, cap = Infinity): Choice[] {
@@ -513,6 +557,11 @@ export function options(s: GameState, ctx: Context, cap = Infinity): Choice[] {
         const key = JSON.stringify([s.cards[card]!.cardId, rest]);
         if (duplicates.has(key)) continue;
         duplicates.add(key);
+      }
+      const token = tokenTarget(s, intent);
+      if (token) {
+        if (duplicates.has(token)) continue;
+        duplicates.add(token);
       }
       const r = rank(s, intent, d, frame, ctx);
       const decline =

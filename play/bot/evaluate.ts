@@ -1,4 +1,6 @@
 import type { CardInstance, GameState } from '../engine/model.ts';
+import { activeLasting } from '../engine/lasting.ts';
+import { damageIsUnpreventable } from '../engine/damage.ts';
 import { withQueries } from '../engine/queries.ts';
 import { effectiveAbilities } from '../engine/effective-abilities.ts';
 import { isUnit, unitStats, attachedUpgrades } from '../engine/attachments.ts';
@@ -21,11 +23,18 @@ export function combat(s: GameState, c: CardInstance) {
   const shield = upgrades.filter(u => u.cardId === 'shield').length;
   const power = stat.power;
   const raid = a.raid ?? 0;
-  const attack = a.cannotAttack ? 0 : Math.max(0, power + raid);
+  const blocked = activeLasting(s, c).filter(
+    e =>
+      e.cannotDealCombatDamage || (e.preventCombatDamage === true && !damageIsUnpreventable(s, c)),
+  );
+  const full = a.cannotAttack ? 0 : Math.max(0, power + raid);
+  const attack = blocked.length ? 0 : full;
   const hp = Math.max(0, stat.hp - c.damage);
   return {
     c,
     attack,
+    counter: blocked.length ? 0 : power,
+    nextAttack: blocked.some(e => e.expires.kind === 'source-in-play') ? 0 : full,
     hp,
     power,
     raid,
@@ -95,7 +104,7 @@ function side(s: GameState, seat: string, units: Combat[], p?: Profile) {
         biggest = Math.max(biggest, u.attack);
       }
     }
-    if (u.base && clear) next += u.attack;
+    if (u.base && clear) next += u.nextAttack;
   }
   const health = life(s, seat);
   const base = s.cards[player.base]!;

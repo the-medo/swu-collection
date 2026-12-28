@@ -184,8 +184,13 @@ export function searchPolicy(
           const failures = roots.map(r => r.worlds.filter(w => exposed(w.s, seat)).length);
           const protectedTrade =
             threats && roots.some((r, i) => !failures[i] && coversAttacker(first, r.choice, seat));
+          // When every move concedes immediate lethal, reply counts add
+          // only noise. Prefer the strongest completed position before mate.
+          const lost = !safe.length && roots.every((r, i) => failures[i] === r.worlds.length);
+          const most = Math.max(...roots.map(r => r.visits));
           const scores = new Map(
             roots.map((r, i) => {
+              if (lost) return [r, r.values.reduce((a, b) => a + b, 0) / r.values.length];
               const move = r.choice.intent;
               const speculative =
                 protectedTrade &&
@@ -196,10 +201,16 @@ export function searchPolicy(
               const danger = failures[i]!;
               const risk =
                 (speculative ? 2 : 0) + (danger ? 0.25 + (0.6 * danger) / r.worlds.length : 0);
+              // Each initial world counts once even before a single reply.
+              const shallow =
+                view.decision.kind === 'action' &&
+                r.worlds.every(w => !w.s.result) &&
+                r.visits <= Math.max(2, r.worlds.length) &&
+                most >= 8 * r.visits;
               const score =
                 (r.finish ? 1 : r.value - risk - loss(r)) +
                 0.003 * Math.min(6, r.choice.rank) +
-                (variant === 'puct' ? 0.025 * Math.log(r.visits) : 0);
+                (variant === 'puct' ? 0.025 * Math.log(r.visits) - (shallow ? 0.05 : 0) : 0);
               return [r, score];
             }),
           );

@@ -82,7 +82,9 @@ export class Search {
       s,
       ply,
       world,
-      value: evaluate(s, this.profile.seat, this.profile.profile),
+      value: s.result?.winner
+        ? (s.result.winner === this.profile.seat ? 1 : -1) * (1 - 0.002 * ply)
+        : evaluate(s, this.profile.seat, this.profile.profile),
       children: new Map(),
     };
   }
@@ -101,7 +103,7 @@ export class Search {
 
   // First follow the greedy line to the next action. Compare alternatives
   // against that *completed* position, reusing the winning line's remaining
-  // prompts. Never score a pending instruction or branch recursively.
+  // prompts. Resolve nested modes before comparing their parent targets.
   private resolve(start: GameState, failed: string | undefined, rng: ReturnType<typeof seeded>) {
     type Fork = {
       state: GameState;
@@ -140,25 +142,42 @@ export class Search {
       }
       throw new Error('Unbounded action resolution in search');
     };
-    let line = follow(start)!;
-    while (line.forks.length && extra > 0) {
-      const fork = line.forks.shift()!;
-      const mover = fork.state.execution.decision!.playerId === this.profile.seat ? 1 : -1;
-      const score = (end: GameState, choice: Choice) =>
-        mover * evaluate(end, this.profile.seat, this.profile.profile) +
-        Math.min(0.075, Math.max(-0.1, choice.rank * 0.008));
-      let best = fork.cancelled ? -2 : score(line.state, fork.choices[0]!);
-      for (const choice of fork.choices.slice(1)) {
-        const branch = follow(fork.state, fork, choice);
-        if (!branch) continue;
-        const value = score(branch.state, choice);
-        if (value > best) {
-          line = branch;
-          best = value;
+    type Line = NonNullable<ReturnType<typeof follow>>;
+    const improve = (line: Line, modesOnly = false): Line => {
+      while (line.forks.length && extra > 0) {
+        const at = line.forks.findLastIndex(
+          (f, i) =>
+            f.choices[0]!.intent.kind === 'choose-mode' &&
+            (modesOnly ||
+              line.forks
+                .slice(0, i)
+                .some(parent => parent.choices.some(c => c.intent.kind === 'target'))),
+        );
+        if (at < 0 && modesOnly) break;
+        const index = Math.max(0, at);
+        const fork = line.forks.splice(index, 1)[0]!;
+        const mover = fork.state.execution.decision!.playerId === this.profile.seat ? 1 : -1;
+        const score = (end: GameState, choice: Choice) =>
+          mover * evaluate(end, this.profile.seat, this.profile.profile) +
+          Math.min(0.075, Math.max(-0.1, choice.rank * 0.008));
+        let best = fork.cancelled ? -2 : score(line.state, fork.choices[0]!);
+        for (const choice of fork.choices.slice(1)) {
+          const branch = follow(fork.state, fork, choice);
+          if (!branch) continue;
+          const completed = choice.intent.kind === 'target' ? improve(branch, true) : branch;
+          const value = score(completed.state, choice);
+          if (value > best) {
+            line = {
+              state: completed.state,
+              forks: [...line.forks.slice(0, index), ...completed.forks],
+            };
+            best = value;
+          }
         }
       }
-    }
-    return line.state;
+      return line;
+    };
+    return improve(follow(start)!).state;
   }
 
   private expand(node: Node, i: number): Node {
@@ -363,7 +382,7 @@ export class Search {
         const e = path[j]!;
         e.n++;
         e.sum += value;
-        value *= 0.99;
+        if (!node.s.result) value *= 0.99;
       }
       unchanged = this.nodes === before ? unchanged + 1 : 0;
     }
