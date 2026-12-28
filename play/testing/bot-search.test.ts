@@ -1,12 +1,13 @@
 import { test, expect } from 'bun:test';
 import { advance } from '../engine/advance.ts';
+import { LocalGame } from '../host/session.ts';
 import { greedy } from '../bot/eval/anchors.ts';
 import { decide, projector, type Policy } from '../bot/eval/policy.ts';
 import { puzzle, puzzleDeck, scoreChains, solve } from '../bot/eval/chains.ts';
 import { combinations, options, input, type Context } from '../bot/moves.ts';
 import { breakdown, evaluate } from '../bot/evaluate.ts';
 import { profile, resourceOrder, mulligan } from '../bot/profile.ts';
-import { searchPolicy } from '../bot/agent.ts';
+import { searchPolicy, setupBudget } from '../bot/agent.ts';
 import { tactical } from '../bot/tactical.ts';
 import { Search } from '../bot/search.ts';
 import { simulationCopy } from '../bot/sim.ts';
@@ -734,4 +735,614 @@ test('only skip search for a two-swing finish when there is no intervening priva
       expect(answer.policy.length).toBeGreaterThan(1);
     }
   }
+});
+
+function puctDecision(
+  s: Parameters<typeof advance>[0],
+  own: ReturnType<typeof puzzleDeck>,
+  ms = 100,
+) {
+  const seat = s.execution.decision!.playerId;
+  const agent = searchPolicy('puct', { ms, work: Math.floor(ms * 0.55) }, syntheticPrior).create({
+    seat,
+    own,
+  });
+  const view = projector(s.gameId, seat, 4).project(s);
+  agent.observe!(view);
+  const answer = decide(agent, s, seat, view, 499);
+  const intent = s.execution.decision!.options[answer.move.option]!.intent;
+  return { ...answer, intent, after: advance(s, input(s, answer.move)).state };
+}
+
+// Check the actual first action predicted *inside* the search too. A good
+// reply at the subsequent prompt cannot repair a bad root evaluation.
+function projectedPlay(s: Parameters<typeof advance>[0], own: ReturnType<typeof puzzleDeck>) {
+  const ctx = { ...context(), profile: profile(own) };
+  const search = new Search([simulationCopy(s)], ctx, { ms: 100, work: 1 }, 499, 0);
+  const play = options(s, ctx).find(c => c.intent.kind === 'play')!;
+  return search.run([play], 'puct')[0]!.worlds[0]!.s;
+}
+
+test('deal the required space damage before Ambush, from hand and at the trigger prompt', () => {
+  const p = position('ambush-order');
+  const [a, b] = p.players;
+  a.leader = {
+    card: 'grand-admiral-thrawn--patient-and-insightful',
+    exhausted: true,
+    abilityUses: { deploy: 1 },
+  };
+  a.hand = [{ card: 'snub-fighter-squadron', ref: 'ship' }];
+  a.resources = resources(4);
+  b.leader.exhausted = true;
+  b.space = [{ card: 'pirated-starfighter', ref: 'foe' }];
+  const { state, refs } = scenario(p);
+  const own = puzzleDeck(a);
+  const played = puctDecision(state, own);
+  expect(played.intent).toMatchObject({ kind: 'play', card: refs.ship! });
+  const prompt = played.after;
+  const batch = prompt.execution.frames[0]!;
+  if (batch.kind !== 'trigger-batch') throw new Error('Expected simultaneous triggers');
+  const trigger = (abilityId: string) => ({
+    kind: 'trigger' as const,
+    triggerId: batch.triggers.find(t => t.abilityId === abilityId)!.id,
+  });
+  // An immediate Ambush leaves only our own damaged ship as a legal target.
+  const ambushed = step(
+    prompt,
+    i => i.kind === 'trigger' && i.triggerId === trigger('ambush').triggerId,
+  );
+  const forced = target(ambushed, refs.foe!);
+  expect(forced.execution.decision!.options.map(o => o.intent)).toEqual([
+    { kind: 'target', card: refs.ship! },
+  ]);
+  expect(target(forced, refs.ship!).space).toEqual([]);
+
+  const order = puctDecision(prompt, own);
+  expect(order.intent).toEqual(trigger('when-played'));
+  const ping = puctDecision(order.after, own);
+  expect(ping.intent).toEqual({ kind: 'target', card: refs.foe! });
+  expect(ping.after.cards[refs.foe!]!.damage).toBe(1);
+  const attack = puctDecision(ping.after, own);
+  expect(attack.intent).toEqual({ kind: 'target', card: refs.foe! });
+  for (const result of [attack.after, projectedPlay(state, own)]) {
+    expect(result.execution.decision?.kind).toBe('action');
+    expect(result.space).toEqual([refs.ship!]);
+    expect(result.cards[refs.ship!]!.damage).toBe(2);
+    expect(result.players.bob!.discard).toContain(refs.foe!);
+  }
+});
+
+test('choose Experience over Shield for a lethal power-based second instruction', () => {
+  const p = position('token-then-damage');
+  const [a, b] = p.players;
+  a.resources = resources(5);
+  a.leader.exhausted = b.leader.exhausted = true;
+  a.hand = [{ card: 'latts-razzi--deadly-whipmaster', ref: 'latts' }];
+  b.ground = [
+    { card: 'cell-block-guard', ref: 'guard' },
+    { card: ids.trooper, exhausted: true },
+  ];
+  const { state, refs } = scenario(p);
+  const own = puzzleDeck(a),
+    prompt = play(state, refs.latts!);
+  const shield = step(prompt, i => i.kind === 'choose-token' && i.token === 'shield');
+  expect(target(shield, refs.guard!).cards[refs.guard!]!.damage).toBe(2);
+  const token = puctDecision(prompt, own);
+  expect(token.intent).toEqual({ kind: 'choose-token', token: 'experience' });
+  const damage = puctDecision(token.after, own);
+  expect(damage.intent).toEqual({ kind: 'target', card: refs.guard! });
+  expect(damage.after.players.bob!.discard).toContain(refs.guard!);
+  expect(projectedPlay(state, own).players.bob!.discard).toContain(refs.guard!);
+});
+
+test('Rose saves Canto Bight for a real discount, and spends it to accelerate a unit', () => {
+  const p = position('base-reserve');
+  const [a, b] = p.players;
+  a.base.card = 'canto-bight';
+  a.leader = { card: 'rose-tico--saving-what-we-love', exhausted: true };
+  b.leader.exhausted = true;
+  a.resources = resources(4);
+  a.hand = [{ card: ids.consular, ref: 'unit' }];
+  const { state, refs } = scenario(p);
+  const own = puzzleDeck(a);
+  const normal = play(state, refs.unit!);
+  const epic = play(step(state, 'use-ability'), refs.unit!);
+  expect(epic.ground).toEqual(normal.ground);
+  expect(epic.players.alice!.resources.map(id => epic.cards[id]!.exhausted)).toEqual(
+    normal.players.alice!.resources.map(id => normal.cards[id]!.exhausted),
+  );
+  expect(epic.cards[epic.players.alice!.base]!.abilityUses['discounted-play']).toBe(1);
+  expect(evaluate(normal, 'alice', profile(own))).toBeGreaterThan(
+    evaluate(epic, 'alice', profile(own)),
+  );
+  expect(puctDecision(state, own).intent.kind).toBe('play');
+  a.resources = resources(2);
+  a.hand = [{ card: ids.marine, ref: 'early' }];
+  const early = scenario(p);
+  expect(early.state.execution.decision!.options.some(o => o.intent.kind === 'play')).toBeFalse();
+  const discount = puctDecision(early.state, puzzleDeck(a));
+  expect(discount.intent).toMatchObject({ kind: 'use-ability', abilityId: 'discounted-play' });
+  expect(play(discount.after, early.refs.early!).ground).toContain(early.refs.early!);
+});
+
+test('public guarded captives and collectible Bounties affect the right controller', () => {
+  const p = position('captor');
+  const [a, b] = p.players;
+  a.ground = [{ card: ids.marine, ref: 'guard' }];
+  b.ground = [{ card: ids.marine, ref: 'other' }];
+  const plan = profile(puzzleDeck(a));
+  const score = () => breakdown(scenario(p).state, 'alice', plan).total;
+  const neutral = score();
+  p.captured = [{ card: ids.consular, owner: 'bob', guard: 'guard' }];
+  expect(score()).toBeGreaterThan(neutral);
+  p.captured = [{ card: ids.consular, owner: 'alice', guard: 'other' }];
+  expect(score()).toBeLessThan(neutral);
+  p.captured = [];
+  p.attachments = [{ card: 'wanted', unit: 'guard', owner: 'bob' }];
+  expect(score()).toBeLessThan(neutral);
+  p.attachments = [{ card: 'wanted', unit: 'other', owner: 'alice' }];
+  expect(score()).toBeGreaterThan(neutral);
+});
+
+test('let the rival heal a full base before the friendly defeat observer deals damage', () => {
+  const p = position('player-order');
+  const [a, b] = p.players;
+  a.ground = [{ card: 'hk-47--exclamation--die--meatbag-' }];
+  a.space = [{ card: 'cartel-heavy-fighter', ref: 'ship' }];
+  b.space = [{ card: 'onyx-squadron-brute', ref: 'brute' }];
+  a.leader.exhausted = b.leader.exhausted = true;
+  const { state, refs } = scenario(p);
+  const batch = attack(state, refs.ship!, refs.brute!);
+  expect(batch.execution.decision?.kind).toBe('trigger-player');
+  const resolve = (who: string) =>
+    target(
+      step(batch, i => i.kind === 'trigger-player' && i.playerId === who),
+      state.players.bob!.base,
+    );
+  expect(resolve('alice').cards[state.players.bob!.base]!.damage).toBe(0);
+  expect(resolve('bob').cards[state.players.bob!.base]!.damage).toBe(1);
+  const ctx = { ...context(), profile: profile(puzzleDeck(a)) };
+  const trade = options(state, ctx).find(
+    c => c.intent.kind === 'attack' && c.intent.defender === refs.brute,
+  )!;
+  const search = new Search([simulationCopy(state)], ctx, { ms: 100, work: 1 }, 499, 0);
+  const end = search.run([trade], 'puct')[0]!.worlds[0]!.s;
+  expect(end.cards[state.players.bob!.base]!.damage).toBe(1);
+});
+
+test('curve, duplicate and alternative play value use only our own hidden zones', () => {
+  const p = position('hand-value');
+  const [a, b] = p.players;
+  const hand = (cards: string[]) => cards.map(card => ({ card }));
+  a.resources = resources(2);
+  b.resources = resources(2);
+  b.hand = hand(['at-st', 'at-st']);
+  const plan = context().profile;
+  const inspect = () => breakdown(scenario(p).state, 'alice', plan);
+  a.hand = hand(['at-st', 'at-st', 'reinforcement-walker', 'reinforcement-walker']);
+  const bricks = inspect();
+  a.hand = hand([ids.marine, ids.marine, ids.marine, ids.marine]);
+  const redundant = inspect();
+  a.hand = hand([ids.marine, 'open-fire', 'academy-training', 'resupply']);
+  const curve = inspect();
+  expect(curve.own.cards).toBeGreaterThan(bricks.own.cards + 1);
+  expect(curve.own.cards).toBeGreaterThan(redundant.own.cards);
+  const alternatives = ['reckless-gunslinger', 'cinta-kaz--the-struggle-comes-first'];
+  b.resources = hand(alternatives);
+  b.hand = hand([ids.marine, 'open-fire']);
+  expect(inspect()).toEqual(curve);
+  for (const id of alternatives) {
+    a.resources = hand([ids.marine, id]);
+    expect(inspect().total).toBeGreaterThan(curve.total);
+  }
+  a.leader.abilityUses = { deploy: 1 };
+  const spent = inspect();
+  a.resources = resources(2);
+  expect(inspect()).toEqual(spent);
+});
+
+function openingHand(hand: string[], rest: string[]) {
+  const p = position('opening');
+  p.players[0].deck = [...hand, ...rest].map(card => ({ card }));
+  const own = puzzleDeck(p.players[0]);
+  const game = new LocalGame(
+    {
+      gameId: p.gameId,
+      initiativeChooser: 'alice',
+      players: [
+        { id: 'alice', ...own },
+        { id: 'bob', ...puzzleDeck(p.players[1]) },
+      ],
+    },
+    upper => upper - 1,
+  );
+  const state = game.submit(
+    choose(game.state, i => i.kind === 'initiative' && i.playerId === 'alice'),
+  );
+  expect(state.players.alice!.hand.map(id => state.cards[id]!.cardId)).toEqual(hand);
+  return { state, own };
+}
+
+test('mulligan compares the same six to what this deck can actually redraw', () => {
+  const hand = [ids.marine, 'open-fire', 'at-st', 'at-st', 'at-st', 'at-st'];
+  const decideOpening = (rest: string[]) => {
+    const { state, own } = openingHand(hand, rest);
+    const answer = puctDecision(state, own);
+    expect(answer.intent.kind).toBe('mulligan');
+    expect(answer.nodes).toBeGreaterThan(6);
+    expect(answer.nodes).toBeLessThanOrEqual(55);
+    return answer.intent;
+  };
+  const expensive = Array<string>(24).fill('reinforcement-walker');
+  const cheap = Array<string>(8)
+    .fill('phase-i-clone-trooper')
+    .concat(
+      Array<string>(8).fill('stalwart-fleet-trooper'),
+      Array<string>(8).fill('noti-mobile-pod'),
+    );
+  expect(decideOpening(expensive)).toMatchObject({ take: false });
+  expect(decideOpening(cheap)).toMatchObject({ take: true });
+});
+
+test('secret deck order and rival hands cannot change mulligan or setup search', () => {
+  const { state, own } = openingHand(
+    [ids.marine, 'open-fire', 'at-st', 'at-st', 'resupply', 'academy-training'],
+    ['stalwart-fleet-trooper', 'noti-mobile-pod', 'phase-i-clone-trooper', 'rebel-pathfinder'],
+  );
+  const setup = step(step(state, 'mulligan'), 'mulligan');
+  for (const prompt of [state, setup]) {
+    const alternate = structuredClone(prompt);
+    alternate.players.alice!.deck.reverse();
+    for (const id of alternate.players.bob!.hand) alternate.cards[id]!.cardId = 'open-fire';
+    const first = puctDecision(prompt, own);
+    const other = puctDecision(alternate, own);
+    expect(other.move).toEqual(first.move);
+    expect(other.policy).toEqual(first.policy);
+    expect(other.nodes).toEqual(first.nodes);
+  }
+});
+
+test('the setup boost caps timed search and stops multiplying large work quotas', () => {
+  expect(setupBudget({ ms: 100, work: 55 })).toEqual({ ms: 250, work: 138 });
+  expect(setupBudget({ ms: 400, work: 220 })).toEqual({ ms: 1000, work: 550 });
+  expect(setupBudget({ ms: 1200, work: 660 })).toEqual({ ms: 1500, work: 825 });
+  expect(setupBudget({ ms: 2000, work: 1100, timed: true })).toEqual({
+    ms: 1500,
+    work: 1100,
+    timed: true,
+  });
+});
+
+test('setup searches distinct resource pairs on common draws and keeps a two-then-three curve', () => {
+  const drops = [ids.marine, 'stalwart-fleet-trooper'];
+  const sinks = ['cinta-kaz--the-struggle-comes-first', 'at-st', 'at-st'];
+  const { state, own } = openingHand(
+    [...drops, 'academy-training', ...sinks],
+    Array<string>(12).fill('reinforcement-walker'),
+  );
+  const setup = step(step(state, 'mulligan'), 'mulligan');
+  const answer = puctDecision(setup, own);
+  expect(answer.search?.worlds).toBeGreaterThanOrEqual(2);
+  expect(answer.search?.depth).toBeGreaterThanOrEqual(3);
+  expect(answer.nodes).toBeGreaterThanOrEqual(135);
+  expect(answer.policy.length).toBeGreaterThanOrEqual(6);
+  expect(answer.policy.length).toBeLessThanOrEqual(8);
+  const pairs = new Set<string>();
+  for (const { move } of answer.policy) {
+    const after = advance(setup, input(setup, move)).state;
+    const saved = after.players.alice!.resources.map(id => after.cards[id]!.cardId).sort();
+    expect(saved).toHaveLength(2);
+    pairs.add(saved.join('/'));
+  }
+  expect(pairs.size).toBe(answer.policy.length);
+  const selected = answer.after.players.alice!.resources.map(id => answer.after.cards[id]!.cardId);
+  expect(selected.every(id => sinks.includes(id))).toBeTrue();
+  const next = step(answer.after, 'resource', answer.after.players.bob!.hand.slice(0, 2));
+  expect(next.players.alice!.hand.map(id => next.cards[id]!.cardId)).toContain(drops[1]!);
+  expect(
+    next.execution.decision!.options.some(
+      ({ intent: i }) => i.kind === 'play' && next.cards[i.card]!.cardId === drops[0],
+    ),
+  ).toBeTrue();
+});
+
+test('regroup can decline, and searches past a tempting resource to retain the sole lethal defense', () => {
+  const p = position('regroup-removal');
+  const [a, b] = p.players;
+  a.base.damage = 27;
+  a.leader.abilityUses = { deploy: 1 };
+  a.resources = resources(4);
+  a.hand = [{ card: 'open-fire', ref: 'answer' }];
+  a.deck = [{ card: 'noti-mobile-pod' }, { card: 'phase-i-clone-trooper' }, ...resources(8)];
+  b.ground = [{ card: ids.marine, ref: 'threat', exhausted: true }];
+  const { state, refs } = scenario(p);
+  const own = puzzleDeck(a);
+  const regroup = step(step(state, 'take-initiative'), 'pass');
+  expect(regroup.execution.decision?.kind).toBe('resource');
+  const answer = puctDecision(regroup, own);
+  expect(answer.search?.depth).toBeGreaterThanOrEqual(3);
+  expect(answer.policy.map(p => p.move.picks).sort()).toEqual([[], [0], [1], [2]]);
+  expect(answer.after.players.alice!.hand).toContain(refs.answer!);
+  const lost = step(step(regroup, 'resource', [refs.answer!]), 'resource');
+  expect(attack(step(lost, 'pass'), refs.threat!, lost.players.alice!.base).result?.winner).toBe(
+    'bob',
+  );
+  const kept = step(answer.after, 'resource');
+  const reply = puctDecision(kept, own);
+  expect(reply.intent).toMatchObject({ kind: 'play', card: refs.answer! });
+  expect(target(reply.after, refs.threat!).players.bob!.discard).toContain(refs.threat!);
+});
+
+test('regroup holds a playable hand when another resource buys no new play', () => {
+  const p = position('late-regroup');
+  const [a, b] = p.players;
+  a.resources = resources(8);
+  a.leader.abilityUses = { deploy: 1 };
+  a.hand = ['phase-i-clone-trooper', 'open-fire', 'academy-training'].map(card => ({ card }));
+  a.deck = [{ card: 'noti-mobile-pod' }, { card: 'stalwart-fleet-trooper' }, ...resources(8)];
+  b.ground = [{ card: ids.marine, exhausted: true }];
+  const regroup = step(step(scenario(p).state, 'take-initiative'), 'pass');
+  const answer = puctDecision(regroup, puzzleDeck(a));
+  expect(answer.policy).toHaveLength(6);
+  expect(answer.move.picks).toEqual([]);
+  expect(answer.after.players.alice!.hand).toEqual(regroup.players.alice!.hand);
+});
+
+test('attack bonuses, token buffs and upgrades receive impact credit in the resource order', () => {
+  const buffs = ['surprise-strike', 'the-force-is-with-me', 'snapshot-reflexes'];
+  const plan = profile(
+    tinyDeck('luke-skywalker--faithful-friend', 'chopper-base', ...buffs, 'spark-of-rebellion'),
+  );
+  for (const id of buffs) {
+    expect(plan.cards.get(id)!.buff).toBeTrue();
+    expect(resourceOrder(plan, [id, 'spark-of-rebellion'], 3, new Set())).toEqual([1, 0]);
+  }
+});
+
+test('regroup keeps a winning attack trick even when it tops the resource order', () => {
+  const p = position('regroup-attack-bonus');
+  const [a, b] = p.players;
+  a.base.card = 'chopper-base';
+  a.resources = resources(5);
+  a.leader.abilityUses = { deploy: 1 };
+  a.ground = [{ card: ids.marine, exhausted: true }];
+  a.hand = [{ card: 'surprise-strike', ref: 'strike' }];
+  a.deck = [{ card: 'the-force-is-with-me' }, { card: ids.marine }, ...resources(8)];
+  b.deck = [{ card: ids.trooper }, { card: ids.fighter }, ...resources(8)];
+  b.base.damage = 24;
+  const { state, refs } = scenario(p);
+  const own = puzzleDeck(a);
+  const regroup = step(step(state, 'take-initiative'), 'pass');
+  const ctx = {
+    ...context(),
+    profile: profile(own),
+    regroup: true,
+    rootRevision: regroup.revision,
+  };
+  const choices = options(regroup, ctx);
+  const prior = choices[0]!;
+  expect(regroup.execution.decision!.selection!.cards[prior.move.picks[0]!]).toBe(refs.strike!);
+  const other = simulationCopy(regroup);
+  other.players.bob!.hand.reverse();
+  const tree = new Search([simulationCopy(regroup), other], ctx, { ms: 100, work: 55 }, 499, 0);
+  const compared = tree.run(choices, 'puct');
+  for (const root of compared) {
+    const saved = root.choice !== prior;
+    expect(!!root.finish).toBe(saved);
+    if (saved)
+      for (const w of root.worlds)
+        expect(
+          [...w.children.values()].some(child => child.s.result?.winner === 'alice'),
+        ).toBeTrue();
+  }
+  const answer = puctDecision(regroup, own);
+  expect(answer.after.players.alice!.hand).toContain(refs.strike!);
+  const next = step(answer.after, 'resource');
+  const strike = puctDecision(next, own);
+  expect(strike.intent).toMatchObject({ kind: 'play', card: refs.strike! });
+  const finish = step(
+    strike.after,
+    i => i.kind === 'attack' && i.defender === next.players.bob!.base,
+  );
+  expect(finish.result?.winner).toBe('alice');
+});
+
+test('a crowded attack grid leaves room for claims, leader actions and distinct hand plays', () => {
+  const p = position('crowded-actions');
+  const [a, b] = p.players;
+  a.resources = [{ card: 'reckless-gunslinger', ref: 'smuggle' }, ...resources(4)];
+  a.ground = Array.from({ length: 5 }, () => ({ card: ids.consular }));
+  b.ground = Array.from({ length: 5 }, () => ({ card: ids.marine }));
+  a.hand = [ids.marine, ids.marine, 'open-fire', 'academy-training'].map(card => ({ card }));
+  const { state, refs } = scenario(p);
+  const offered = state.execution.decision!.options;
+  expect(offered.filter(o => o.intent.kind === 'attack').length).toBeGreaterThan(14);
+  for (const ms of [100, 400]) {
+    const answer = puctDecision(state, puzzleDeck(a), ms);
+    const roots = answer.policy.map(({ move }) => offered[move.option]!.intent);
+    expect(roots).toHaveLength(ms === 100 ? 10 : 14);
+    expect(roots.some(i => i.kind === 'pass')).toBeTrue();
+    expect(roots.some(i => i.kind === 'take-initiative')).toBeTrue();
+    expect(roots.some(i => i.kind === 'attack')).toBeTrue();
+    for (const { intent } of offered)
+      if (intent.kind === 'use-ability' && intent.card === state.players.alice!.leader)
+        expect(roots).toContainEqual(intent);
+    const plays = roots.flatMap(i => (i.kind === 'play' ? [i.card] : []));
+    expect(plays).toContain(refs.smuggle!);
+    for (const { card } of a.hand)
+      expect(
+        plays.some(id => state.cards[id]!.zone === 'hand' && state.cards[id]!.cardId === card),
+      ).toBeTrue();
+  }
+});
+
+test('one leader ability with many sacrifice costs cannot crowd out every other choice', () => {
+  const p = position('many-sacrifices');
+  const [a] = p.players;
+  a.leader.card = 'director-krennic--amidst-my-achievement';
+  a.resources = resources(7);
+  a.ground = Array.from({ length: 16 }, () => ({ card: ids.marine, exhausted: true }));
+  const { state } = scenario(p);
+  const offered = state.execution.decision!.options;
+  const answer = puctDecision(state, puzzleDeck(a));
+  const kinds = answer.policy.map(({ move }) => {
+    const i = offered[move.option]!.intent;
+    return i.kind === 'use-ability' ? i.abilityId : i.kind;
+  });
+  for (const kind of ['deploy', 'create-credit', 'take-initiative', 'pass'])
+    expect(kinds).toContain(kind);
+});
+
+test('a later action still sees initiative among many sacrifice costs', () => {
+  const p = position('crowded-replies');
+  const [a, b] = p.players;
+  a.hand = [{ card: ids.marine }];
+  a.resources = resources(2);
+  b.leader.card = 'director-krennic--amidst-my-achievement';
+  b.resources = resources(7);
+  b.ground = Array.from({ length: 16 }, () => ({ card: ids.marine, exhausted: true }));
+  const { state } = scenario(p);
+  const ctx = context();
+  const unit = options(state, ctx).find(c => c.intent.kind === 'play')!;
+  const tree = new Search([simulationCopy(state)], ctx, { ms: 100, work: 8 }, 499, 0);
+  const reply = tree.run([unit], 'puct')[0]!.worlds[0]!;
+  expect(reply.s.execution.decision?.playerId).toBe('bob');
+  expect(reply.next?.map(c => c.intent.kind)).toContain('take-initiative');
+  expect(reply.next?.map(c => c.intent.kind)).toContain('pass');
+});
+
+test('multiple upgrade targets leave room for both claims and the leader', () => {
+  const p = position('crowded-upgrades');
+  const [a] = p.players;
+  a.resources = resources(5);
+  a.ground = Array.from({ length: 6 }, () => ({ card: ids.marine, exhausted: true }));
+  a.hand = [{ card: 'academy-training' }, { card: 'snapshot-reflexes' }];
+  const { state } = scenario(p);
+  const offered = state.execution.decision!.options;
+  expect(offered.filter(o => o.intent.kind === 'play').length).toBeGreaterThan(10);
+  const answer = puctDecision(state, puzzleDeck(a));
+  const roots = answer.policy.map(({ move }) => offered[move.option]!.intent);
+  for (const { intent } of offered) {
+    if (intent.kind === 'play') {
+      expect(roots.some(i => i.kind === 'play' && i.card === intent.card)).toBeTrue();
+    } else {
+      expect(roots).toContainEqual(intent);
+    }
+  }
+});
+
+test('Overwhelming Barrage can split five damage into two exact kills', () => {
+  const p = position('barrage-split');
+  const [a, b] = p.players;
+  a.resources = resources(7);
+  a.ground = [{ card: ids.marine, ref: 'friendly' }];
+  a.hand = [{ card: 'overwhelming-barrage', ref: 'barrage' }];
+  b.ground = [
+    { card: ids.marine, ref: 'three' },
+    { card: 'phase-i-clone-trooper', ref: 'two' },
+  ];
+  const { state, refs } = scenario(p);
+  const allocation = target(play(state, refs.barrage!), refs.friendly!);
+  expect(allocation.execution.frames[0]!.kind).toBe('allocate-damage');
+  const answer = puctDecision(allocation, puzzleDeck(a));
+  expect(answer.policy.some(({ move }) => new Set(move.picks).size === 1)).toBeTrue();
+  expect(answer.after.ground).toEqual([refs.friendly!]);
+  expect(answer.after.players.bob!.discard.sort()).toEqual([refs.three!, refs.two!].sort());
+  expect(projectedPlay(state, puzzleDeck(a)).ground).toEqual([refs.friendly!]);
+});
+
+test('Barrage puts spare damage on a surviving enemy instead of a friendly unit', () => {
+  const p = position('barrage-remainder');
+  const [a, b] = p.players;
+  a.resources = resources(7);
+  a.ground = [
+    { card: ids.marine, ref: 'source' },
+    { card: ids.consular, ref: 'ally' },
+  ];
+  a.hand = [{ card: 'overwhelming-barrage', ref: 'barrage' }];
+  b.space = Array.from({ length: 2 }, () => ({ card: 'green-squadron-a-wing', damage: 1 }));
+  b.ground = [{ card: ids.consular, ref: 'survivor' }];
+  const { state, refs } = scenario(p);
+  const allocation = target(play(state, refs.barrage!), refs.source!);
+  const { after } = puctDecision(allocation, puzzleDeck(a));
+  expect(after.space).toEqual([]);
+  expect(after.cards[refs.ally!]!.damage).toBe(0);
+  expect(after.cards[refs.survivor!]!.damage).toBe(1);
+});
+
+test('deploying a Pilot can split optional damage into two exact kills', () => {
+  const p = position('pilot-multikill');
+  const [a, b] = p.players;
+  a.leader.card = 'boba-fett--any-methods-necessary';
+  a.resources = resources(6);
+  a.space = [{ card: ids.fighter, ref: 'host' }];
+  b.ground = [
+    { card: ids.marine, damage: 2, ref: 'wounded' },
+    { card: ids.marine, ref: 'second' },
+  ];
+  const { state, refs } = scenario(p);
+  const pending = target(step(state, 'use-ability'), refs.host!);
+  expect(pending.execution.decision?.selection).toMatchObject({ min: 0, max: 4 });
+  const { policy, after } = puctDecision(pending, puzzleDeck(a));
+  expect(policy.some(({ move }) => move.picks.length === 0)).toBeTrue();
+  for (const { move } of policy) advance(pending, input(pending, move));
+  expect(after.players.bob!.discard.sort()).toEqual([refs.wounded!, refs.second!].sort());
+  expect(after.cards[refs.host!]!.damage).toBe(0);
+});
+
+test('assigned indirect damage bypasses shields and respects each target limit', () => {
+  const p = position('indirect-split');
+  const [a, b] = p.players;
+  a.space = [{ card: 'tactical-heavy-bomber', ref: 'bomber' }];
+  b.ground = [
+    { card: 'phase-i-clone-trooper', ref: 'two' },
+    { card: 'wampa', ref: 'four', damage: 1 },
+    { card: ids.marine, ref: 'three' },
+  ];
+  p.attachments = [
+    { card: 'targeting-computer', unit: 'bomber' },
+    { card: 'experience', unit: 'bomber' },
+    { card: 'shield', unit: 'two', owner: 'bob' },
+  ];
+  const { state, refs } = scenario(p);
+  const allocation = attack(state, refs.bomber!);
+  expect(allocation.execution.frames[0]!.kind).toBe('allocate-indirect');
+  expect(allocation.execution.decision!.playerId).toBe('alice');
+  const own = puzzleDeck(a);
+  own.deck.push({ cardId: 'targeting-computer', quantity: 1 });
+  const answer = puctDecision(allocation, own);
+  for (const { move } of answer.policy) advance(allocation, input(allocation, move));
+  expect(answer.after.ground).toEqual([refs.four!]);
+  expect(answer.after.cards[refs.four!]!.damage).toBe(1);
+});
+
+test('the recipient can spread indirect damage to preserve both units at one base HP', () => {
+  const p = position('indirect-defense');
+  const [a] = p.players;
+  a.base.damage = 29;
+  a.ground = [{ card: ids.marine }, { card: ids.marine }];
+  const { state } = scenario(p);
+  const allocation = effects(
+    state,
+    [{ kind: 'indirect-damage', recipient: 'enemy', amount: 4 }],
+    state.players.bob!.leader,
+  );
+  expect(allocation.execution.decision!.playerId).toBe('alice');
+  const answer = puctDecision(allocation, puzzleDeck(a));
+  expect(answer.after.result).toBeNull();
+  expect(answer.after.ground.map(id => answer.after.cards[id]!.damage)).toEqual([2, 2]);
+  a.base.damage = 22;
+  const next = scenario(p).state;
+  const five = effects(
+    next,
+    [{ kind: 'indirect-damage', recipient: 'enemy', amount: 5 }],
+    next.players.bob!.leader,
+  );
+  const splits = puctDecision(five, puzzleDeck(a)).policy;
+  expect(
+    splits.some(({ move }) => {
+      const result = advance(five, input(five, move)).state;
+      return result.ground.length === 2 && result.cards[result.players.alice!.base]!.damage === 23;
+    }),
+  ).toBeTrue();
 });

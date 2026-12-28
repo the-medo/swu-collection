@@ -1,6 +1,6 @@
 import type { GameState } from '../engine/model.ts';
 import { evaluate } from './evaluate.ts';
-import { input, options, type Choice, type Context } from './moves.ts';
+import { input, options, rootChoices, type Choice, type Context } from './moves.ts';
 import { seeded } from './random.ts';
 import { simulate } from './sim.ts';
 
@@ -17,8 +17,31 @@ type Node = {
   next?: Choice[];
   children: Map<number, Node>;
 };
-type Root = { choice: Choice; values: number[]; worlds: Node[]; value: number; visits: number };
+type Root = {
+  choice: Choice;
+  values: number[];
+  worlds: Node[];
+  value: number;
+  visits: number;
+  finish?: boolean;
+};
 const mean = (values: number[]) => values.reduce((sum, n) => sum + n, 0) / values.length;
+
+const settled = (s: GameState) => s.result || s.execution.decision?.kind === 'action';
+
+// Exploit rollback can return to the same nested declaration. Exclude
+// that card only along the line where its payment failed.
+const cancelled = (a: GameState, b: GameState) => {
+  const p = a.playPayment;
+  return p &&
+    !b.playPayment &&
+    b.cards[p.intent.card]?.zone === p.source.zone &&
+    b.execution.decision?.options.some(
+      o => o.intent.kind === 'play' && o.intent.card === p.intent.card,
+    )
+    ? p.intent.card
+    : undefined;
+};
 
 export class Search {
   nodes = 0;
@@ -69,90 +92,73 @@ export class Search {
   // and carrying initiative through the resource choices at regroup.
   private next(s: GameState, c: Choice, ply: number, world: number): Node {
     const rng = seeded(this.seed ^ Math.imul(world + 1, 17431) ^ Math.imul(ply, 119313));
-    let state = simulate(s, input(s, c.move), rng);
+    const state = simulate(s, input(s, c.move), rng);
     this.nodes++;
-    // A canceled Exploit restores the original declaration, even partway
-    // through another ability. Do not retry the same unpayable card.
-    const rejected = new Set<string>();
-    const cancelled = (a: GameState, b: GameState) => {
-      const p = a.playPayment;
-      return p &&
-        !b.playPayment &&
-        b.cards[p.intent.card]?.zone === p.source.zone &&
-        b.execution.decision?.options.some(
-          o => o.intent.kind === 'play' && o.intent.card === p.intent.card,
-        )
-        ? p.intent.card
-        : undefined;
+    const result = settled(state) ? state : this.resolve(state, cancelled(s, state), rng);
+    this.depth = Math.max(this.depth, ply);
+    return this.node(result, ply, world);
+  }
+
+  // First follow the greedy line to the next action. Compare alternatives
+  // against that *completed* position, reusing the winning line's remaining
+  // prompts. Never score a pending instruction or branch recursively.
+  private resolve(start: GameState, failed: string | undefined, rng: ReturnType<typeof seeded>) {
+    type Fork = {
+      state: GameState;
+      step: number;
+      choices: Choice[];
+      rejected: Set<string>;
+      cancelled: boolean;
     };
-    const initial = cancelled(s, state);
-    if (initial) rejected.add(initial);
-    for (let n = 0; n < 128; n++) {
-      if (state.result || state.execution.decision?.kind === 'action') {
-        this.depth = Math.max(this.depth, ply);
-        return this.node(state, ply, world);
-      }
-      const d = state.execution.decision!;
-      const choices = options(state, this.profile)
-        .filter(x => x.intent.kind !== 'play' || !rejected.has(x.intent.card))
-        .slice(0, 4);
-      if (!choices.length) throw new Error('No progress after payment cancellation');
-      const mover = d.playerId === this.profile.seat ? 1 : -1;
-      // Long chains can repeat a target and optional trigger dozens
-      // of times within one action. Continue resolving the whole action
-      // in public priority order after comparing six decision points.
-      const test =
-        n < 6 &&
-        choices.length > 1 &&
-        d.kind !== 'trigger' &&
-        d.kind !== 'trigger-player' &&
-        d.kind !== 'resource';
-      const alternatives = test ? choices : [choices[0]!];
-      let best = -Infinity,
-        selected: GameState | undefined;
-      const stream = rng(2 ** 32);
-      if (alternatives.length === 1) {
-        const child = simulate(state, input(state, alternatives[0]!.move), seeded(stream));
-        const failed = cancelled(state, child);
-        if (failed) rejected.add(failed);
+    const streams: number[] = [];
+    // One linear pass is required even for very long chains. Bound all
+    // extra work together, including repeated targets and trigger orders.
+    let extra = 12;
+    const follow = (state: GameState, from?: Fork, alternative?: Choice) => {
+      const forks: Fork[] = [];
+      let rejected = from?.rejected ?? new Set(failed ? [failed] : []);
+      for (let step = from?.step ?? 0; step < 128; step++) {
+        if (from && extra <= 0) return;
+        const choices = alternative
+          ? [alternative]
+          : options(state, this.profile)
+              .filter(x => x.intent.kind !== 'play' || !rejected.has(x.intent.card))
+              .slice(0, 4);
+        if (!choices.length) throw new Error('No progress after payment cancellation');
+        const stream = (streams[step] ??= rng(2 ** 32));
+        const child = simulate(state, input(state, choices[0]!.move), seeded(stream));
+        this.nodes++;
+        if (from) extra--;
+        const retry = cancelled(state, child);
+        if (alternative && retry) return;
+        if (step < 6 && choices.length > 1 && state.execution.decision!.kind !== 'resource')
+          forks.push({ state, step, choices, rejected, cancelled: !!retry });
+        if (settled(child)) return { state: child, forks };
+        if (retry) rejected = new Set(rejected).add(retry);
         state = child;
-        this.nodes++;
-        continue;
+        alternative = undefined;
       }
-      for (const a of alternatives) {
-        const child = simulate(state, input(state, a.move), seeded(stream));
-        this.nodes++;
-        // Use the positional value only when this choice finishes its
-        // instruction. Otherwise follow the same public tactical ordering.
-        const value =
-          child.result || child.execution.decision?.kind === 'action'
-            ? mover * evaluate(child, this.profile.seat, this.profile.profile)
-            : mover * evaluate(state, this.profile.seat, this.profile.profile);
-        const score = cancelled(state, child)
-          ? -2
-          : value + Math.min(0.075, Math.max(-0.1, a.rank * 0.008));
-        if (score > best) {
-          selected = child;
-          best = score;
+      throw new Error('Unbounded action resolution in search');
+    };
+    let line = follow(start)!;
+    while (line.forks.length && extra > 0) {
+      const fork = line.forks.shift()!;
+      const mover = fork.state.execution.decision!.playerId === this.profile.seat ? 1 : -1;
+      const score = (end: GameState, choice: Choice) =>
+        mover * evaluate(end, this.profile.seat, this.profile.profile) +
+        Math.min(0.075, Math.max(-0.1, choice.rank * 0.008));
+      let best = fork.cancelled ? -2 : score(line.state, fork.choices[0]!);
+      for (const choice of fork.choices.slice(1)) {
+        const branch = follow(fork.state, fork, choice);
+        if (!branch) continue;
+        const value = score(branch.state, choice);
+        if (value > best) {
+          line = branch;
+          best = value;
         }
       }
-      const failed = cancelled(state, selected!);
-      if (failed) rejected.add(failed);
-      state = selected!;
     }
-    throw new Error(
-      'Unbounded action resolution in search ' +
-        JSON.stringify([
-          s.round,
-          c.intent,
-          state.round,
-          state.phase,
-          state.execution.frames.slice(0, 3).map(f => f.kind),
-          state.execution.decision?.kind,
-          state.execution.decision?.options.slice(0, 6).map(o => o.intent),
-          state.execution.decision?.selection?.min,
-        ]),
-    );
+    return line.state;
   }
 
   private expand(node: Node, i: number): Node {
@@ -163,7 +169,13 @@ export class Search {
     return child;
   }
   private legal(node: Node) {
-    return (node.next ??= options(node.s, this.profile, 10));
+    if (node.next) return node.next;
+    const choices = options(node.s, this.profile);
+    const top = choices.slice(0, 10);
+    // At deeper plies intervene only when one action type fills every
+    // slot, for example ten payments for a single ability.
+    const crowded = choices.length > 10 && top.every(c => c.intent.kind === top[0]!.intent.kind);
+    return (node.next = crowded ? rootChoices(node.s, choices, 10) : top);
   }
 
   run(choices: Choice[], variant: Variant) {
@@ -238,12 +250,48 @@ export class Search {
     return 0.84 * best * multiplier + (0.16 * total) / n;
   }
 
+  // A first-action win after regroup must use the same play across
+  // hidden worlds. Check that play for every resource option, including
+  // roots that PUCT has visited less often. Drop an unfinished comparison.
+  private checkFinish(roots: Root[], play: Choice) {
+    const key = JSON.stringify(play.intent);
+    const winners: Root[] = [];
+    for (const root of roots) {
+      let wins = true;
+      for (const w of root.worlds) {
+        if (w.s.execution.decision?.playerId !== this.profile.seat) {
+          wins = false;
+          break;
+        }
+        const i = this.legal(w).findIndex(c => JSON.stringify(c.intent) === key);
+        if (i < 0) {
+          wins = false;
+          break;
+        }
+        if (!w.children.has(i) && this.finished()) return;
+        if (this.expand(w, i).s.result?.winner !== this.profile.seat) {
+          wins = false;
+          break;
+        }
+      }
+      if (wins) winners.push(root);
+    }
+    for (const root of winners) root.finish = true;
+  }
+
   // Single-observer information-set PUCT. Aggregate statistics across
   // samples. Each descent only considers actions offered in that world.
   private puct(roots: Root[]) {
     type Edge = { n: number; sum: number; next: Map<string, Edge> };
     const edge = (n = 0, sum = 0): Edge => ({ n, sum, next: new Map() });
     const tree = roots.map(r => edge(r.visits, r.value * r.visits));
+    // At regroup or setup, a branch stopping just after our play can
+    // look much better than one that includes the opponent's reply.
+    // Track outcomes by resource choice, sampled world and action ply.
+    const samples =
+      roots[0]!.choice.intent.kind === 'resource'
+        ? roots.map(r => r.worlds.map(w => [[w.value]]))
+        : undefined;
     const prior = (moves: Choice[]) => {
       const weights = moves.map(c => Math.exp(Math.max(-4, Math.min(5, c.rank)) * 0.72));
       const total = weights.reduce((a, b) => a + b, 0);
@@ -264,6 +312,7 @@ export class Search {
       return index;
     }
     const rootPrior = prior(roots.map(r => r.choice));
+    let checkFinish = this.profile.regroup;
     let unchanged = 0;
     for (let i = 0; !this.finished() && unchanged < 32; i++) {
       const before = this.nodes;
@@ -296,9 +345,20 @@ export class Search {
         path.push(current);
         const expanded = node.children.has(at);
         node = this.expand(node, at);
+        if (
+          checkFinish &&
+          node.ply === 2 &&
+          sign === 1 &&
+          node.s.result?.winner === this.profile.seat &&
+          choices[at]!.intent.kind === 'play'
+        ) {
+          checkFinish = false;
+          this.checkFinish(roots, choices[at]!);
+        }
         if (!expanded) break;
       }
       let value = node.value;
+      if (samples) (samples[index]![node.world]![node.ply - 1] ??= []).push(value);
       for (let j = path.length - 1; j >= 0; j--) {
         const e = path[j]!;
         e.n++;
@@ -310,6 +370,28 @@ export class Search {
     for (const [i, r] of roots.entries()) {
       r.value = tree[i]!.sum / tree[i]!.n;
       r.visits = tree[i]!.n;
+    }
+    if (samples) {
+      const plan = roots[0]!;
+      for (const [i, root] of roots.entries()) {
+        if (root === plan) continue;
+        const advantages = samples[i]!.map((world, w) => {
+          let sum = 0,
+            count = 0;
+          for (const [depth, values] of world.entries()) {
+            const reference = samples[0]![w]![depth];
+            if (!values || !reference) continue;
+            const pairs = Math.min(values.length, reference.length);
+            sum += pairs * (mean(values) - mean(reference));
+            count += pairs;
+          }
+          // All roots share at least the initial state for this world.
+          return sum / count;
+        });
+        // Keep some weight on deeper lines unique to this choice.
+        const matched = Math.max(-1, Math.min(1, plan.value + mean(advantages)));
+        root.value = 0.25 * root.value + 0.75 * matched;
+      }
     }
   }
 }

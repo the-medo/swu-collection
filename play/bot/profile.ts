@@ -2,6 +2,7 @@ import type { Aspect } from '../cards/definition.ts';
 import { cardDefinition } from '../cards/registry.ts';
 import { aspectPenalty } from '../engine/state.ts';
 import { expand, type Deck } from './eval/decks.ts';
+import { seeded, shuffled } from './random.ts';
 
 export type Role = 'space-aggro' | 'aggro' | 'ramp' | 'control' | 'midrange';
 function mechanics(id: string) {
@@ -13,6 +14,7 @@ function mechanics(id: string) {
   const keywords = new Set('keywords' in a ? a.keywords : []);
   let blast = 0,
     ambush = keywords.has('Ambush'),
+    buff = card.kind === 'upgrade',
     attack = false;
   // Traverse the executable definitions, including conditional and
   // nested effects, never printed text or a closed list of exceptions.
@@ -32,6 +34,13 @@ function mechanics(id: string) {
       )
         blast = Math.max(blast, 'amount' in o && typeof o.amount === 'number' ? o.amount : 2);
       if (o.kind.includes('attack') || o.kind === 'ready-units') attack = true;
+      if (
+        ('powerBonus' in o && (typeof o.powerBonus !== 'number' || o.powerBonus > 0)) ||
+        ((o.kind === 'give-token' || o.kind === 'give-self-token') &&
+          'token' in o &&
+          o.token !== 'weakness')
+      )
+        buff = true;
     }
     if ('timing' in o && typeof o.timing === 'string') timings.add(o.timing);
     if ('keywords' in o && Array.isArray(o.keywords) && o.keywords.includes('Ambush'))
@@ -73,9 +82,8 @@ function mechanics(id: string) {
       /^(resource-top|resource-cards|self-resource|resource-card|resource-departed|create-credits)$/,
     ),
     buff:
-      contains(
-        /^(give-shield|give-experience|modify|modify-units|ready|ready-units|give-tokens)$/,
-      ) || card.kind === 'upgrade',
+      buff ||
+      contains(/^(give-shield|give-experience|modify|modify-units|ready|ready-units|give-tokens)$/),
     exploit: 'exploit' in card && !!card.exploit,
     plot: keywords.has('Plot'),
     smuggle: 'smuggle' in card && !!card.smuggle?.length,
@@ -108,7 +116,7 @@ export function planCard(id: string, aspects: readonly Aspect[]): CardPlan {
     penalty = aspectPenalty(f.aspects, aspects),
     price = f.cost + penalty;
   const pressure = f.power + f.raid + Number(f.onAttack) + Number(f.ready) + f.hp * 0.38;
-  const impact = f.arena ? 2 + pressure / Math.max(1, price) : f.removal ? 1.8 : 0;
+  const impact = f.arena ? 2 + pressure / Math.max(1, price) : f.removal ? 1.8 : f.buff ? 1.45 : 0;
   const mulligan =
     (price <= 2 ? 4 : price === 3 ? 2 : price === 4 ? 0 : -price * 0.4) +
     impact +
@@ -133,7 +141,8 @@ export function profile(deck: Deck) {
   if (leader.kind !== 'leader' || base.kind !== 'base') throw new Error('Invalid deck profile');
   const aspects = [...leader.aspects, ...base.aspects];
   const cards = new Map(deck.deck.map(({ cardId }) => [cardId, planCard(cardId, aspects)]));
-  const all = expand(deck).map(id => cards.get(id)!);
+  const list = expand(deck);
+  const all = list.map(id => cards.get(id)!);
   const n = all.length;
   if (!n) throw new Error('No cards to profile');
   const curve = Array<number>(13).fill(0);
@@ -176,6 +185,7 @@ export function profile(deck: Deck) {
   return {
     aspects,
     icons,
+    list,
     cards,
     average,
     early,
@@ -196,18 +206,74 @@ export type Profile = ReturnType<typeof profile>;
 export const attacking = (p: Profile) => p.role === 'aggro' || p.role === 'space-aggro';
 export const plan = (p: Profile, id: string) => p.cards.get(id) ?? planCard(id, p.aspects);
 
-export function mulligan(p: Profile, hand: string[]) {
-  const cards = hand.map(id => plan(p, id));
-  const first = cards.filter(c => c.price <= 2 && !!c.arena);
-  if (!first.length) {
-    const response = cards.some(c => c.price <= 2 && (c.removal || c.ramp));
-    const next = cards.some(c => c.price <= 3 && (!!c.arena || c.ramp));
-    return !(response && next && !attacking(p));
+// Estimate the next three resource windows from the seat's own list.
+// The engine still decides actual costs, targets and playability.
+export function handQuality(cards: readonly CardPlan[], resources: number) {
+  const seen = new Set<string>();
+  let now = 0,
+    next = 0,
+    later = 0,
+    penalty = 0;
+  let unit = false,
+    removal = false,
+    draw = false,
+    buff = false;
+  for (const c of cards) {
+    if (seen.has(c.id)) penalty += c.unique ? 0.35 : 0.14;
+    seen.add(c.id);
+    const gap = c.price - resources;
+    if (gap > 2) {
+      penalty += c.alternate || c.exploit ? 0.1 : 0.27;
+      continue;
+    }
+    if (gap <= 0) now++;
+    else if (gap === 1) next++;
+    else later++;
+    unit ||= !!c.arena;
+    removal ||= c.removal;
+    draw ||= c.draw;
+    buff ||= c.buff;
   }
-  return (
-    !cards.some(c => c !== first[0] && c.price <= 3 && (!!c.arena || c.ramp || c.removal)) &&
-    p.early > 0.18
-  );
+  const curve = 0.18 * Math.min(now, 2) + (next ? 0.24 : 0) + (later ? 0.12 : 0);
+  const mix =
+    (unit ? 0.18 : 0) + (removal ? 0.25 : 0) + (draw ? 0.15 : 0) + (unit && buff ? 0.1 : 0);
+  return Math.max(-1.4, curve + mix - penalty);
+}
+
+function opening(p: Profile, hand: string[]) {
+  const cards = hand.map(id => plan(p, id));
+  // Match two distinct copies to the two opening turns. A cheap
+  // response has less independent value than a unit on an empty board.
+  let curve = 0;
+  for (const [i, first] of cards.entries()) {
+    if (first.price > 2 || !(first.arena || first.ramp || first.removal)) continue;
+    const tempo = first.arena ? 2 : first.ramp ? 1.4 : 0.6;
+    let follow = 0;
+    for (const [j, next] of cards.entries())
+      if (i !== j && next.price <= 3 && (next.arena || next.ramp || next.removal))
+        follow = Math.max(follow, 0.8 + (next.price === 3 ? 0.4 : 0));
+    curve = Math.max(curve, tempo + follow);
+  }
+  return curve + handQuality(cards, 2);
+}
+
+export const mulliganDraws = 5;
+
+export function mulligan(
+  p: Profile,
+  hand: string[],
+  sample?: (take: boolean) => { hand: string[]; value: number },
+) {
+  const rng = seeded(0);
+  const score = (take: boolean) => {
+    const trial = sample?.(take);
+    const cards = trial?.hand ?? (take ? shuffled(p.list, rng).slice(0, hand.length) : hand);
+    return opening(p, cards) + 4 * (trial?.value ?? 0);
+  };
+  const keep = score(false);
+  let redraw = 0;
+  for (let i = 0; i < mulliganDraws; i++) redraw += score(true);
+  return redraw / mulliganDraws > keep;
 }
 
 export function resourceOrder(p: Profile, ids: string[], next: number, onBoard: Set<string>) {

@@ -4,7 +4,7 @@ import { effectiveAbilities } from '../engine/effective-abilities.ts';
 import { isUnit, unitStats, attachedUpgrades } from '../engine/attachments.ts';
 import { opponent } from '../engine/state.ts';
 import { cardDefinition } from '../cards/catalog.ts';
-import { attacking, describe, type Profile } from './profile.ts';
+import { attacking, describe, handQuality, plan, type Profile } from './profile.ts';
 
 export function life(s: GameState, seat: string) {
   const base = s.cards[s.players[seat]!.base]!;
@@ -40,6 +40,7 @@ export function combat(s: GameState, c: CardInstance) {
     ready: !c.exhausted && !a.cannotAttack,
     base: !a.cannotAttackBases,
     first: !!a.firstCombatDamage,
+    bounties: a.bounties?.length ?? 0,
     engine: !!a.triggers?.some(t => t.timing !== 'played' && t.timing !== 'defeated'),
   };
 }
@@ -80,7 +81,10 @@ function side(s: GameState, seat: string, units: Combat[], p?: Profile) {
   for (const u of own) {
     const same = opposing.filter(v => v.c.zone === u.c.zone);
     const clear = u.saboteur || !same.some(v => v.sentinel);
-    const value = material(u) + (same.length ? 0 : 0.14 * u.attack);
+    // Bounty is a liability while in play. Keep it out of the attack
+    // target value, so a collectible reward never discourages a kill.
+    const bounty = Math.min(1.2, u.bounties * (u.shield ? 0.2 : same.length ? 0.55 : 0.3));
+    const value = material(u) + (same.length ? 0 : 0.14 * u.attack) - bounty;
     if (u.c.zone === 'ground') ground += value;
     else space += value;
     if (u.engine && describe(u.c.cardId).draw) incomingDraw += 0.6;
@@ -94,33 +98,90 @@ function side(s: GameState, seat: string, units: Combat[], p?: Profile) {
     if (u.base && clear) next += u.attack;
   }
   const health = life(s, seat);
+  const base = s.cards[player.base]!;
+  const face = cardDefinition(s, base.cardId);
+  const epic =
+    face.kind === 'base' &&
+    face.actions?.some(a => a.limit === 'once-per-game' && !base.abilityUses[a.id])
+      ? 0.6 + Math.min(0.9, health * 0.1)
+      : 0;
+  // Captives are public. Keep only a fraction of their value as a
+  // guard incentive, since a rescue already restores the unit itself.
+  let captives = 0;
+  for (const id of s.captured) {
+    const captive = s.cards[id]!;
+    const link = captive.capturedBy;
+    if (!link || captive.owner !== enemy) continue;
+    const guard = s.cards[link.instanceId];
+    if (guard?.controller === seat && guard.incarnation === link.incarnation)
+      captives += Math.min(1.2, 0.25 + 0.15 * describe(captive.cardId).cost);
+  }
   const hand = player.hand.length;
-  const cards = 0.92 * Math.min(6, hand) + 0.35 * Math.max(0, hand - 6) + incomingDraw;
   const count = player.resources.length;
+  const leader = s.cards[player.leader]!;
+  const canDeploy = leader.zone === 'base' && !leader.abilityUses.deploy;
+  let cards = 0.92 * Math.min(6, hand) + 0.35 * Math.max(0, hand - 6) + incomingDraw;
+  // The opponent's sampled hand and resource faces are never features.
+  if (p) {
+    // Curve coverage matters most while we have several choices and
+    // scarce resources. Avoid paying a second full premium for holding
+    // the last playable card when the flat count already values it.
+    const horizon = Math.min(1, hand / 4, 3 / Math.max(1, count));
+    cards +=
+      horizon *
+      handQuality(
+        player.hand.map(id => plan(p, s.cards[id]!.cardId)),
+        count,
+      );
+    let alternatives = 0;
+    for (const id of player.resources) {
+      const card = describe(s.cards[id]!.cardId);
+      if (card.smuggle || (card.plot && canDeploy)) alternatives++;
+    }
+    cards += 0.4 * Math.min(3, alternatives);
+  }
   const available = done ? 0 : player.resources.filter(id => !s.cards[id]!.exhausted).length;
   const credits = player.tokens.filter(id => s.cards[id]!.cardId === 'credit').length;
   const mana =
     Math.min(count, p?.target ?? 7) * 0.64 +
     Math.min(available, hand * 4 + 1) * 0.52 +
     credits * 0.8;
-  const leader = s.cards[player.leader]!;
   const definition = cardDefinition(s, leader.cardId);
   const cost = definition.kind === 'leader' ? definition.printedCost : null;
-  const reserve =
-    cost && leader.zone === 'base' && !leader.abilityUses.deploy
-      ? count >= cost
-        ? 2.45
-        : count + 1 >= cost
-          ? 1.55
-          : 0.5
-      : 0;
+  const reserve = cost && canDeploy ? (count >= cost ? 2.45 : count + 1 >= cost ? 1.55 : 0.5) : 0;
   const action = !done && !leader.exhausted && leader.zone === 'base' ? 0.36 : 0;
   const lead = s.initiative.holder === seat ? (s.initiative.claimed ? 1.1 : 0.35) : 0;
-  return { health, ground, space, ready, cards, mana, reserve, action, lead, now, next, biggest };
+  return {
+    health,
+    ground,
+    space,
+    ready,
+    cards,
+    mana,
+    reserve,
+    epic,
+    captives,
+    action,
+    lead,
+    now,
+    next,
+    biggest,
+  };
 }
 type Side = ReturnType<typeof side>;
 function subtotal(x: Side) {
-  return x.ground + x.space + x.ready + x.cards + x.mana + x.reserve + x.action + x.lead;
+  return (
+    x.ground +
+    x.space +
+    x.ready +
+    x.cards +
+    x.mana +
+    x.reserve +
+    x.epic +
+    x.captives +
+    x.action +
+    x.lead
+  );
 }
 // Predict pressure through the next initiative window. Board access here
 // is an estimate. Only simulation is allowed to declare a win or safe reply.

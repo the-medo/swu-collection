@@ -3,6 +3,7 @@ import { resourcePayment } from '../engine/resource-payment.ts';
 import { spendingPower } from '../engine/credits.ts';
 import { deployCondition } from '../engine/abilities.ts';
 import { effectiveAbilities } from '../engine/effective-abilities.ts';
+import { damageIsUnpreventable } from '../engine/damage.ts';
 import { withQueries } from '../engine/queries.ts';
 import { bundledCatalog, cardDefinition } from '../cards/catalog.ts';
 import { isUnit, unitStats } from '../engine/attachments.ts';
@@ -20,8 +21,73 @@ export type Context = {
   avoid: Set<string>;
   knownTop?: string;
   rootRevision?: number;
+  regroup?: boolean;
 };
 export type Choice = { move: Move; intent: Intent; rank: number };
+
+// Group equally ranked attacks by copies and alternative payments
+// for the same leader action. Keep different combat matchups separate
+// unless repeated targets occupy most of the shortlist.
+export function rootChoices(s: GameState, choices: Choice[], limit: number) {
+  const d = s.execution.decision!;
+  const top = choices.slice(0, limit);
+  if (d.kind !== 'action' || choices.length <= limit) return top;
+  const { leader, base } = s.players[d.playerId]!;
+  const grid =
+    top.filter(({ intent: i }) => i.kind === 'attack' && s.cards[i.defender]!.zone !== 'base')
+      .length >
+    limit / 2;
+  // Keep different enemy targets for disruptive upgrades. Group
+  // placements only if the entire menu is abilities or friendly buffs.
+  const targets = top.every(
+    ({ intent: i }) =>
+      i.kind === 'use-ability' ||
+      (i.kind === 'play' && i.target && s.cards[i.target]!.controller === d.playerId),
+  );
+  const seen = new Set<string>();
+  const first = top.filter(({ intent: i, rank }) => {
+    const keys: string[] = [];
+    if (i.kind === 'attack') {
+      const attacker = s.cards[i.attacker]!,
+        target = s.cards[i.defender]!;
+      keys.push(attacker.cardId + '/' + target.cardId + '/' + rank);
+      if (grid && target.zone !== 'base') keys.push(i.attacker);
+    } else if (i.kind === 'use-ability' && i.card === leader) keys.push('leader/' + i.abilityId);
+    if (targets && i.kind === 'play' && i.target) keys.push('play/' + s.cards[i.card]!.cardId);
+    if (keys.some(k => seen.has(k))) return false;
+    for (const k of keys) seen.add(k);
+    return true;
+  });
+  if (first.length === limit) return top;
+
+  // Protect strategic alternatives from the safe pool. Rank still
+  // decides which copy, payment or target represents each action.
+  const reserved = new Map<string, Choice>();
+  let titles = 0;
+  for (const c of choices) {
+    const i = c.intent;
+    let key: string | undefined;
+    if (i.kind === 'pass' || i.kind === 'take-initiative') key = i.kind;
+    if (i.kind === 'use-ability' && i.card === leader) key = 'leader/' + i.abilityId;
+    if (i.kind === 'use-ability' && i.card === base) key = 'base-action';
+    if (i.kind === 'attack') key = s.cards[i.defender]!.zone === 'base' ? 'base' : 'unit';
+    if (i.kind === 'play') {
+      const card = s.cards[i.card]!;
+      if (card.zone === 'hand' && titles < Math.floor(limit / 3)) {
+        key = 'hand/' + card.cardId;
+        if (!reserved.has(key)) titles++;
+      }
+      if (card.zone === 'resources') key = 'resource-play';
+    }
+    if (key && !reserved.has(key)) reserved.set(key, c);
+  }
+  const selected = new Set<Choice>();
+  for (const c of [...reserved.values(), ...first, ...top]) {
+    if (selected.size === limit) break;
+    selected.add(c);
+  }
+  return choices.filter(c => selected.has(c));
+}
 
 export function input(s: GameState, move: Move): DecisionInput {
   const d = s.execution.decision!;
@@ -50,10 +116,10 @@ export function combinations(
   want: number,
   limit = 8,
   interchangeable = false,
+  split?: number[],
 ) {
   const found = new Map<string, number[]>();
-  function add(preference: number[], amount: number) {
-    const picked = complete(s, preference, amount);
+  function remember(picked: number[] | undefined) {
     if (!picked) return;
     const key = picked
       .slice()
@@ -61,7 +127,9 @@ export function combinations(
       .join(',');
     if (!found.has(key) && found.size < limit) found.set(key, picked);
   }
+  const add = (preference: number[], amount: number) => remember(complete(s, preference, amount));
   add(order, want);
+  remember(split);
   if (s.min !== s.max) {
     add(order, s.min);
     add(order, s.max);
@@ -74,6 +142,49 @@ export function combinations(
     }
   }
   return [...found.values()];
+}
+
+// Pack the most exact kills first, then spend any remainder in the
+// usual priority order. A recipient assigning indirect damage instead
+// gets a split that keeps each of their units alive when possible.
+function damageSplit(s: GameState, d: Decision, frame: Frame, q: Selection, order: number[]) {
+  if (frame.kind !== 'allocate-damage' && frame.kind !== 'allocate-indirect') return;
+  if (!q.allocation || (q.allocation.quantum ?? 1) !== 1 || order.length < 2) return;
+  const defend = frame.kind === 'allocate-indirect' && frame.recipient === d.playerId;
+  const bypass = frame.kind === 'allocate-indirect' || damageIsUnpreventable(s, frame.source);
+  const limits = { ...q.allocation.limits };
+  const targets = order.flatMap(i => {
+    const c = s.cards[q.cards[i]!]!;
+    if (c.zone === 'base' || (c.controller === d.playerId) !== defend) return [];
+    const { hp, shield } = combat(s, c);
+    return shield && !bypass ? [] : [{ i, hp }];
+  });
+  if (!defend) targets.sort((a, b) => a.hp - b.hp);
+  const picks: number[] = [];
+  function add(i: number, amount: number) {
+    const id = q.cards[i]!;
+    const n = Math.min(amount, limits[id]!, q.max - picks.length);
+    for (let j = 0; j < n; j++) picks.push(i);
+    limits[id] = limits[id]! - n;
+  }
+  for (const { i, hp } of targets) {
+    if (defend) add(i, Math.max(0, hp - 1));
+    else if (picks.length + hp <= q.max && hp <= limits[q.cards[i]!]!) add(i, hp);
+  }
+  if (defend) {
+    const base = q.cards.indexOf(s.players[d.playerId]!.base);
+    if (base >= 0) add(base, Math.max(0, life(s, d.playerId) - 1));
+  } else {
+    if (!picks.length) return;
+    if (picks.length >= q.min) return picks;
+    // Spend mandatory excess on surviving enemies before overkill.
+    // A friendly unit can rank above both in the generic damage order.
+    const enemies = order.filter(i => s.cards[q.cards[i]!]!.controller !== d.playerId);
+    for (const i of enemies) if (!picks.includes(i)) add(i, q.max);
+    for (const i of enemies) add(i, q.max);
+  }
+  for (const i of order) add(i, q.max);
+  if (picks.length === q.max) return picks;
 }
 
 function resource(s: GameState, ctx: Context, d: Decision, q: Selection) {
@@ -94,7 +205,39 @@ function resource(s: GameState, ctx: Context, d: Decision, q: Selection) {
   const target = own ? ctx.profile.target : 7;
   const big = own && ids.some(id => plan(ctx.profile, id).price === n + 1);
   const grow = n < target || (big && ids.length >= 2) || ids.length > 5;
-  return combinations(q, order, grow ? q.max : q.min, 1);
+  // A simulated transition through regroup follows the deck plan. At
+  // our actual prompt compare the alternatives on common sampled worlds.
+  if (!own || (ctx.rootRevision !== undefined && s.revision !== ctx.rootRevision))
+    return [order.slice(0, grow ? q.max : q.min)];
+  if (s.phase === 'setup' && q.min === 2) {
+    const pairs = [];
+    for (const [i, a] of order.entries())
+      for (let j = i + 1; j < order.length; j++) pairs.push({ picks: [a, order[j]!], rank: i + j });
+    const seen = new Set<string>();
+    const unique: number[][] = [];
+    for (const { picks } of pairs.sort((a, b) => a.rank - b.rank)) {
+      const key = picks
+        .map(i => ids[i]!)
+        .sort()
+        .join('/');
+      if (seen.has(key)) continue;
+      seen.add(key);
+      unique.push(picks);
+      if (unique.length === 8) break;
+    }
+    return unique;
+  }
+  const singles: number[][] = [];
+  for (const i of order) {
+    if (singles.some(([j]) => ids[j!] === ids[i])) continue;
+    singles.push([i]);
+    if (singles.length === 5) break;
+  }
+  if (n >= 4 || !q.max) {
+    if (grow) singles.push([]);
+    else singles.unshift([]);
+  }
+  return singles;
 }
 
 function selection(s: GameState, d: Decision, frame: Frame, ctx: Context) {
@@ -155,7 +298,7 @@ function selection(s: GameState, d: Decision, frame: Frame, ctx: Context) {
     return combinations(q, order, needed);
   }
   const want = payment || frame.kind === 'arrange-deck' ? q.min : q.max;
-  return combinations(q, order, want, 8, blank);
+  return combinations(q, order, want, 8, blank, damageSplit(s, d, frame, q, order));
 }
 
 function rankAttack(s: GameState, i: Extract<Intent, { kind: 'attack' }>, seat: string) {
@@ -238,6 +381,18 @@ function rank(s: GameState, i: Intent, d: Decision, frame: Frame, ctx: Context):
       if (actor === ctx.seat && ctx.avoid.has(c.cardId)) return -10;
       const unit = !!f.arena && !i.piloting;
       if (f.blast >= life(s, foe)) return 8;
+      // Explore an attack with a boost before the unboosted swing
+      // when the game could end on the first action after regroup.
+      if (
+        ctx.regroup &&
+        actor === ctx.seat &&
+        f.kind === 'event' &&
+        f.attack &&
+        f.buff &&
+        life(s, foe) <= 8 &&
+        unspent(s)
+      )
+        return 5;
       if (unit)
         return (
           2.35 +

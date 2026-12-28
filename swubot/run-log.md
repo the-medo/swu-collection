@@ -81,3 +81,125 @@ The Bradley–Terry ladder with Greedy-Script at zero gave +499, +560 and +612 a
 - The supplemental comparisons reproduced 32 of 40 retained losses on 2906 commands. The session cap stopped the remaining replay checks (belief). These runs are excluded from qualification.
 
 **Session 1 stopped for human review.** No sealed partition was opened and no training or production work was started.
+
+## Phase 2.5
+
+This pass compares PUCT to the Phase 2 policy at `f8313672`. The arena used closed lists on `val-seen-leaders` throughout. Each pair repeats the two decks and game seed with the policies in opposite seats. Draws count for half a point. Intervals resample whole pairs 20,000 times with seed 457921.
+
+### Fixed-work ablations
+
+Unless a comparison is specified, each row tests one change against the preceding retained version, starting with `f8313672`. The development cohort starts at pair 500 of seed 2481. A nominal 100 ms selects the existing 55-step work budget. Setup search gets 138 steps once enabled. These small comparisons screen for regressions. The wall-clock comparisons below measure overall strength.
+
+| Change | Pairs | W / D / L | Score (paired 95%) | Decision |
+| --- | ---: | ---: | ---: | --- |
+| A1 Complete trigger and continuation alternatives before evaluation | 60 | 63 / 0 / 57 | 52.5% (47.5–58.3%) | Keep |
+| A2 Value Epic Actions and captives, discount units with Bounties in material | 60 | 59 / 0 / 61 | 49.2% (46.7–51.7%) | Revert |
+| A2b Apply Bounty risk to the board alone so the reward cannot depress attack priority | 120 | 121 / 1 / 118 | 50.6% (48.3–52.9%) | Keep |
+| A3 Own hand quality and Smuggle or Plot resource options at full weight | 120 | 117 / 0 / 123 | 48.8% (45.0–52.5%) | Revert |
+| A3b Reduce curve weight for small hands and large resource pools | 180 | 178 / 0 / 182 | 49.4% (46.4–52.5%) | Revert |
+| A4 Search setup and regroup with the flat hand score | 180 | 153 / 1 / 206 | 42.6% (38.5–46.9%) | Revert |
+| A4b Favor the deck plan in close decisions outside lethal races | 180 | 176 / 0 / 184 | 48.9% (45.8–51.9%) | Revert |
+| A3c Add the A3b hand evaluator to A4b versus A4b alone | 180 | 185 / 0 / 175 | 51.4% (47.8–55.0%) | Check net effect |
+| A4c A3c and A4b together versus A2b | 240 | 231 / 0 / 249 | 48.1% (45.2–51.0%) | Revert |
+| A5 Compare keeping with five engine redraws and round-one rollouts, versus A2b | 180 | 181 / 2 / 177 | 50.6% (47.8–53.3%) | Keep |
+| A6 Reserve action families in every crowded shortlist | 180 | 175 / 2 / 183 | 48.9% (46.9–50.8%) | Revert |
+| A6b Add missing choices to the top ten up to a cap of fourteen | 180 | 176 / 2 / 182 | 49.2% (47.5–50.8%) | Revert |
+| A6c Fill spare slots from all distinct actions before considering repeated targets | 240 | 238 / 2 / 240 | 49.8% (48.3–51.3%) | Revert |
+| A6d Replace repeated choices within the original shortlist only | 300 | 297 / 2 / 301 | 49.7% (48.0–51.3%) | Revert |
+| A7 Pack exact kills and spread incoming indirect damage, versus A5 | 180 | 181 / 1 / 178 | 50.4% (49.0–51.9%) | Keep |
+| A8 Group unit targets by attacker, matching attacks by copies and repeated leader costs | 240 | 236 / 0 / 244 | 49.2% (48.1–50.0%) | Revert |
+| A8b Group matching attacks by copies and repeated costs. Group by attacker only when unit attacks fill most of the shortlist | 240 | 240 / 0 / 240 | 50.0% (50.0–50.0%) | Keep |
+| A4d Compare resource choices on common worlds at matching action depths, with hand quality and both resource searches, versus A8b | 240 | 245 / 0 / 235 | 51.0% (48.3–53.8%) | Keep |
+
+### Replay review
+
+- The A4c replay comparison covered all 110 games from the 55 pairs with a sweep. The challenger scored 13–25 in games where its resource choices always agreed with the previous deck plan. Among first disagreements, 6 wins and 13 losses involved growing past the target. These counts describe the selected replays. They cannot isolate the cause of the losses. The position at 647A that looked like a missed finish had damage prevention in effect.
+- The A6 series displaced useful plays and spread a small search budget over extra actions. I dropped the blanket reservation rule after three revisions. In A8, grouping all attacks from the same unit could still drop a different trade or a playable card. In A8b, 50 pairs had different command traces. Each policy won one game in every pair. The engine fixtures also check a five-by-five attack grid and a leader action with sixteen sacrifice payments.
+- A resource choice can look stronger simply because its rollout stops after our play and the other includes a reply. A4d pairs leaves by world and ply and blends that comparison with the PUCT mean. The setup search averaged 4.59 plies and the regroup search averaged 2.70. Engine fixtures cover opening curves, retaining the only answer to lethal damage, declining an unnecessary resource, and a mulligan that depends on what the rest of the deck can actually redraw.
+
+### Wall-clock comparison
+
+The temporary arena loaded two pinned PUCT policies. The six baseline files (`agent`, `evaluate`, `moves`, `profile`, `search`, `tactical`) matched `git show f8313672:play/bot/<file>.ts` byte for byte. The policies shared the unchanged engine, simulator, hidden-world reader, tournament prior, RNG and seat routing. The baseline source digest is `9a662d48d20f50d63df5f2856118482d194df8763cf88a3c3d85d09bbf18a0fd`. The ledger records both source digests, the exact command, controls, timings and local replay paths for each run.
+
+Both seats used the same nominal time limit for ordinary decisions. The new policy gets the specified 2.5× time on its initial resource pair, capped at 1,500 ms. The opponent uses its original scripted setup. The arena records timed search boundaries for replay and uses the corresponding fixed work for the exact mirrored self-play control. The original 5 s timeout applies to every decision. The pilot starts at pair 800 of seed 2481.
+
+| Pilot | Pairs | W / D / L | Score (paired 95%) | Hidden-state checks | Setup / regroup maximum |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| B1, 100 ms | 240 | 242 / 1 / 237 | 50.5% (46.9–54.2%) | 47,413 | 284 / 193 ms |
+| B2, 400 ms | 240 | 246 / 0 / 234 | 51.3% (47.5–55.0%) | 46,997 | 1,054 / 573 ms |
+
+Both pilots used source `64a0029171dc` against the archived policy and covered the same 480 lists and 43 leaders. Both passed all controls and reproduced eight retained losses. Neither interval excluded 50%. The 848A replay showed an attack bonus going into resources at eight resources. The 850B replay also showed a late decision between the first action next round and a four-damage attack. These motivated a separate test for preserving a winning attack with a buff through regroup.
+
+### Follow-up screens
+
+These use the earlier fixed-work cohort and the same controls. The new regroup fixture gives the player a 3-power attacker facing a 6-HP base. The deck order puts Surprise Strike first to resource. The correct play keeps it and attacks for six after regroup.
+
+| Change | Pairs | W / D / L | Score (paired 95%) | Decision |
+| --- | ---: | ---: | ---: | --- |
+| A9 Count attack bonuses and positive token effects in buff impact and hand mix, versus A4d | 240 | 243 / 0 / 237 | 50.6% (49.4–52.1%) | Keep |
+| A10 Prioritize boosted attacks near lethal and keep a first-action win across sampled worlds | 300 | 296 / 0 / 304 | 49.3% (48.3–50.2%) | Revert |
+| A10b Restrict that priority to our own follow-up inside regroup search, versus A9 | 300 | 301 / 0 / 299 | 50.2% (50.0–50.5%) | Refine |
+| A10c Check the same winning play under every resource choice and sampled world, versus A10b | 240 | 240 / 0 / 240 | 50.0% (50.0–50.0%) | Keep |
+| A11 Group repeated placements when targeted plays use most slots | 180 | 179 / 0 / 181 | 49.7% (49.2–50.0%) | Revert |
+| A11b Apply that rule only to shortlists filled by abilities and targeted plays | 180 | 179 / 0 / 181 | 49.7% (49.2–50.0%) | Revert |
+| A11c Group friendly placements when they and activations fill all the slots | 180 | 180 / 0 / 180 | 50.0% (50.0–50.0%) | Keep |
+| A12 Always spend optional damage on surviving enemies after exact kills | 180 | 179 / 0 / 181 | 49.7% (49.2–50.0%) | Revert |
+| A12b Offer both the exact kills and the split with extra damage before other targets | 180 | 179 / 0 / 181 | 49.7% (49.2–50.0%) | Revert |
+| A12c Add that extra split only if room remains after all the original allocations | 300 | 299 / 0 / 301 | 49.8% (49.5–50.0%) | Revert |
+| A13 Reuse the root shortlist for every deeper action, versus A11c | 180 | 178 / 0 / 182 | 49.4% (48.3–50.6%) | Revert |
+| A13b Use the root rule at depth only if all ten slots are the same action type, versus A11c | 180 | 180 / 0 / 180 | 50.0% (50.0–50.0%) | Keep |
+
+Five of the six losing A10 sweeps first diverged on an ordinary action. A10b limits the intervention to regroup search. A10c checks a single winning play for all resource choices in the same worlds and ignores an interrupted comparison. A11 displaced different Traitorous targets in pair 546. The retained version groups friendly placements while keeping opposing targets distinct. A13b retains the possibility of passing or claiming initiative against a leader with many ways to pay.
+
+The optional damage extension flipped just pair 673. Replaying both seats identified the first change as spending three more points on a second unit after the first kill. All three screens scored below even, so I dropped the extra candidate. The bot retains A7's exact multi-kill allocation, including for a deployed Pilot. It spends mandatory excess on enemies first. For an “up to” amount, the exact-kill candidate may leave spare points unused. The basic allocation alternatives remain available.
+
+### Qualification design
+
+The frozen candidate digest is `9aaa0ba077b06dc620c76f78d80b6b2c7563ebde9bb55c6d6e6486ada5f8a643`. Run the full 1,800 pairs at each of 100 and 400 ms before scoring either budget as a win. Both schedules use seed 2481 and indices 3524–5323, with six workers on CPUs 0–5 under `taskset -c 0-7`. This yields 3,600 distinct lists per budget, 1,779 clusters and all 134 leaders. The roster wraps. No main-match list overlaps the Phase 2.5 screens or pilots, and the 1,800 game seeds differ from indices 0–1039. These are validation lists, some used in Phase 2.
+
+Winning the head-to-head requires a score strictly above 50% at **both** budgets. For a statistically demonstrated gain, both paired 95% lower bounds must exceed 50%. The two-sided sign test on pairs with unequal scores is secondary. Report an interval crossing 50% as inconclusive. Use the fixed sample size, with no early stopping or pooling of pilots or budgets. The controls must pass separately for each run. Both policies must finish every game.
+
+The independent review found no blocking issue on the frozen code. A win found in every sampled world is a preference in the resource score. The visit bonus can still outweigh it in a very uneven search. This is deliberate for hidden-world estimates. The separate public tactical proof still takes precedence.
+
+### Qualification results
+
+Phase 2.5 beat `f8313672` at both ordinary decision budgets. Both paired 95% intervals exclude 50%. The sign test counts pairs in which one policy earned more points than the other. The two budgets use the same matches and are reported separately.
+
+| Budget | W / D / L | Score (paired 95%) | Pairs ahead / tied / behind | Two-sided sign test | Elo difference |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 100 ms | 2,021 / 0 / 1,579 | 56.14% (54.81–57.47%) | 431 / 1,159 / 210 | 1.67 × 10⁻¹⁸ | +42.9 |
+| 400 ms | 2,057 / 2 / 1,541 | 57.17% (55.83–58.49%) | 439 / 1,179 / 182 | 1.87 × 10⁻²⁵ | +50.1 |
+
+Both seats scored above 50% in both runs. The most common pairing was Boba Fett, Any Methods Necessary on both sides (248 pairs). As a post hoc check, removing all those pairs left 54.12% (52.67–55.61%) at 100 ms and 55.80% (54.40–57.20%) at 400 ms across the other 1,552 pairs.
+
+| Budget | Head-to-head hidden checks | Mirrored self-play | Against Greedy | One-HP pairs | Chains | Replayed losses |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100 ms | 336,470 | 10–10 | 191–9 | 128/128 | 6/6 | 8/8 |
+| 400 ms | 334,245 | 10–10 | 193–7 | 128/128 | 6/6 | 8/8 |
+
+Including controls, 690,854 hidden checks passed across 7,640 completed games with zero leaks, illegal moves, errors, cutoffs or timeouts. The 16 loss replays matched the original input digests. The only apparent missed finishes in the retained traces were Talzin's Assassin twice in 4290A and Blue Leader once in 3996B. Engine replays of the direct attacks confirmed the defender could disclose for Condemn and prevent all damage. Declining would have lost, including under either trigger order in 4290A.
+
+| Budget | Decision | Searched / offered | Mean / p95 / max (ms) | Mean plies / worlds |
+| --- | --- | ---: | ---: | ---: |
+| 100 ms | Setup | 3,600 / 3,600 | 252 / 260 / 291 | 6.23 / 2 |
+| 100 ms | Regroup | 22,568 / 22,568 | 107 / 123 / 261 | 2.84 / 2 |
+| 400 ms | Setup | 3,600 / 3,600 | 1,001 / 1,010 / 1,045 | 6.97 / 3 |
+| 400 ms | Regroup | 22,474 / 22,475 | 403 / 422 / 618 | 4.11 / 3 |
+
+The one immediate regroup decision (4334B) offered two copies of one card before the four-resource hold threshold. Phase 2.5 declined to resource 4,418 and 4,387 times respectively. Mulligan p95 was 38 and 33 ms. Action p95 was 127 and 420 ms. A search can run past its target to complete the first common world. The slowest timed decision was a ten-target deployment in 4237B at 1,460 ms. The maximum including fixed-work controls was 1,515 ms.
+
+### Additional time comparison
+
+With the same nominal budget, the new policy spent more total time per game on average. At 100 ms the means were 4.90 s versus 3.77 s. At 400 ms they were 18.14 s versus 14.05 s. A secondary comparison gave `f8313672` 35% more time per ordinary decision. It reused the 900 even-indexed qualification pairs, including both seats, and stayed separate from the primary results.
+
+| Phase 2.5 / baseline | W / D / L | Score (paired 95%) | Mean thinking time per game | Hidden checks |
+| --- | ---: | ---: | ---: | ---: |
+| 100 / 135 ms | 993 / 0 / 807 | 55.17% (53.28–57.06%) | 4.76 / 4.89 s | 167,219 |
+
+The gain held with less total thinking time in this comparison. All controls passed and eight losses replayed exactly. The 400 / 540 ms comparison stopped at the user's request after about 1 h 54 min. Workers return whole batches and none had finished. The ledger records the cancellation with a null score. Both equal-budget comparisons above were already complete.
+
+### Verification
+
+- `bun run play:check` passed type checking, import boundaries and **4,034/4,034** tests across 195 files in one clean run. The focused bot suite passed 141/141. The new 23 engine and policy tests also passed with the 400 ms work allowance. Ten targeted positions passed at each wall-clock setting. No existing test, replay fixture or timeout changed.
+- `bun run play:demo` reproduced the final state. The independent 100-game LocalGame comparison matched on 10,986 decisions, 825 forced choices and 428 random requests. Both frozen traces matched. The simulation benchmark on CPU 4 averaged 0.768 ms per step.
+- The temporary harness and pinned source copies live under ignored `.swubase/swubot/phase25`. The two qualification commands are recorded verbatim in the ledger. For a fresh reproduction with the standard arena, make a temporary sibling of `play/bot` with the six baseline files from Git. Link its unchanged `eval`, `beliefs`, `determinize.ts`, `sim.ts` and `random.ts` to the current bot's copies. Register its `searchPolicy('puct', { ms: budget, work, timed, replay }, undefined, uniform)` as a separate search opponent named `puct-v1` with a distinct display name. Then use `bun run play:bot:eval --candidate puct --opponent puct-v1 --timed --split val-seen-leaders --workers 6 --pairs 1800 --offset 3524 --seed 2481 --budget 100` under `taskset -c 0-7`, and repeat at 400 ms. Wall-clock visits vary across runs. Exact local replays use each seat's recorded search boundaries.

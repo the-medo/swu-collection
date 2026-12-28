@@ -1,13 +1,67 @@
 import type { Policy, Turn, Answer, SearchStats } from './eval/policy.ts';
 import { certain } from './eval/policy.ts';
-import { profile } from './profile.ts';
+import type { GameState } from '../engine/model.ts';
+import { mulligan, mulliganDraws, profile } from './profile.ts';
 import { trainingPrior, type Prior } from './beliefs/prior.ts';
 import { Knowledge } from './beliefs/knowledge.ts';
 import { seatReader } from './determinize.ts';
-import { options, unspent, type Context } from './moves.ts';
+import { input, options, rootChoices, unspent, type Context } from './moves.ts';
+import { breakdown, evaluate } from './evaluate.ts';
+import { simulate } from './sim.ts';
 import { coversAttacker, exposed, tactical } from './tactical.ts';
 import { Search, type Budget, type Variant } from './search.ts';
 import { seeded } from './random.ts';
+
+export function setupBudget(budget: Budget): Budget {
+  const ms = Math.min(1500, budget.ms * 2.5);
+  // Stop multiplying large work quotas once the timed equivalent
+  // reaches the setup cap. Keep at least the ordinary fixed work.
+  const scale = Math.max(1, ms / Math.max(1, budget.ms));
+  return { ...budget, ms, work: Math.ceil((budget.work ?? budget.ms) * scale) };
+}
+
+function openingChoice(
+  s: GameState,
+  ctx: Context,
+  draws: ReturnType<typeof seeded>,
+  budget: Budget,
+) {
+  const rolloutSeed = draws(2 ** 32);
+  // Equal work for the keep and each redraw makes timed replays exact.
+  const share = Math.floor((budget.work ?? budget.ms) / (1 + mulliganDraws));
+  const limit = Math.max(1, Math.min(13, share));
+  let nodes = 0;
+  const hand = (state: GameState) =>
+    state.players[ctx.seat]!.hand.map(id => state.cards[id]!.cardId);
+  const move = (take: boolean) => ({
+    option: s.execution.decision!.options.findIndex(
+      o => o.intent.kind === 'mulligan' && o.intent.take === take,
+    ),
+    picks: [],
+  });
+  // Shuffle back into our own sampled deck via the engine. Replay the
+  // same opponent and chance stream for each short round-one rollout.
+  const redraw = mulligan(ctx.profile, hand(s), take => {
+    let state = simulate(s, input(s, move(take)), draws);
+    nodes++;
+    const cards = hand(state);
+    const rng = seeded(rolloutSeed);
+    let actions = 0,
+      value = 0;
+    for (let step = 1; state.phase !== 'regroup' && state.round <= 1; step++) {
+      if (state.result || state.execution.decision!.kind === 'action') {
+        value = evaluate(state, ctx.seat, ctx.profile);
+        if (state.result || actions++ === 2) break;
+      }
+      if (step === limit) break;
+      const next = options(state, ctx, 1)[0]!;
+      state = simulate(state, input(state, next.move), rng);
+      nodes++;
+    }
+    return { hand: cards, value };
+  });
+  return { ...certain(move(redraw)), nodes, reason: 'opening rollouts' };
+}
 
 export function searchPolicy(
   variant: Variant,
@@ -47,17 +101,17 @@ export function searchPolicy(
             avoid,
             knownTop: knowledge.for(seat).top[0],
             rootRevision: first.revision,
+            regroup: first.phase === 'regroup' && view.decision.kind === 'resource',
             get names() {
               return (names ??= [
                 ...new Set([...knowledge.for(foe).hand, ...knowledge.beliefs.names(12)]),
               ]);
             },
           };
+          if (view.decision.kind === 'mulligan' && view.decision.options.length === 2)
+            return openingChoice(first, ctx, rng, budget);
           const all = options(first, ctx);
-          if (
-            all.length === 1 ||
-            ['initiative', 'mulligan', 'resource'].includes(view.decision.kind)
-          )
+          if (all.length === 1 || ['initiative', 'mulligan'].includes(view.decision.kind))
             return { ...certain(all[0]!.move), reason: 'profile' };
           const proofStart = performance.now();
           const proof = tactical(
@@ -79,9 +133,11 @@ export function searchPolicy(
               reason: 'visible win',
             };
           const safe = all.filter(c => !proof.unsafe.has(c));
-          const filtered = (safe.length ? safe : all).filter(c => c.rank > -9);
-          const candidates = (filtered.length ? filtered : all).slice(
-            0,
+          const pool = safe.length ? safe : all;
+          const filtered = pool.filter(c => c.rank > -9);
+          const candidates = rootChoices(
+            first,
+            filtered.length ? filtered : pool,
             budget.ms >= 300 ? 14 : 10,
           );
           if (candidates.length === 1)
@@ -96,11 +152,26 @@ export function searchPolicy(
           while (worlds.length < n) worlds.push(turn.sample(rng));
           const cutoff = budget.replay?.[replayIndex++];
           if (budget.replay && cutoff === undefined) throw new Error('Missing replay boundary');
-          const tree = new Search(worlds, ctx, budget, seed, start, cutoff);
+          const opening =
+            first.phase === 'setup' &&
+            view.decision.kind === 'resource' &&
+            view.decision.selection?.min === 2;
+          const limit = opening ? setupBudget(budget) : budget;
+          const tree = new Search(worlds, ctx, limit, seed, start, cutoff);
           const roots = tree.run(candidates, variant);
           const unused = unspent(first);
+          const board =
+            view.decision.kind === 'resource' ? breakdown(first, seat, plan) : undefined;
+          const race =
+            board && (board.other.next >= board.own.health || board.own.next >= board.other.health);
           const loss = (r: (typeof roots)[number]) => {
             const i = r.choice.intent.kind;
+            // A shallow rollout sees the spare resource immediately and
+            // often ends before the lost card could be played. Give the
+            // deck plan about one card's weight in close comparisons,
+            // especially when changing whether to grow at all.
+            if (i === 'resource' && !race && r.choice !== candidates[0])
+              return r.choice.move.picks.length === candidates[0]!.move.picks.length ? 0.06 : 0.1;
             if (i === 'take-initiative' || (i === 'pass' && first.consecutivePasses))
               return Math.min(0.38, unused * 0.072);
             return i === 'pass' ? Math.min(0.18, unused * 0.04) : 0;
@@ -126,9 +197,7 @@ export function searchPolicy(
               const risk =
                 (speculative ? 2 : 0) + (danger ? 0.25 + (0.6 * danger) / r.worlds.length : 0);
               const score =
-                r.value -
-                risk -
-                loss(r) +
+                (r.finish ? 1 : r.value - risk - loss(r)) +
                 0.003 * Math.min(6, r.choice.rank) +
                 (variant === 'puct' ? 0.025 * Math.log(r.visits) : 0);
               return [r, score];
