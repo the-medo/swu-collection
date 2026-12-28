@@ -20,6 +20,8 @@ export type SearchStats = {
 export type Answer = {
   move: Move;
   policy: { move: Move; p: number }[];
+  // Selected root Q, or the value prediction for a raw (zero-search) agent.
+  value?: number;
   nodes?: number;
   reason?: string;
   search?: SearchStats;

@@ -209,3 +209,20 @@ The gain held with less total thinking time in this comparison. All controls pas
 Started at `ef22785e`. Fixed outgoing and incoming combat prevention, nested combat order during Ambush, terminal distance and duplicate plain token targets. A pending heal prompt could be mistaken for the only escape from lethal. Remaining proof work now checks each legal target after direct threats and wins. No engine behavior changed.
 
 The initial visit penalty lost 67–77 over 72 pairs. Three of the five first differences in lost sweeps were prompts inside actions. Rejected that variant. The retained version applies the extra visit preference to ordinary action estimates with an eightfold visit gap. It preserves the matched-depth comparison for resources. The same 72 pairs (seed 2481, offset 500, fixed 55 steps, 138 at setup) against the six byte-verified baseline files finished **72–72**, paired 95% interval 47.9–52.1%. This is a regression screen only. Self-play was 2–2, Greedy-Script 22–2 in our favor, with 15,653 hidden checks across all three tracks. All 128 One-HP pairs, six chains and eight loss replays passed. The focused suite passed 56/56 including three new regressions. Typecheck and diff checks passed. Independent review and follow-up informed the protection, trigger budget, token and visit checks.
+
+## Session 2 · Phase 3
+
+The [reproduction guide](../docs/crossfire/swubot-neural.md) covers the seat encoder, native inference and checkpoint checks. The `crossfire-ast-v1` compiler produced deterministic finite 208-float features for all **2,559** cards and an unseen synthetic definition. The optional 64-float MiniLM projection uses 2,136 nonempty training texts to fit PCA. Its cache, basis and weights are local.
+
+The first encoder took 1.34 ms. Profiling led to release-time static compilation, 64 deterministic posterior strata, a verified remaining-multiset cache and reuse of identical play costs. The reviewed `seat-v3` layout has 64 live fields and directed byte relations. On identical 36-game training-only streams the two variants each passed **3,627/3,627** byte comparisons on original and hidden-mutated states before redaction. Mean encoder times include the typed arrays and legal choices. The corpus averaged 34.7 entities and 5.2 candidates. Long positions can exceed the mean target.
+
+| Untrained architecture | Parameters | Encode ms | FP32 single / batch 8 ms per position | INT8 single / batch 8 | Max FP32 error |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A · AST | 823,527 | 0.200 | 0.386 / 0.467 | 0.236 / 0.278 | 1.50e-7 |
+| B · AST and text | 831,719 | 0.209 | 0.390 / 0.476 | 0.243 / 0.285 | 1.50e-7 |
+
+The two-layer 128-wide network uses one thread for native Bun inference. The batch timings include dynamic padding on 256 real positions. FP32 was selected for arena comparisons because quantization changed some close choices. Both networks finished a swapped pair in the engine, and raw, pure and 50% blend passed the independent policy invariants. Nonterminal search uses acting-seat priors and signs the value for the root. Virtual losses expire at batch flush. Resource comparisons still pair leaves by world and ply.
+
+The read-only review and follow-up prompted same-width checkpoint rejection, independently numbered abilities and modes, directed scheduled effects, public evidence for the simulated opponent and additional tests. A concurrent suite loaded an earlier encoder before two newly added tests. That mixed run was discarded. Four Python contracts passed. The frozen traces matched and the independent 100-game LocalGame comparison matched on 10,986 decisions, 825 forced choices and 428 random requests. The demo reproduced its final state.
+
+The clean, stable `bun run play:check` passed **4,052/4,052** tests across 198 files, type checking and import boundaries. Only the new checks were added to the existing invariance protocol. No pre-existing test assertion, parity fixture or timeout changed.

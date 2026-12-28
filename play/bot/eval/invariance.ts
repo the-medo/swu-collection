@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { advance } from '../../engine/advance.ts';
 import { scenario } from '../../testing/scenario.ts';
 import { position, ids } from '../../testing/helpers.ts';
+import { encode } from '../nn/encode.ts';
+import { pack } from '../nn/wire.ts';
+import { expand } from './decks.ts';
 import { seeded } from '../random.ts';
 import { command, decide, projector, type Policy } from './policy.ts';
 
@@ -62,9 +65,11 @@ export function assertInvariance(policy: Policy, seed = 613) {
     const agent = policy.create({ seat, own: structuredClone(own) });
     agent.observe?.(view);
     const world = agent.sample?.(state, view, seeded(seed));
+    const legal = state.execution.decision!.options.map((_, option) => ({ option, picks: [] }));
+    const tensors = pack(encode(state, seat, legal, expand(own)));
     const { move, policy: distribution } = decide(agent, state, seat, view, seed);
     advance(state, p.command(state, command(view, move)));
-    return { view, move, distribution, world };
+    return { view, move, distribution, world, tensors };
   });
   assert.deepStrictEqual(runs[0]!.view, runs[1]!.view, 'Fixture disclosed hidden information');
   assert.deepStrictEqual(runs[0]!.world, runs[1]!.world, 'Hidden slot reached a sampled world');
@@ -74,5 +79,6 @@ export function assertInvariance(policy: Policy, seed = 613) {
     runs[1]!.distribution,
     'Hidden slot changed policy',
   );
+  assert(runs[0]!.tensors.equals(runs[1]!.tensors), 'Hidden slot changed seat tensors');
   return true;
 }

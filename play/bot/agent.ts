@@ -10,6 +10,7 @@ import { breakdown, evaluate } from './evaluate.ts';
 import { simulate } from './sim.ts';
 import { coversAttacker, exposed, tactical } from './tactical.ts';
 import { Search, type Budget, type Variant } from './search.ts';
+import { guideForSeat, rawDecision, type Neural } from './nn/guide.ts';
 import { seeded } from './random.ts';
 
 export function setupBudget(budget: Budget): Budget {
@@ -68,18 +69,27 @@ export function searchPolicy(
   budget: Budget,
   prior: Prior = trainingPrior(),
   uniform = false,
+  neural?: Neural,
 ): Policy {
+  if (neural && variant !== 'puct') throw new Error('Neural guidance requires PUCT');
   const name = variant === 'puct' ? 'PUCT ISMCTS' : 'Beam Expectimax';
   return {
-    name: uniform ? name + ' (uniform aspects)' : name,
+    name: neural
+      ? neural.raw
+        ? 'Raw Neural'
+        : name + ' neural ' + neural.alpha
+      : uniform
+        ? name + ' (uniform aspects)'
+        : name,
     create(setup) {
       const plan = profile(setup.own);
       const knowledge = new Knowledge(setup, prior, uniform);
+      const guide = neural && guideForSeat(knowledge, prior, neural, uniform);
       let replayIndex = 0;
       return {
         observe: view => knowledge.observe(view),
         acted: (view, move) => knowledge.acted(view, move),
-        sample: seatReader(knowledge),
+        sample: seatReader(knowledge, neural?.network.text),
         decide(turn: Turn): Answer {
           const start = performance.now();
           if (!turn.sample) throw new Error('Search requires a redacted world provider');
@@ -108,6 +118,7 @@ export function searchPolicy(
               ]);
             },
           };
+          if (neural?.raw) return rawDecision(guide!([first]), first, options(first, ctx));
           if (view.decision.kind === 'mulligan' && view.decision.options.length === 2)
             return openingChoice(first, ctx, rng, budget);
           const all = options(first, ctx);
@@ -157,7 +168,7 @@ export function searchPolicy(
             view.decision.kind === 'resource' &&
             view.decision.selection?.min === 2;
           const limit = opening ? setupBudget(budget) : budget;
-          const tree = new Search(worlds, ctx, limit, seed, start, cutoff);
+          const tree = new Search(worlds, ctx, limit, seed, start, cutoff, guide?.(worlds));
           const roots = tree.run(candidates, variant);
           const unused = unspent(first);
           const board =
@@ -222,6 +233,7 @@ export function searchPolicy(
           search.worlds = roots[0]!.worlds.length;
           return {
             move: roots[0]!.choice.move,
+            value: roots[0]!.value,
             nodes: tree.nodes + proof.nodes,
             search,
             reason:

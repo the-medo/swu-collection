@@ -3,8 +3,15 @@ import type { GameState, Trigger } from '../../engine/model.ts';
 import { opponent } from '../../engine/state.ts';
 import type { Projector } from '../../projection/projector.ts';
 import type { GameView } from '../../view/types.ts';
-import { inspectionIds, supply, type WorldReader } from '../determinize.ts';
+import { inspectionIds, seatInputs, supply, type WorldReader } from '../determinize.ts';
+import { encode } from '../nn/encode.ts';
+import { pack } from '../nn/wire.ts';
+import { profile, type Profile } from '../profile.ts';
+import { expand, type Deck } from './decks.ts';
+import { options } from '../moves.ts';
 import { seeded } from '../random.ts';
+
+const plans = new WeakMap<Deck, { plan: Profile; deck: string[] }>();
 
 // Additional differential check on the actual decision stream, including
 // suspensions. Keep owners, public resource exhaustion, deck composition,
@@ -130,5 +137,14 @@ export function auditHidden(
   const a = supply(reader, state, view, seeded(seed));
   const b = supply(reader, alternate, alt, seeded(seed));
   if (!isDeepStrictEqual(a, b)) throw new Error('Hidden mutation changed the decision world');
+  // Use one legal menu from the audited world, but encode the two original
+  // states directly. Redaction before this comparison would hide leaks.
+  const { own, belief, text } = seatInputs(reader);
+  if (!plans.has(own)) plans.set(own, { plan: profile(own), deck: expand(own) });
+  const { plan, deck } = plans.get(own)!;
+  const legal = options(a, { seat, profile: plan, names: [], avoid: new Set() }).map(c => c.move);
+  const tensors = (s: GameState) => pack(encode(s, seat, legal, deck, belief, text));
+  if (!tensors(state).equals(tensors(alternate)))
+    throw new Error('Hidden mutation changed seat tensors');
   return true;
 }

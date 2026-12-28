@@ -2,6 +2,7 @@ import type { GameState } from '../engine/model.ts';
 import { evaluate } from './evaluate.ts';
 import { input, options, rootChoices, type Choice, type Context } from './moves.ts';
 import { seeded } from './random.ts';
+import type { Guide } from './nn/guide.ts';
 import { simulate } from './sim.ts';
 
 export type Variant = 'beam' | 'puct';
@@ -15,6 +16,7 @@ type Node = {
   ply: number;
   world: number;
   next?: Choice[];
+  prior?: number[];
   children: Map<number, Node>;
 };
 type Root = {
@@ -60,6 +62,7 @@ export class Search {
     seed: number,
     start: number,
     private readonly replayAt?: Boundary,
+    private readonly guide?: Guide,
   ) {
     this.worlds = worlds;
     this.profile = ctx;
@@ -84,7 +87,9 @@ export class Search {
       world,
       value: s.result?.winner
         ? (s.result.winner === this.profile.seat ? 1 : -1) * (1 - 0.002 * ply)
-        : evaluate(s, this.profile.seat, this.profile.profile),
+        : this.guide?.alpha === 1
+          ? 0
+          : evaluate(s, this.profile.seat, this.profile.profile),
       children: new Map(),
     };
   }
@@ -197,7 +202,27 @@ export class Search {
     return (node.next = crowded ? rootChoices(node.s, choices, 10) : top);
   }
 
+  private infer(nodes: Node[]) {
+    const guide = this.guide;
+    if (!guide) return;
+    const pending = nodes.filter(n => !n.s.result && !n.prior);
+    for (let i = 0; i < pending.length; i += guide.batchSize) {
+      const group = pending.slice(i, i + guide.batchSize);
+      const output = guide.eval(
+        group.map(node => ({ s: node.s, world: node.world, choices: this.legal(node) })),
+      );
+      for (const [j, node] of group.entries()) {
+        const { value, prior } = output[j]!;
+        node.prior = prior;
+        // A terminal result outranks every network estimate.
+        node.value =
+          (1 - guide.alpha) * node.value + guide.alpha * Math.min(0.98, Math.max(-0.98, value));
+      }
+    }
+  }
+
   run(choices: Choice[], variant: Variant) {
+    if (this.guide && variant !== 'puct') throw new Error('Batched leaves require PUCT');
     const roots: Root[] = choices.map(choice => ({
       choice,
       worlds: [],
@@ -207,6 +232,7 @@ export class Search {
     }));
     // Compare every retained root on common worlds, with the same chance
     // stream at each ply. An incomplete stratum never biases a root mean.
+    const leaves: Node[] = [];
     for (const [w, s] of this.worlds.entries()) {
       const batch: Node[] = [];
       for (const c of choices) {
@@ -217,10 +243,18 @@ export class Search {
       for (const [i, node] of batch.entries()) {
         const root = roots[i]!;
         root.worlds.push(node);
-        root.values.push(node.value);
+        if (this.guide) leaves.push(node);
         root.visits++;
-        root.value = mean(root.values);
       }
+      // Flush whole batches as we go so inference counts against the
+      // deadline. Carry the remainder across world boundaries.
+      if (this.guide && leaves.length >= this.guide.batchSize)
+        this.infer(leaves.splice(0, leaves.length - (leaves.length % this.guide.batchSize)));
+    }
+    this.infer(leaves);
+    for (const root of roots) {
+      root.values = root.worlds.map(w => w.value);
+      root.value = mean(root.values);
     }
     if (variant === 'beam') this.beam(roots);
     else this.puct(roots);
@@ -301,8 +335,8 @@ export class Search {
   // Single-observer information-set PUCT. Aggregate statistics across
   // samples. Each descent only considers actions offered in that world.
   private puct(roots: Root[]) {
-    type Edge = { n: number; sum: number; next: Map<string, Edge> };
-    const edge = (n = 0, sum = 0): Edge => ({ n, sum, next: new Map() });
+    type Edge = { n: number; sum: number; pending: number; next: Map<string, Edge> };
+    const edge = (n = 0, sum = 0): Edge => ({ n, sum, pending: 0, next: new Map() });
     const tree = roots.map(r => edge(r.visits, r.value * r.visits));
     // At regroup or setup, a branch stopping just after our play can
     // look much better than one that includes the opponent's reply.
@@ -317,12 +351,15 @@ export class Search {
       return weights.map(w => 0.12 / moves.length + (0.88 * w) / total);
     };
     function select(edges: Edge[], p: number[], sign: number, fpu: number) {
-      const size = Math.sqrt(edges.reduce((t, e) => t + e.n, 1));
+      const size = Math.sqrt(edges.reduce((t, e) => t + e.n + e.pending, 1));
       let best = -Infinity,
         index = 0;
       for (const [i, e] of edges.entries()) {
-        const q = e.n ? e.sum / e.n : fpu;
-        const u = sign * q + (1.18 * p[i]! * size) / (1 + e.n);
+        // Each in-flight descent contributes a virtual loss to the
+        // selecting player, without modifying backed-up sums or visits.
+        const count = e.n + e.pending;
+        const q = count ? (e.sum - sign * e.pending) / count : fpu;
+        const u = sign * q + (1.18 * p[i]! * size) / (1 + count);
         if (u > best) {
           best = u;
           index = i;
@@ -330,7 +367,28 @@ export class Search {
       }
       return index;
     }
-    const rootPrior = prior(roots.map(r => r.choice));
+    const choices = roots.map(r => r.choice);
+    const rootPrior =
+      this.guide?.eval([{ s: this.worlds[0]!, world: 0, choices }])[0]!.prior ?? prior(choices);
+    type Descent = { node: Node; index: number; path: Edge[] };
+    const pending: Descent[] = [];
+    const backup = ({ node, index, path }: Descent) => {
+      let value = node.value;
+      if (samples) (samples[index]![node.world]![node.ply - 1] ??= []).push(value);
+      for (let j = path.length - 1; j >= 0; j--) {
+        const e = path[j]!;
+        if (this.guide) e.pending--;
+        e.n++;
+        e.sum += value;
+        if (!node.s.result) value *= 0.99;
+      }
+    };
+    const flush = () => {
+      if (!pending.length) return;
+      this.infer([...new Set(pending.map(d => d.node))]);
+      for (const d of pending) backup(d);
+      pending.length = 0;
+    };
     let checkFinish = this.profile.regroup;
     let unchanged = 0;
     for (let i = 0; !this.finished() && unchanged < 32; i++) {
@@ -339,7 +397,7 @@ export class Search {
       const root = roots[index]!;
       let current = tree[index]!;
       const path = [current];
-      let node = root.worlds[current.n % root.worlds.length]!;
+      let node = root.worlds[(current.n + current.pending) % root.worlds.length]!;
       while (!node.s.result && node.ply < 7 && !this.finished()) {
         const choices = this.legal(node);
         const sign = node.s.execution.decision!.playerId === this.profile.seat ? 1 : -1;
@@ -359,7 +417,7 @@ export class Search {
           }
           return child;
         });
-        const at = select(edges, prior(choices), sign, node.value);
+        const at = select(edges, node.prior ?? prior(choices), sign, node.value);
         current = edges[at]!;
         path.push(current);
         const expanded = node.children.has(at);
@@ -374,18 +432,19 @@ export class Search {
           checkFinish = false;
           this.checkFinish(roots, choices[at]!);
         }
-        if (!expanded) break;
+        // A sibling may have reserved this node, or checkFinish may
+        // have expanded it solely to test a terminal. Never descend
+        // through a nonterminal without its policy and value.
+        if (!expanded || (this.guide && !node.prior)) break;
       }
-      let value = node.value;
-      if (samples) (samples[index]![node.world]![node.ply - 1] ??= []).push(value);
-      for (let j = path.length - 1; j >= 0; j--) {
-        const e = path[j]!;
-        e.n++;
-        e.sum += value;
-        if (!node.s.result) value *= 0.99;
-      }
+      if (this.guide) {
+        for (const e of path) e.pending++;
+        pending.push({ node, index, path });
+        if (pending.length >= this.guide.batchSize) flush();
+      } else backup({ node, index, path });
       unchanged = this.nodes === before ? unchanged + 1 : 0;
     }
+    flush();
     for (const [i, r] of roots.entries()) {
       r.value = tree[i]!.sum / tree[i]!.n;
       r.visits = tree[i]!.n;

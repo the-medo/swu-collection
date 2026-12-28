@@ -1,0 +1,5 @@
+# Install torch separately to select the CPU or CUDA wheel.
+onnx==1.19.1
+onnxruntime==1.23.2
+numpy==2.3.4
+tokenizers==0.22.1

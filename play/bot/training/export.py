@@ -1,0 +1,109 @@
+"""Export a checkpoint or a reproducible architecture check. No validation games required."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import time
+import warnings
+
+import numpy as np
+import onnx
+import onnxruntime as ort
+from onnxruntime.quantization import QuantType, quantize_dynamic
+import torch
+
+from model import ARCH, CardNet
+from positions import LAYOUT, STORE, Position, collate, positions
+
+AXES = {"entities": {0: "b", 1: "n"}, "relations": {0: "b", 1: "n", 2: "n"},
+        "actions": {0: "b", 1: "a"}, "links": {0: "b", 1: "a"},
+        "picks": {0: "b", 1: "a", 2: "n"}, "policy": {0: "b", 1: "a"}, "value": {0: "b"}}
+
+
+def digest(file):
+    return hashlib.sha256(file.read_bytes()).hexdigest()
+
+
+def load_weights(model, path, text_hash):
+    data = torch.load(path, weights_only=True, map_location="cpu")
+    if (data.get("layout") != LAYOUT or data.get("arch") != ARCH or
+            data.get("variant") != model.variant or data.get("text") != text_hash):
+        raise ValueError("Incompatible checkpoint")
+    model.load_state_dict(data["model"])
+
+
+def export(model, out, rows, text_hash, checkpoint=None):
+    model.eval()
+    variant = model.variant
+    out.mkdir(exist_ok=True, parents=True)
+    fp, quant = out/"fp32.onnx", out/"int8.onnx"
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", category=DeprecationWarning)
+        torch.onnx.export(model, collate(rows[:8], variant), str(fp), input_names=list(Position._fields),
+                          output_names=["policy", "value"], dynamic_axes=AXES, opset_version=17,
+                          dynamo=False)
+    onnx.checker.check_model(str(fp))
+    quantize_dynamic(fp, quant, op_types_to_quantize=["MatMul", "Gemm"],
+                     weight_type=QuantType.QInt8, per_channel=True)
+    onnx.checker.check_model(str(quant))
+    opts = ort.SessionOptions()
+    opts.intra_op_num_threads = opts.inter_op_num_threads = 1
+    sessions = {p.stem: ort.InferenceSession(str(p), opts, providers=["CPUExecutionProvider"])
+                for p in (fp, quant)}
+    errors = {k: 0. for k in sessions}
+    matches = {k: 0 for k in sessions}
+    reference = []
+    with torch.inference_mode():
+        for i in range(0, len(rows), 8):
+            group = rows[i:i+8]
+            inputs = collate(group, variant)
+            policy, value = [t.numpy() for t in model(*inputs)]
+            for j, p in enumerate(group):
+                n = len(p.actions)
+                if (policy[j, n:] != -10000).any():
+                    raise ValueError("Unmasked padding")
+                reference.append([policy[j, :n].tolist(), value[j].tolist()])
+            for key, sess in sessions.items():
+                logits, wdl = sess.run(None, dict(zip(Position._fields, [t.numpy() for t in inputs])))
+                err = float(max(np.max(abs(policy-logits)), np.max(abs(value-wdl))))
+                if not np.isfinite(err):
+                    raise ValueError("Nonfinite prediction")
+                errors[key] = max(errors[key], err)
+                matches[key] += int((logits.argmax(1) == policy.argmax(1)).sum())
+    if errors["fp32"] >= 1e-4:
+        raise ValueError(f"FP32 parity failed {errors}")
+    (out/"reference.json").write_text(json.dumps(reference, allow_nan=False))
+    result = {"arch": ARCH, "variant": variant, "layout": LAYOUT, "text": text_hash,
+              "checkpoint": digest(checkpoint) if checkpoint else None,
+              "weights": {p.stem: digest(p) for p in (fp, quant)},
+              "parameters": sum(p.numel() for p in model.parameters()), "positions": len(rows),
+              "maxAbs": errors, "top1": {k: n/len(rows) for k,n in matches.items()}}
+    (out/"model.json").write_text(json.dumps(result, indent=2))
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("variant", choices=["A","B"])
+    parser.add_argument("--checkpoint", type=Path)
+    args = parser.parse_args()
+    torch.set_num_threads(1)
+    torch.manual_seed(423)
+    variant = args.variant
+    model = CardNet(variant)
+    check = STORE/"check"
+    text_hash = json.loads((STORE/"text/text.json").read_bytes())["hash"] if variant=="B" else None
+    out = check/variant
+    if args.checkpoint:
+        load_weights(model, args.checkpoint, text_hash)
+        out = args.checkpoint.parent/"export"
+    rows = list(positions((check/f"{variant}.swu").read_bytes()))
+    if len(rows) < 128:
+        raise ValueError("Make a real search corpus first")
+    start = time.monotonic()
+    report = export(model, out, rows, text_hash, args.checkpoint)
+    print(json.dumps({**report, "exportSec": time.monotonic()-start}))
+
+
+if __name__ == "__main__":
+    main()

@@ -14,24 +14,35 @@ import { simulationCopy } from './sim.ts';
 import { shuffled } from './random.ts';
 import { expand } from './eval/decks.ts';
 import { remainder } from './beliefs/posterior.ts';
+import type { FrozenText } from './nn/text.ts';
 import type { Knowledge } from './beliefs/knowledge.ts';
 
 // Policies may request a sampled world. Only a sampler constructed here
 // receives the authority. Arbitrary callbacks cannot observe host state.
 export type WorldReader = (authority: GameState, view: GameView, rng: RandomSource) => GameState;
-const readers = new WeakMap<WorldReader, { seat: string; knowledge: Knowledge }>();
+const readers = new WeakMap<
+  WorldReader,
+  { seat: string; knowledge: Knowledge; text?: FrozenText }
+>();
 export function observeInspection(reader: WorldReader, state: GameState, view: GameView) {
   const binding = readers.get(reader);
   if (!binding || binding.seat !== state.execution.decision?.playerId)
     throw new Error('Untrusted inspection');
   inspectionIds(state, binding.seat, view, binding.knowledge);
 }
-export function seatReader(knowledge: Knowledge): WorldReader {
+export function seatReader(knowledge: Knowledge, text?: FrozenText): WorldReader {
   const seat = knowledge.seat;
   const read: WorldReader = (authority, view, rng) =>
     determinizeForSeat(authority, seat, { knowledge, view }, rng);
-  readers.set(read, { seat, knowledge });
+  readers.set(read, { seat, knowledge, text });
   return read;
+}
+// Only seat-owned inputs for the differential encoder audit.
+export function seatInputs(read: WorldReader) {
+  const item = readers.get(read);
+  if (!item) throw new Error('Untrusted world reader');
+  const { own, beliefs } = item.knowledge;
+  return { own, belief: beliefs.expectedCopies(), text: item.text };
 }
 export function supply(read: WorldReader, authority: GameState, view: GameView, rng: RandomSource) {
   if (!readers.has(read)) throw new Error('Untrusted world reader');
