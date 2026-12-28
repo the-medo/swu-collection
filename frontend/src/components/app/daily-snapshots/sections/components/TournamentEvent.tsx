@@ -89,7 +89,8 @@ export function TournamentEventDetails({
           )}
         >
           <Flag countryCode={tournament.location as CountryCode} />
-          {tournament.location}
+          {/* Keep a stable sibling for the flag if page translation replaces the text. */}
+          <span>{tournament.location}</span>
         </span>
       )}
       {upcoming && <span>{formatDataById[tournament.format]?.name}</span>}

@@ -99,6 +99,7 @@ const split = (force: number, nonforce: number) => ({
 });
 let state: 'ready' | 'legacy-sections' | 'empty-sections' | 'empty' | 'error' | 'loading' = 'ready';
 let releaseLoading: (() => void) | undefined;
+const countriesReady = Promise.withResolvers<void>();
 function snapshot() {
   const empty = state === 'empty-sections';
   const zero = {
@@ -235,9 +236,15 @@ const server = Bun.serve({
       return Response.json({ homepageMode: 'snapshot' });
     if (pathname === '/api/user-settings') return Response.json({});
     if (pathname === '/api/tournament-weekends/live') return Response.json({ data: null });
-    if (pathname === '/api/world/countries') return Response.json({ countries: {} });
+    if (pathname === '/api/world/countries') {
+      await countriesReady.promise;
+      const flag = 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg"/>';
+      return Response.json({ countries: { FR: { code: 'FR', name: 'France', flag } } });
+    }
     if (pathname === '/api/deck')
       return Response.json({ data: [], pagination: { hasMore: false } });
+    if (pathname.startsWith('/api/user-albums/by-tournament/'))
+      return Response.json({ data: { albums: [], hasMore: false, nextCursor: null } });
     const detail = [...events, ...laterEvents].find(t => pathname === `/api/tournament/${t.id}`);
     if (detail)
       return Response.json({
@@ -389,6 +396,26 @@ async function checkPlacements(page: Page, columns: number) {
   }
 }
 try {
+  // Page translation can replace the country text before React inserts the flag.
+  const translated = await newPage();
+  const locations = translated.locator('.meta-event-location');
+  const locationCount = events.length + laterEvents.length;
+  await expect(locations).toHaveCount(locationCount);
+  await locations.evaluateAll(elements => {
+    for (const element of elements) {
+      const text = document.createTreeWalker(element, NodeFilter.SHOW_TEXT).nextNode()!;
+      const translation = document.createElement('font');
+      translation.textContent = 'France';
+      text.parentNode!.replaceChild(translation, text);
+    }
+  });
+  countriesReady.resolve();
+  await expect(locations.locator('img[alt="FR"]')).toHaveCount(locationCount);
+  await expect(locations).toHaveText(Array(locationCount).fill('France'));
+  // Let the parallel catalog download finish before closing this context.
+  await expect(translated.locator('.meta-popular-card')).toHaveCount(cards.length);
+  await translated.context().close();
+
   const page = await newPage();
   const meta = page.locator('#s-meta-share-2-weeks');
   await expect(meta.locator('.meta-share-donut svg')).toBeVisible();
@@ -775,6 +802,7 @@ try {
   state = 'legacy-sections';
   const cached = await newPage();
   await expect(cached.locator('#s-meta-share-2-weeks table')).toBeVisible();
+  await expect(cached.locator('.meta-popular-card')).toHaveCount(cards.length);
   await expect(cached.locator('#s-base-distribution, #s-force-vs-nonforce')).toHaveCount(0);
   await expect(cached.getByText('force-vs-nonforce', { exact: true })).toHaveCount(0);
   state = 'ready';
@@ -816,6 +844,7 @@ try {
   state = 'ready';
   await error.getByRole('button', { name: 'Try again' }).click();
   await expect(error.locator('#s-meta-share-2-weeks table')).toBeVisible();
+  await expect(error.locator('.meta-popular-card')).toHaveCount(cards.length);
   await error.context().close();
   state = 'loading';
   const loading = await newPage();
@@ -823,6 +852,7 @@ try {
   state = 'ready';
   releaseLoading?.();
   await expect(loading.locator('#s-meta-share-2-weeks table')).toBeVisible();
+  await expect(loading.locator('.meta-popular-card')).toHaveCount(cards.length);
   await loading.context().close();
   expect(errors).toEqual([]);
   console.log(
@@ -840,6 +870,7 @@ try {
   }
   throw error;
 } finally {
+  countriesReady.resolve();
   releaseLoading?.();
   await browser.close();
   server.stop(true);
