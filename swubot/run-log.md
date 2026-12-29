@@ -274,3 +274,15 @@ The independent final simulation gate matched both frozen traces and all 10,986 
 The final review found one test gap in concurrent quota scans. A child process now simulates two partial scans before success, three partial failures, and immediate overage. The added test leaves the arena source pin unchanged. After the addition, `bun run play:check` passed **4,064/4,064** tests and 94,580 assertions, including type and import checks. The demo, all 171 bot tests, 15 Python tests and 27 focused neural and pipeline tests passed. A comparison of 614 displayed report values against the validation and arena records found no discrepancies.
 
 **Human Checkpoint 2.** Keep `ef22785e` as the strength reference. Use A with blending as the next experimental baseline if approved. Hold cloud scale-up until repeated cancellations, the engine failures and a CUDA preflight are addressed. No weights were promoted. Sealed splits remained unopened. No Stage 4.2, cloud deployment, migration or UI work was started.
+
+## Session 2.5 · Engine failures
+
+Started at `6da91446`. The two-card Jango Fett / Kelleran Beq attack re-entered the power-count query through a Bounty filter that lost its evaluation guard. Passing the guard through the query resolves both the ordinary attack and a positive Bounty from Wanted.
+
+The saved failure for schedule 45232, train index 112 lacked commands. I verified the schedule hash, both tournament lists and chance seed 2159784169 against the successful retry. The saved 74-decision retry resourced Flarestar Attack Shuttle and ended with a win for B. Three isolated timed runs took 64, 102 and 83 decisions. Wall-clock search can change the moves even when the host seed is fixed.
+
+A reproducible branch starts with the retry's first 24 decisions. A resources Secretive Sage, B resources Craving Power, A deploys Fennec, and B attacks Axe Woves with Imperial Door Technician to remove his Shield. A plays Flarestar and attaches Advantage to Axe. B attacks Axe with shielded Latts Razzi. Axe takes two damage with three HP and loses the third HP when Advantage defeats itself. The previous engine reached an action with a lethally damaged unit and raised `Unsettled defeat`. This demonstrates a settlement ordering bug without any rollback. It cannot establish the exact unrecorded line.
+
+The 1.6 engine now settles after the whole removal instruction, including Shield removal before Saboteur combat and Piercing Shot damage. The 35-input branch replays with Axe defeated. All five new 1.6 cases failed on the old code. The independent read-only review requested explicit 1.5 Shield coverage. Both added cases preserve the prior damage ordering, and the follow-up review had no actionable findings.
+
+`bun run play:check` passed **4,071/4,071** tests and 94,608 assertions including type, boundary and retained-history checks. The demo replay, coverage, schema check, both frozen traces and 100-game LocalGame comparison passed. All 10,986 decisions, 825 forced choices and 428 random requests matched. The catalog pin and all 2,559 card definitions are unchanged.
