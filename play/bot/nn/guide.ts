@@ -9,11 +9,21 @@ import type { Choice } from '../moves.ts';
 import { encode } from './encode.ts';
 import type { Network, Prediction } from './network.ts';
 
-export type Neural = { network: Network; raw?: boolean; alpha: number; batchSize?: number };
+// Matched timed search (search-bench.ts) is more representative than
+// padding unrelated positions from the export corpus into the same batch.
+export const cpuBatchSize = 8;
+export type Neural = {
+  network: Network;
+  raw?: boolean;
+  alpha: number;
+  batchSize?: number;
+  virtualMean?: boolean;
+};
 type Leaf = { s: GameState; world: number; choices: Choice[] };
 export type Guide = {
   alpha: number;
   batchSize: number;
+  virtualMean?: boolean;
   eval(rows: Leaf[]): Prediction[];
 };
 
@@ -33,7 +43,7 @@ function sampledList(s: GameState, seat: string) {
 export function guideForSeat(
   k: Knowledge,
   prior: Prior,
-  { network, alpha, batchSize = 8 }: Neural,
+  { network, alpha, batchSize = cpuBatchSize, virtualMean = true }: Neural,
   uniform = false,
 ) {
   if (
@@ -78,6 +88,7 @@ export function guideForSeat(
     return {
       alpha,
       batchSize,
+      virtualMean,
       eval(rows) {
         const inputs = rows.map(({ s, world, choices }) => {
           const actor = s.execution.decision!.playerId;

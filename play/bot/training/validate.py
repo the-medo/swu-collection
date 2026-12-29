@@ -1,4 +1,4 @@
-"""Paired validation. Never select checkpoints or fit transformations on these samples."""
+"""Report terminal development metrics for the selected AST model or matched A/B runs."""
 import argparse
 from collections import defaultdict
 import json
@@ -7,6 +7,7 @@ import numpy as np
 import torch
 
 from export import restore, snapshot
+from calibration import criterion, measure
 from model import CardNet
 from positions import STORE, collate
 from shards import Dataset, VALIDATION, kinds, name
@@ -67,7 +68,8 @@ def validate(run, part, checkpoints):
     for data, state in zip(datasets, checkpoints):
         model = CardNet(data.variant)
         restore(model, state, data.text)
-        if state["plan"] != data.plan:
+        if (state["plan"] != data.plan or
+                (state.get("validation") and state["validation"][part] != data.hash)):
             raise ValueError("Wrong validation cohort")
         models.append(model.eval())
     results = defaultdict(Metrics)
@@ -93,25 +95,71 @@ def validate(run, part, checkpoints):
             "metrics": {k: results[k].result() for k in sorted(results)}}
 
 
+def selected(run, checkpoint):
+    data, pin = snapshot(checkpoint)
+    if not data.get("validation") or not data.get("complete"):
+        raise ValueError("Expected a complete validation-selected model")
+    model = CardNet("A")
+    restore(model, data, None)
+    metrics = {}
+    for part in VALIDATION:
+        cohort = Dataset(run, "A", part)
+        if cohort.hash != data["validation"][part]:
+            raise ValueError("Wrong validation cohort")
+        metrics[part] = measure(model, cohort, torch.device("cpu"))
+    return dict(checkpoint=pin, epoch=data["best"]["epoch"], step=data["best"]["step"],
+                score=criterion(metrics), validation=metrics)
+
+
+def matched_steps(config):
+    steps = []
+    for data in config:
+        if data.get("validation"):
+            chosen = (data.get("best") or {}).get("step", 0)
+            if not data.get("complete") or not 0 < chosen <= data["step"] <= data["steps"]:
+                raise ValueError("Incomplete checkpoint selection")
+        else:
+            chosen = data["step"]
+            if not chosen or chosen != data["steps"]:
+                raise ValueError("Both learners must complete their training schedules")
+        steps.append(chosen)
+    keys = ["dataset", "plan", "selection", "layout", "steps", "batch", "epochs", "lr", "seed", "loss"]
+    if any(c.get("validation") for c in config):
+        keys += ["blend", "smoothing", "decay", "patience", "validation"]
+    if any(c.get("openingPrior") for c in config):
+        keys.append("openingPrior")
+    for key in keys:
+        if any(key not in c for c in config) or config[0][key] != config[1][key]:
+            raise ValueError(f"The two checkpoints differ in {key}")
+    return steps
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--run", required=True)
     parser.add_argument("--a", required=True)
-    parser.add_argument("--b", required=True)
+    other = parser.add_mutually_exclusive_group(required=True)
+    other.add_argument("--b")
+    other.add_argument("--a-only", action="store_true")
     parser.add_argument("--threads", type=int, default=6)
     args = parser.parse_args()
     if not 1 <= args.threads <= 8:
         raise ValueError("Invalid thread count")
     torch.set_num_threads(args.threads)
     torch.set_num_interop_threads(1)
+    if args.a_only:
+        directory = STORE/"models"/name(args.a)
+        result = selected(args.run, directory/"latest.pt")
+        report = json.dumps(result, allow_nan=False)
+        (directory/"validation.json").write_text(report+"\n")
+        print(report)
+        return
     checkpoints = [STORE/"models"/name(v)/"latest.pt" for v in (args.a, args.b)]
     config, pins = zip(*(snapshot(file) for file in checkpoints))
-    if any(not c["step"] or c["step"] != c["steps"] for c in config):
-        raise ValueError("Both learners must complete their training schedules")
-    for key in ["dataset", "plan", "selection", "layout", "step", "steps", "batch", "epochs", "lr", "seed", "loss"]:
-        if config[0][key] != config[1][key]:
-            raise ValueError(f"The two checkpoints differ in {key}")
-    output = {"weights": pins, "step": config[0]["step"]}
+    steps = matched_steps(config)
+    output = {"weights": pins, "selectedSteps": steps}
+    if steps[0] == steps[1]:
+        output["step"] = steps[0]
     for part in VALIDATION:
         output[part] = validate(args.run, part, config)
         print(json.dumps({part: output[part]["metrics"]["all"]}, allow_nan=False))

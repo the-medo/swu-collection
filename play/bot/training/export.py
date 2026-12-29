@@ -13,7 +13,7 @@ import onnxruntime as ort
 from onnxruntime.quantization import QuantType, quantize_dynamic
 import torch
 
-from model import ARCH, CardNet
+from model import ARCH, CardNet, OPENING_PRIOR
 from positions import LAYOUT, STORE, Position, collate, positions
 
 AXES = {"entities": {0: "b", 1: "n"}, "relations": {0: "b", 1: "n", 2: "n"},
@@ -42,9 +42,29 @@ def restore(model, data, text_hash):
     if (data.get("layout") != LAYOUT or data.get("arch") != ARCH or
             data.get("variant") != model.variant or data.get("text") != text_hash):
         raise ValueError("Incompatible checkpoint")
-    model.load_state_dict(data["model"])
+    if data.get("openingPrior") not in (None, OPENING_PRIOR):
+        raise ValueError("Unknown value prior")
+    if data.get("policyParent") and not data.get("policyAccepted"):
+        raise ValueError("Unselected policy refinement. Retain the parent model")
+    model.opening_prior = data.get("openingPrior") == OPENING_PRIOR
+    best = data.get("best")
+    if data.get("validation") and (not data.get("complete") or not best or
+                                    not 0 < best["step"] <= data["step"] <= data["steps"]):
+        raise ValueError("Incomplete or invalid selected checkpoint")
+    model.load_state_dict(best["model"] if best else data["model"])
     keys = ("dataset", "plan", "selection", "seed", "batch", "lr", "epochs", "step", "steps", "loss")
-    return {k: data[k] for k in keys} if all(k in data for k in keys) else None
+    if not all(k in data for k in keys):
+        return None
+    training = {k: data[k] for k in keys}
+    if model.opening_prior:
+        training["openingPrior"] = OPENING_PRIOR
+    if "policyParent" in data:
+        training["policyParent"] = data["policyParent"]
+    if best:
+        training.update({k: data[k] for k in ("blend", "smoothing", "decay", "patience",
+                                               "validation", "complete")})
+        training.update(selectedStep=best["step"], selectedEpoch=best["epoch"])
+    return training
 
 
 def export(model, out, rows, text_hash, checkpoint_hash=None, training=None):

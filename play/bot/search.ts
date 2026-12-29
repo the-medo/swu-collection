@@ -29,6 +29,20 @@ type Root = {
 };
 const mean = (values: number[]) => values.reduce((sum, n) => sum + n, 0) / values.length;
 
+// Pending visits consume exploration mass. An observed edge keeps its
+// empirical mean until the batch returns. A fresh pending leaf takes a
+// virtual loss from the mover's perspective to prevent duplicate work.
+export function reservationValue(
+  e: { n: number; sum: number; pending: number },
+  sign: number,
+  fpu: number,
+  virtualMean: boolean,
+) {
+  if (!e.n && !e.pending) return fpu;
+  if (virtualMean && e.n) return e.sum / e.n;
+  return (e.sum - sign * e.pending) / (e.n + e.pending);
+}
+
 const settled = (s: GameState) => s.result || s.execution.decision?.kind === 'action';
 
 // Exploit rollback can return to the same nested declaration. Exclude
@@ -357,15 +371,14 @@ export class Search {
       const total = weights.reduce((a, b) => a + b, 0);
       return weights.map(w => 0.12 / moves.length + (0.88 * w) / total);
     };
+    const virtualMean = this.guide?.virtualMean ?? true;
     function select(edges: Edge[], p: number[], sign: number, fpu: number) {
       const size = Math.sqrt(edges.reduce((t, e) => t + e.n + e.pending, 1));
       let best = -Infinity,
         index = 0;
       for (const [i, e] of edges.entries()) {
-        // Each in-flight descent contributes a virtual loss to the
-        // selecting player, without modifying backed-up sums or visits.
         const count = e.n + e.pending;
-        const q = count ? (e.sum - sign * e.pending) / count : fpu;
+        const q = reservationValue(e, sign, fpu, virtualMean);
         const u = sign * q + (1.18 * p[i]! * size) / (1 + count);
         if (u > best) {
           best = u;
@@ -453,6 +466,7 @@ export class Search {
     }
     flush();
     for (const [i, r] of roots.entries()) {
+      if (tree[i]!.pending) throw new Error('Pending PUCT visit after final flush');
       r.value = tree[i]!.sum / tree[i]!.n;
       r.visits = tree[i]!.n;
     }

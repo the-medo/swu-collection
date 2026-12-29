@@ -33,21 +33,68 @@ function directory(path: string) {
   if (realpathSync(path) !== path) throw new Error('Refusing linked arena output');
 }
 
-function cells(names: Record<Model, string>) {
+// Compare the schedule and objective, including development manifest pins.
+// The two selected epochs and stopping times are outcomes of that schedule.
+export function trainingPlan(training: Record<string, unknown>) {
+  const { step, selectedStep, selectedEpoch, ...plan } = training;
+  const { steps, validation, complete, epochs } = plan;
+  if (
+    !(
+      typeof step === 'number' &&
+      Number.isSafeInteger(step) &&
+      step > 0 &&
+      typeof steps === 'number' &&
+      Number.isSafeInteger(steps) &&
+      step <= steps
+    )
+  )
+    throw new Error('Invalid training schedule');
+  if (!validation) {
+    if (step !== steps || selectedEpoch !== undefined || selectedStep !== undefined)
+      throw new Error('Incomplete training schedule');
+    return plan;
+  }
+  if (
+    !(
+      complete === true &&
+      typeof validation === 'object' &&
+      'val-seen-leaders' in validation &&
+      'val-unseen-cards' in validation &&
+      typeof selectedEpoch === 'number' &&
+      Number.isSafeInteger(selectedEpoch) &&
+      selectedEpoch > 0 &&
+      typeof epochs === 'number' &&
+      Number.isSafeInteger(epochs) &&
+      epochs >= selectedEpoch &&
+      typeof selectedStep === 'number' &&
+      Number.isSafeInteger(selectedStep) &&
+      selectedStep > 0 &&
+      selectedStep <= step &&
+      selectedStep * epochs === steps * selectedEpoch
+    )
+  )
+    throw new Error('Incomplete checkpoint selection');
+  return plan;
+}
+
+function cells(names: { A: string; B?: string }) {
   const cells: Cell[] = [];
   let training: unknown;
-  for (const variant of ['A', 'B'] as const) {
+  for (const variant of (names.B === undefined ? ['A'] : ['A', 'B']) as Model[]) {
     const name = names[variant];
-    if (!valid(name)) throw new Error('Bad model name');
+    if (!name || !valid(name)) throw new Error('Bad model name');
     const meta = read(join(storage, 'models', name, 'export', 'model.json'));
-    if (variant === 'A') training = meta.training;
-    if (
-      meta.variant !== variant ||
-      !meta.checkpoint ||
-      !meta.training?.step ||
-      meta.training.step !== meta.training.steps ||
-      !isDeepStrictEqual(training, meta.training)
-    )
+    if (names.B === undefined || meta.training?.validation) {
+      const checkpoint = join(storage, 'models', name, 'latest.pt');
+      if (
+        realpathSync(checkpoint) !== checkpoint ||
+        sha(readFileSync(checkpoint)) !== meta.checkpoint
+      )
+        throw new Error('Unmatched checkpoint');
+    }
+    const plan = trainingPlan(meta.training ?? {});
+    if (variant === 'A') training = plan;
+    if (meta.variant !== variant || !meta.checkpoint || !isDeepStrictEqual(training, plan))
       throw new Error('Use trained, matched model exports');
     for (const mode of ['raw', 'pure', 'blend'] as const) {
       const raw = mode === 'raw';
@@ -200,6 +247,7 @@ async function main() {
       run: { type: 'string' },
       a: { type: 'string' },
       b: { type: 'string' },
+      'a-only': { type: 'boolean' },
       seed: { type: 'string', default: '78133' },
       workers: { type: 'string', default: '6' },
       pairs: { type: 'string', default: '146' },
@@ -217,7 +265,7 @@ async function main() {
   if (
     !v.run ||
     !v.a ||
-    !v.b ||
+    (v['a-only'] ? v.b !== undefined : !v.b) ||
     !valid(v.run) ||
     ![seed, workers, pairs, controls, deadline].every(Number.isSafeInteger) ||
     workers < 1 ||
@@ -227,7 +275,7 @@ async function main() {
     controls < 12 ||
     controls > 146
   )
-    throw new Error('Expected run name, A, B and valid arena limits');
+    throw new Error('Expected run name, A, either --b or --a-only, and valid arena limits');
   capacity(800_000_000);
   const runs = join(storage, 'arena'),
     dir = join(runs, v.run);

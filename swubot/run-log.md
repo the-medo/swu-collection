@@ -306,3 +306,96 @@ The five reduced tests recreate the acting leader, base, card, relevant prompt a
 All 22 previously unfinished schedules completed in 1,842 commands with **zero cutoffs, zero errors and zero hidden-state failures in 1,053 checks**. Seventeen cancellations remained legal. The longest game took 104 commands. The earlier engine archive also matched all 61 replay inputs and 371 suspended continuations in fresh processes.
 
 `bun run play:check` passed **4,078/4,078** tests. The final focused run passed 178 bot tests and 6,874 assertions, including the added distinction between a renumbered scheduled effect and a changed scheduled round. The demo, type check and independent read-only review with follow-up passed.
+
+## Session 2.5 · AST value calibration and search
+
+The audited `s2-smoke` cohort is unchanged. The same 3,150 games supplied 310,295 training rows across 69 shards. Of these, 271,672 have a signed teacher value and a positive visit count. On searched rows we mix the chooser's terminal WDL with win and loss masses `(1+Q)/2` and `(1-Q)/2`. Only actual outcomes contribute draw mass before 2% uniform smoothing. AdamW decay is 0.03. No data were regenerated for this comparison.
+
+The screen gave each arm two epochs on the same eight-epoch learning-rate schedule, batch 128, seed 15327. Lower scores win. We average `0.9 × Brier + 0.1 × setup Brier + 0.2 × value CE + 0.25 × policy CE` equally across the two validation cohorts. Forced and singleton offers are excluded from evaluation. Metrics below are ordered by seen leaders then unseen cards.
+
+| Q mass | Epoch | Score | Brier | Setup Brier | ECE |
+| ---: | ---: | ---: | --- | --- | --- |
+| 0.0 | 1 | 1.08833 | 0.5390 / 0.5438 | 0.6644 / 0.6540 | 0.2060 / 0.2145 |
+| 0.0 | 2 | 1.26920 | 0.6265 / 0.6688 | 0.7812 / 0.7878 | 0.2830 / 0.3002 |
+| 0.3 | 1 | 0.95514 | 0.4692 / 0.4428 | 0.5443 / 0.5257 | 0.1494 / 0.1317 |
+| 0.3 | 2 | 0.94354 | 0.4391 / 0.4521 | 0.5516 / 0.5440 | 0.1259 / 0.1306 |
+| 0.5 | 1 | 0.86294 | 0.3754 / 0.3862 | 0.5118 / 0.5164 | 0.0516 / 0.0558 |
+| 0.5 | 2 | 0.86311 | 0.3789 / 0.3859 | 0.5418 / 0.5001 | 0.0698 / 0.0640 |
+| 0.5 | 3 | 0.87378 | 0.3642 / 0.4186 | 0.5234 / 0.5244 | 0.0560 / 0.0862 |
+
+Only the 50% arm resumed, at step 4,912. Its second consecutive stale epoch stopped optimization at step 7,368. The checkpoint retains the first epoch's weights separately from the last optimizer state. The ablation and resume took 1,389.1 seconds in total.
+
+At setup, mean absolute teacher Q on the training data was 0.146, rising to 0.630 by round eight. A fixed prior retaining 20% of the win-minus-loss margin at setup and tapering off by turn seven hurt overall Brier on both splits, so we discarded it. Limiting that adjustment to setup lowered both overall and setup Brier on both splits and preserved draw probabilities. Every other phase keeps its original logits. The new inference artifact pins its parent.
+
+Selecting early cost 1.08 and 1.44 percentage points of top-choice agreement against the Session 2 model. We froze the encoder, value and auxiliary weights, then gave only the policy head three more epochs, with peak learning rate 0.00025. The process resumed from step 3,383. An independent tensor comparison found that only the six policy tensors changed. Agreement rose from 53.91% / 53.13% through 55.24% / 54.30% and 56.06% / 55.16% to 56.28% / 55.43%. Policy CE fell from 1.4242 / 1.4211 to 1.4154 / 1.4112. A refinement must beat its parent on both measures on each split, preserve Brier and improve the selection score. The final model passed. This took another 334.7 seconds, for **28 min 44 s** of combined training and validation in the learners. The entire window including intervening reviews and checks lasted under 34 minutes.
+
+| Validation metric | Session 2 A seen | Selected A seen | Session 2 A unseen | Selected A unseen |
+| --- | ---: | ---: | ---: | ---: |
+| Overall Brier | 0.4164 | 0.3746 | 0.4322 | 0.3854 |
+| Setup resource Brier | 0.5761 | 0.4920 | 0.5362 | 0.4918 |
+| Mulligan Brier | 0.5813 | 0.4905 | 0.5556 | 0.4911 |
+| Overall ECE | 0.1140 | 0.0467 | 0.1287 | 0.0487 |
+| Top choice | 54.99% | 56.28% | 54.58% | 55.43% |
+| Policy CE | 1.4222 | 1.4154 | 1.4178 | 1.4112 |
+| Setup top choice | 52.73% | 60.55% | 52.34% | 62.89% |
+
+Across 5,000 paired whole-game bootstrap resamples, overall top-choice gains were +1.29 pp [0.63, 1.92] and +0.85 pp [0.14, 1.56]. Overall Brier differences were −0.0418 [−0.0931, 0.0084] and −0.0469 [−0.1032, 0.0064]. Both Brier intervals include zero. These are development results on the 12,011 and 11,840 decision rows used for selection. The sealed partitions stayed closed.
+
+The final `s25-A-policy` FP32 export has SHA-256 `fcf7744ad839a7ca1493c957f19a013e655d726d5026379c2f50475bcc87a935`. Maximum absolute logit error was 0.00000477 over 256 reference positions. At row 237, two actions separated by 0.000000179 in PyTorch reversed order by 0.000000060 in ONNX at both batch sizes. The remaining 255 top choices matched. INT8 reached 0.17672 maximum error. The arena uses FP32 throughout.
+
+### CPU search
+
+The native corpus mixes differently sized positions. In a serial comparison, CPU 0 measured 0.389 / 0.458 ms per row at batch 1 / 8 for Session 2 A and 0.389 / 0.474 for the new model. On CPU 5, in reverse order, the new model measured 0.551 / 0.640 and Session 2 A measured 0.523 / 0.643. The CPU 5 batched corpus missed 0.6 ms per row for both models. End-to-end search groups leaves from the same decision. Less padding and fewer inference calls change the ordering.
+
+The timed probe rotates all four batch sizes through the same 40 searched action turns from eight Greedy-driven validation games. It includes the cost of the proof, selection, simulation, model and backup. The model CPU is single-threaded. All settings use the same 50% value blend.
+
+| Batch | Visits/s, 300 ms | Depth | ms/neural row | Visits/s, 1,000 ms | Depth | ms/neural row |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 375.87 | 4.900 | 0.592 | 388.84 | 6.150 | 0.621 |
+| 2 | 390.35 | 5.000 | 0.503 | 406.68 | 6.175 | 0.530 |
+| 4 | 408.08 | 5.000 | 0.439 | 430.19 | 6.200 | 0.453 |
+| 8 | 422.76 | 5.000 | 0.408 | 448.57 | 6.200 | 0.410 |
+
+We kept batches of eight. Reducing the batch for later descents alone lost throughput. A reserved visit now consumes exploration mass while keeping the observed mean on a visited edge. A fresh edge still uses virtual loss. On the old checkpoint, a paired 40-turn check moved mean depth from 4.425 to 4.850 at 300 ms and from 6.075 to 6.225 at 1,000 ms. These are probe depths. The arena covers every searched decision including setup and prompts.
+
+The full suite passed **4,080/4,080** tests, 94,761 assertions, both type checks and the import boundary check. The demo, 180 bot tests, 29 focused neural tests, 22 Python tests, both frozen hashes and the independent 100-game comparison passed. All 10,986 choices, 825 forced decisions and 428 random requests matched. Local read-only Claude Code review and follow-ups cleared checkpoint pairing, virtual reservations, opening calibration, export, policy selection and interruption recovery.
+
+### Interrupted controls and the borrowed Pilot trigger
+
+The first evaluation, `s25-arena`, stopped after 28 saved control pairs and 4,580 hidden-position comparisons. No rated matches had finished. It contained 54 completed games, one timeout and one engine error. We retained the failed run separately. No individual score was retried or replaced.
+
+* A 1,000-work blend mirror at seed 3566314855 exceeded five seconds at command 205 in round 16. The same 298-visit decision took 2.55 s on an isolated core. A later decision in that diagnostic exceeded the limit when a newly launched worker shared the core. Alternate object copying, a shared read cache and their combination took 11.30, 11.25 and 11.77 s against 11.04 s over the same nine late-game choices. We discarded all three. Four arena workers on CPUs 0–3 leave CPUs 4–5 for validation. Both fresh mirrors finished in 244 commands with the original completed game's digest. The affected decision took 2.35 s. The work allowance and five-second timeout stayed fixed.
+* At seed 1230351361, seat B, the 1,000 ms pure agent encountered an invalid attachment during simulation against Greedy. The saved boundaries reproduced all 75 preceding commands with digest `674bc4c5802e8812ba2b951ea6f7ae0c744b831edceb126acc8019f5e3aa43b6`. Vernestra gained Poe's When Played ability and created an X-wing. The holder lacked a printed upgrade profile. Crossfire 1.6.0 now checks that profile before offering or resolving self-attachment. The new checkpoint regression keeps the X-wing and leaves Vernestra on the ground. A fixed-boundary probe reached the next command with 27 invalid offers suppressed. The 84 focused tests passed.
+
+After this correction, `play:check` passed **4,081/4,081** tests and 94,768 assertions. Both historical digests, the demo and the independent 100-game parity check passed again. The focused read-only Claude Code review reported no actionable findings.
+
+### Intermediate arena design
+
+At the requested reduction to **48 pairs** per split and configuration, the corrected run had completed 20 mirror pairs and 128 Greedy pairs. No scored game had been saved. A previous SIGTERM had interrupted it at 105 pairs. We verified all 105 receipts on recovery. We checked the schedules, decks, chance seeds, actor source, policies, baseline modules and manifests before carrying the 148 control pairs into `s25-intermediate`. All 148 files matched byte-for-byte. The repeated tactical and hidden-information checks agreed on every outcome. The fresh configuration has SHA-256 `891b933aa3407b4e6ef32c6d2e6b2461de40f9d582354ea917a67d0851bbfe52`.
+
+The 960 main games use exactly the first 48 pairs of each Session 2 schedule at seed 78133. All 552 controls remain, with two mirror pairs in every cell and 32 Greedy pairs in each searched cell. The raw matches themselves supply their Greedy control. The timed portion uses six pinned workers. The smaller sample changes the historical comparison. The previous A blend at 1,000 ms on seen leaders scored 41/96 (42.71%) on this prefix, versus 46.23% on all 146 pairs. At 300 ms on unseen cards it scored 46/96 (47.92%) versus 46.92% on all 146 pairs. We compare paired differences on matching decks and chance seeds, keeping the full historical targets visible separately.
+
+### Intermediate arena results
+
+All **1,512/1,512** games finished with **zero cutoffs, timeouts, illegal commands, errors or fallbacks**. The host audited 74,632 main positions, 20,386 Greedy control positions and 4,988 mirror positions without a hidden-information discrepancy. The ten selected losses reproduced 1,283 commands and 1,052 further hidden checks. The intermediate process took 8,819 seconds. Including the earlier corrected controls and transition, the elapsed time was 11,493 seconds. A separate `--report` check passed. All 148 carried-over receipts retained their original hashes.
+
+Scores are wins out of 96 games. There were no draws. Each interval below is a 95% bootstrap interval for the **difference** in percentage points against Session 2 A, resampling whole seat pairs 5,000 times. Raw plays Greedy-Script. The other rows play the pinned `ef22785e` heuristic on the shared corrected engine. Each Greedy percentage uses 64 separate control games for a searched policy and the main series for raw.
+
+| Split | Policy and ms | Score | Paired change in pp [95% interval] | Greedy | Depth A / opponent | Controls |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| Seen | Raw | 66 (68.75%) | +1.04 [−8.33, 10.42] | 68.75% | — | Greedy and tactics failed |
+| Seen | Pure 300 | 25 (26.04%) | +1.04 [−9.38, 11.46] | 82.81% | 3.73 / 4.11 | Greedy failed |
+| Seen | Pure 1,000 | 30 (31.25%) | −1.04 [−10.42, 8.33] | 95.31% | 5.16 / 5.46 | Passed |
+| Seen | Blend 300 | 44 (45.83%) | +6.25 [−5.21, 17.71] | 95.31% | 3.65 / 4.08 | Passed |
+| Seen | Blend 1,000 | 43 (44.79%) | +2.08 [−8.33, 12.50] | 96.88% | 5.06 / 5.50 | Passed |
+| Unseen | Raw | 60 (62.50%) | −10.87 [−19.57, −2.17]† | 62.50% | — | Greedy and tactics failed |
+| Unseen | Pure 300 | 35 (36.46%) | +11.46 [0.00, 21.88] | 82.81% | 4.02 / 4.28 | Greedy failed |
+| Unseen | Pure 1,000 | 28 (29.17%) | −7.29 [−17.71, 3.12] | 85.94% | 5.06 / 5.27 | Greedy failed |
+| Unseen | Blend 300 | 42 (43.75%) | −4.17 [−14.58, 6.25] | 93.75% | 3.80 / 4.20 | Passed |
+| Unseen | Blend 1,000 | 40 (41.67%) | −1.04 [−10.42, 8.33] | 96.88% | 4.92 / 5.30 | Passed |
+
+† Two historical raw games were cut off. The paired change is diagnostic over the 46 common complete pairs, 58/92 against 68/92. Every current score includes all 96 games.
+
+All mirrors had complementary scores and identical command digests. Both searched approaches passed 128/128 One-HP pairs, all six chains and hidden-information invariance at both times. Raw passed invariance, 2/128 One-HP pairs and five chains. Only the blend passed every control on both splits at both times.
+
+**Keep the heuristic as the competitive baseline.** The supervised learner improved calibration and policy agreement. Search did not establish a strength gain. Averaging the two blend budgets within each roster pair gave +4.17 pp [−4.69, 13.02] on seen leaders and −2.60 pp [−9.90, 4.69] on unseen cards. The best current scores missed the original 46.23% and 46.92% marks. Blend depth at 300 ms moved from 3.63 to 3.65 and from 3.65 to 3.80 on these paired rosters. Only pure 300 on unseen cards cleared four plies over full games. The early-action speed probe overestimated typical depth. Use the export to exercise the iteration pipeline under the unchanged gates. No arena result here authorizes a promotion or a cloud launch.

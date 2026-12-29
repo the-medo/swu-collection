@@ -6,6 +6,20 @@ from positions import ACTION, AST, FULL, LAYOUT
 
 D, HEADS, FF = 128, 4, 320
 ARCH = "entity-128x2-v1"
+OPENING_PRIOR = "setup-shrinkage-v1"
+
+
+def opening_logits(value, entities):
+    """Shrink the signed score toward even odds while retaining the draw mass.
+
+    In the training corpus, mean |Q| at setup was about a fifth of its
+    late-game level. Use that prior only on the global setup flag (slot 6).
+    Preserve the logits verbatim during play and regroup.
+    """
+    win, draw, loss = value.float().softmax(1).split(1, dim=1)
+    shift = (win - loss) * .4
+    adjusted = torch.cat((win - shift, draw, loss + shift), dim=1).clamp_min(1e-20).log()
+    return torch.where(entities[:, 0, 6:7] > .5, adjusted, value)
 
 
 class Block(nn.Module):
@@ -28,6 +42,7 @@ class CardNet(nn.Module):
     def __init__(self, variant):
         super().__init__()
         self.variant = variant
+        self.opening_prior = False
         self.project = nn.Linear(AST, D)
         self.relation = nn.Embedding(LAYOUT["relations"], HEADS)
         nn.init.normal_(self.relation.weight, std=0.1)
@@ -65,7 +80,10 @@ class CardNet(nn.Module):
         policy = self.policy(candidates).squeeze(-1).masked_fill(actions[:, :, 0] == 0, -10000)
         pooled = (x * valid.unsqueeze(-1)).sum(1) / valid.sum(1, keepdim=True)
         context = self.pool(torch.cat((x[:, :4].reshape(b, 4*D), pooled), dim=1))
-        outputs = (policy, self.wdl(context))  # win, draw, loss for the chooser
+        value = self.wdl(context)  # win, draw, loss for the chooser
+        if self.opening_prior and not self.training:
+            value = opening_logits(value, entities)
+        outputs = (policy, value)
         if self.training:
             return (*outputs, self.aux(context))
         return outputs
