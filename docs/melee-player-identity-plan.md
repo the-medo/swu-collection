@@ -55,14 +55,60 @@ The importer reuses existing Melee responses. Explicit history refreshes check t
 
 ## 2. Run the historical lookup on this machine
 
-Build a Bun CLI under `scripts/` with separate inventory, pilot, resume, status and export operations. These operations are proposed. Inventory reads only the verified local worktree database. The fetch worker needs no database credentials, session cookies or production access. Keep its private state outside the checkout under the user's local state directory, with owner-only permissions.
+### Prepare a private queue offline
 
-- **Inventory** — snapshot eligible imported event IDs and decklist GUIDs, deduplicate requests, report missing/ambiguous keys and record the source generation and parser version. Allow date, event and maximum-request limits. Default to an offline count. Skip already completed keys when refreshing the inventory.
-- **Pilot** — start with 100 decklists spread across seasons, including a known rename if available. Compare a small sample with public profiles or event player details through the same limiter. Review mismatches, missing authors, duplicate accounts within one event, response latency and throttling. Stop on contradictory evidence or a changed page layout. Record the measured success rate before expanding.
-- **Collection** — one process lock and one request in flight. Start with a conservative wait of 3 seconds plus 0–1 second of jitter after each response, including retries. Restrict requests to fixed Melee URLs, bound time and response size, and refuse redirects. At 62,174 lookups the average waiting time alone is about **60 hours**. Allow several days with network latency, breaks and retries.
-- **Backoff** — honor `Retry-After` in seconds or HTTP-date form across the entire queue. On 429, wait at least 60 seconds and increase the delay exponentially with jitter. Retry timeouts, 408 and 5xx up to three times with increasing delays. Pause the run on repeated 429s, 401/403, challenge pages or consecutive unexpected responses. Persist the earliest next request time through restarts. Mark 404/410 unavailable for this run. Never speed up to catch up after a pause.
-- **Recovery** — use a local SQLite checkpoint per source key. Commit status, attempt count, retry time, parser version and minimal parsed evidence atomically after each attempt. Run under a local background service so closing a terminal has no effect. On interruption finish or release the active item, then resume only due work. Preserve manual pauses across service restarts. Report counts and estimated remaining time without printing personal data. Keep raw HTML, bios and cookies out of storage.
-- **Gaps** — measure results before a second pass. For missing lists, use event-scoped player details only when a reliable bridge from the original entry exists. For old match-only events, reconcile against unambiguous round and competitor evidence. Defer anything supported only by a nickname, rank or present-day ownership of an old handle. Review the extra request budget separately.
+Run the [local Bun CLI](../scripts/worktree-dev/melee-backfill/cli.ts) from the worktree root on Linux. Use a worktree bootstrapped from the verified public sanitized generation. Inventory checks the worktree path, database identity, dump digest in the setup metadata and Docker ownership labels. It reads event IDs, dates and list references through a read-only PostgreSQL transaction in that container. Other commands need only the local checkpoint and Bun. Do not copy production credentials or supply a Melee cookie.
+
+```bash
+cli=scripts/worktree-dev/melee-backfill/cli.ts
+bun --no-env-file "$cli" inventory
+bun --no-env-file "$cli" inventory --save
+bun --no-env-file "$cli" status
+```
+
+With no arguments the CLI counts candidates only. Inventory accepts inclusive `--from YYYY-MM-DD`, `--to YYYY-MM-DD`, `--event ID` and `--limit N` filters. It checks uniqueness across all imported events first. Each saved candidate has one Melee event ID and a unique decklist GUID. Ambiguous events, duplicate or missing lists and match-only events stay out of the queue. Rerunning `inventory --save` after completion replaces the selection while retaining outcomes for previously seen keys. Newly imported lists can be added this way. An interrupted run must be resumed first.
+
+Private state lives under `${XDG_STATE_HOME:-$HOME/.local/state}/swubase/melee-backfill/`. Use the same state directory for all commands. Keep it outside checkouts, restrict it to the owner and never publish it. The SQLite database contains identifiers and observed handles. It stores no HTML, bios, cookies or SWUBase user IDs.
+
+### Pilot and review
+
+Only start this step when ready to make live requests. The pilot samples at most 100 pending lists across the date-ordered inventory and checks up to five authors against their public profiles. Use `--include DECKLIST_GUID` to include a known rename in both samples. Treat the observed handle as current on the lookup date. The event date cannot establish when a rename occurred.
+
+```bash
+bun --no-env-file "$cli" pilot --size 100 --checks 5 --limit 3
+bun --no-env-file "$cli" status
+```
+
+Inspect the first three attempts before continuing. If the public pages and evidence look correct, use `bun --no-env-file "$cli" resume --limit 102` to finish the sample within 105 total attempts. If retries consume the budget, review the results before authorizing more requests.
+
+For `pilot`, `run` and `resume`, `--limit` caps HTTP attempts in this invocation, including profile checks and retries. A capped pilot stays a pilot on resume. Check the success rate among completed keys, profile confirmations, conflicts, missing authors, mean response time and throttling before starting full collection. Investigate contradictions and page changes first. An account appearing on two different lists in the same event puts both rows on hold. Missing lists and match-only entries need a separate evidence and request budget. Never infer identity from labels or placement.
+
+### Collect, pause and recover
+
+After reviewing the pilot, use `run` for the whole saved inventory. Confirm the working directory and state location first. To keep the process alive after closing the terminal, run it as a transient user service. It exits on a safety stop and never automatically resumes.
+
+```bash
+bun_bin=$(bun --no-env-file -e 'console.log(process.execPath)')
+systemd-run --user --collect --unit=swubase-melee-backfill --working-directory="$PWD" \
+  --property=UMask=0077 "$bun_bin" --no-env-file "$cli" run
+bun --no-env-file "$cli" status
+```
+
+Use `systemctl --user stop swubase-melee-backfill` or Ctrl+C in the foreground to finish the active request and pause. Check `status` and `systemctl --user status swubase-melee-backfill` before restarting. A killed process may leave the last reason as `running`. The process lock releases when the writer exits. Use the same service command with `resume` in place of `run`, or resume in the foreground with a small cap.
+
+```bash
+bun --no-env-file "$cli" resume --limit 10
+```
+
+One writer makes one request at a time with a 20 second timeout and a 2 MB body limit. It waits 3–4 seconds after each response, including retries. The first 62,174 lookups require about 60 hours of waiting plus latency, retries and pauses. The estimate excludes future errors. The worker honors `Retry-After` across the queue, backs off at least a minute on 429 and pauses on another 429 before ten consecutive successful responses. It retries timeouts, 408 and 5xx up to three times with increasing delays. It pauses on sustained failures, redirects, blocked pages, missing event markup or conflicting identity evidence. Checkpoints preserve the cooldown through restart. 404 and 410 are recorded as unavailable. Exit code 2 indicates interruption or a safety stop. Reaching the request limit returns success with reason `request-limit`.
+
+A 401, 403, challenge, redirect, unrecognized profile or missing event marker stops the worker and marks the item unresolved. Investigate access and page changes before resuming. Never bypass a block. After review, `resume` proceeds with the remaining items and leaves the unresolved page alone. Conflicting evidence stays quarantined.
+
+Use `bun --no-env-file "$cli" requeue --state unresolved` only after reviewing the cause. The command works offline and selects all items in that state within the current pilot or run. It also accepts `failed` or `unavailable`. It keeps the global cooldown, skips confirmed and conflicting items, and preserves list evidence if only a profile check needs retrying. Use `resume` with a small limit to retry.
+
+### Export for offline review
+
+After a completed pilot or full collection, run `bun --no-env-file "$cli" export`. Each export writes only confirmed rows for that scope into a new private subdirectory with `evidence.jsonl` and `manifest.json`. Each row retains the source generation and parser version from its own list observation. Check the scope, counts and SHA-256 before any transfer. The CLI has no production import operation. Run the fixture suite offline with `bun --no-env-file test scripts/worktree-dev/melee-backfill/backfill.test.ts`.
 
 ## 3. Rehearse, then import into production
 
