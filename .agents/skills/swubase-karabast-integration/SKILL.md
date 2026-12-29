@@ -31,8 +31,10 @@ refresh payloads use snake_case fields.
 - Strip player access tokens before saving `integration_game_data`.
 - Scopes are stored but are not universally enforced today. Any new
   integration-accessible resource must define and enforce its required scope.
-- Ingestion checks both expirations and linked/revoked state per player.
-  Preserve valid opponent results when the other credential fails.
+- Ingestion checks both expirations and revocation per player. Treat `linkedAt`
+  as historical metadata. Legacy links can have working credentials and a
+  missing timestamp. Confirm or clean up pending approvals only when neither
+  access nor refresh credentials remain. Preserve valid opponent results.
 - Validate the exact Karabast callback before creating an approval. Keep the
   loopback callback limited to development builds. Rate limiting remains open.
 

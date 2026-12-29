@@ -50,9 +50,17 @@ The backend (`server/routes/integration/link-create/post.ts`):
 - Clears the previous credentials immediately on reapproval, including when
   switching to another Karabast account. The link stays pending until confirmed.
 - Returns the plain `linkToken` to the frontend. It expires after ten minutes.
-- Returns 409 for a conflicting active or pending link. An expired, unfinished
-  approval can release the external ID. A confirmed link always requires
-  explicit removal before another account can claim it.
+- Returns 409 if another SWUBase account holds the link. Only an unrevoked
+  approval with a link token and no access or refresh token can be confirmed
+  before the ten-minute deadline or released after it. Links with credentials
+  require explicit removal even after expiry. The external ID in an approval
+  request alone cannot establish ownership.
+
+An interrupted switch under the old flow could leave credentials for the
+previous Karabast ID. Settings can show Connected until expiry even if Karabast
+cannot use those credentials with the new ID. Disconnect in Settings →
+Integrations on the SWUBase account holding the link, then start again from
+Karabast Preferences.
 
 ### 4. Redirect back to Karabast (Swubase frontend -> Karabast )
 The frontend redirects the user back to the `{REDIRECT_URI}` with the following parameters:
@@ -90,8 +98,11 @@ token or one within five minutes of expiry. Karabast calls the SWUBase endpoint
 
 The Swubase backend (`server/routes/integration/refresh-token/post.ts`):
 - Validates credentials.
-- Locks the matching Karabast link by external user ID. A confirmed, unrevoked
-  link and its current, unexpired refresh token are required.
+- Locks the matching Karabast link by external user ID. An unrevoked link and
+  its current, unexpired refresh token are required. Older links may have a
+  missing `linkedAt` after an interrupted reapproval. This timestamp records
+  confirmation history only. Renewal clears any leftover approval code and
+  preserves the original timestamp, including a missing one.
 - Replaces both encrypted tokens in the same transaction. The caller must
   save the new refresh token. Concurrent exchanges of the same credential
   can succeed only once.

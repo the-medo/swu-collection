@@ -8,6 +8,7 @@ import { user } from '../../db/schema/auth-schema.ts';
 import { gameResult } from '../../db/schema/game_result.ts';
 import { integrationGameData, userIntegration } from '../../db/schema/integration.ts';
 import { integrationRoute } from '../../routes/integration.ts';
+import { encrypt } from '../utils/tokenUtils.ts';
 
 const enabled = process.env.KARABAST_DB_TEST === '1';
 const credentials = {
@@ -70,6 +71,7 @@ function fixture() {
     const confirm = (link_token: string) =>
       post('/link-confirm', { ...credentials, external_user_id, link_token });
     return {
+      externalUserId: external_user_id,
       approve,
       create,
       confirm,
@@ -277,5 +279,79 @@ localTest(
     expect(confirmed.status).toBe(200);
     expect((await p.approve(owner)).status).toBe(409);
     expect((await p.refresh((await confirmed.json()).refresh_token)).status).toBe(200);
+  },
+);
+
+localTest(
+  'legacy Karabast credentials work without linkedAt and survive abandoned approval cleanup',
+  async ({ owner, other, player, connection, submit }) => {
+    const p = player(owner);
+    const original = await p.connect();
+    // Old reapproval left a link token alongside working credentials.
+    await p.update({
+      linkedAt: null,
+      linkTokenEnc: encrypt(crypto.randomUUID()),
+      updatedAt: new Date(Date.now() - 11 * 60_000),
+    });
+    expect((await p.approve(other)).status).toBe(409);
+    expect((await (await connection(owner)).json()).data).toEqual({
+      connected: true,
+      needsReconnect: false,
+    });
+    expect((await submit(p.seat(original.access_token))).status).toBe(200);
+    await p.update({ accessTokenExpiresAt: new Date(0) });
+    expect((await submit(p.seat(original.access_token))).status).toBe(401);
+    const refreshed = await p.refresh(original.refresh_token);
+    expect(refreshed.status).toBe(200);
+    expect((await p.refresh(original.refresh_token)).status).toBe(400);
+    const next = await refreshed.json();
+    expect((await submit(p.seat(next.access_token))).status).toBe(200);
+    const [row] = await db
+      .select({ linkedAt: userIntegration.linkedAt, pending: userIntegration.linkTokenEnc })
+      .from(userIntegration)
+      .where(eq(userIntegration.userId, owner));
+    expect(row.linkedAt).toBeNull();
+    expect(row.pending === null).toBe(true);
+  },
+);
+
+localTest(
+  'an expired legacy link stays reserved until the owner disconnects after an interrupted switch',
+  async ({ owner, other, player, connection }) => {
+    const previous = player(owner);
+    const next = player(other);
+    const original = await previous.connect();
+    await previous.update({
+      externalUserId: next.externalUserId,
+      linkedAt: null,
+      linkTokenEnc: encrypt(crypto.randomUUID()),
+      updatedAt: new Date(Date.now() - 11 * 60_000),
+    });
+    expect((await previous.refresh(original.refresh_token)).status).toBe(400);
+    expect((await next.approve(other)).status).toBe(409);
+    await previous.update({ refreshTokenExpiresAt: new Date(0) });
+    expect((await next.approve(other)).status).toBe(409);
+    expect((await connection(owner, 'DELETE')).status).toBe(200);
+    await next.connect();
+  },
+);
+
+localTest(
+  'legacy Karabast credentials cannot bypass revocation or expiry or reuse a leftover approval',
+  async ({ owner, player, connection, submit }) => {
+    const p = player(owner);
+    const original = await p.connect();
+    const leftover = crypto.randomUUID();
+    await p.update({ linkedAt: null, linkTokenEnc: encrypt(leftover) });
+    expect((await p.confirm(leftover)).status).toBe(400);
+    for (const invalid of [
+      { refreshTokenExpiresAt: new Date(0) },
+      { refreshTokenExpiresAt: new Date(Date.now() + 60_000), revokedAt: new Date() },
+    ]) {
+      await p.update(invalid);
+      expect((await p.refresh(original.refresh_token)).status).toBe(400);
+      expect((await submit(p.seat(original.access_token))).status).toBe(401);
+      expect((await (await connection(owner)).json()).data.connected).toBe(false);
+    }
   },
 );

@@ -15,9 +15,17 @@ export function matchesKarabastToken(encrypted: string | null, supplied: string)
   }
 }
 
+// Older reapprovals cleared linkedAt and could leave a link token alongside
+// working credentials. Only a credential-free approval can be claimed or removed.
+export const pendingKarabastApproval = and(
+  isNull(userIntegration.revokedAt),
+  isNotNull(userIntegration.linkTokenEnc),
+  isNull(userIntegration.accessTokenEnc),
+  isNull(userIntegration.refreshTokenEnc),
+);
+
 // A short-lived access token may have expired while Karabast can still refresh.
 export const activeKarabastLink = and(
-  isNotNull(userIntegration.linkedAt),
   isNull(userIntegration.revokedAt),
   isNotNull(userIntegration.refreshTokenEnc),
   gt(userIntegration.refreshTokenExpiresAt, sql`clock_timestamp() AT TIME ZONE 'UTC'`),
@@ -34,9 +42,7 @@ export async function exchangeKarabastToken(
     const [row] = await tx
       .select({
         id: userIntegration.id,
-        linkedAt: userIntegration.linkedAt,
         updatedAt: userIntegration.updatedAt,
-        revokedAt: userIntegration.revokedAt,
         linkTokenEnc: userIntegration.linkTokenEnc,
         refreshTokenEnc: userIntegration.refreshTokenEnc,
         refreshTokenExpiresAt: userIntegration.refreshTokenExpiresAt,
@@ -44,7 +50,11 @@ export async function exchangeKarabastToken(
       .from(userIntegration)
       .innerJoin(integration, eq(integration.id, userIntegration.integrationId))
       .where(
-        and(eq(integration.name, 'karabast'), eq(userIntegration.externalUserId, externalUserId)),
+        and(
+          eq(integration.name, 'karabast'),
+          eq(userIntegration.externalUserId, externalUserId),
+          kind === 'link' ? pendingKarabastApproval : isNull(userIntegration.revokedAt),
+        ),
       )
       .for('update', { of: userIntegration });
 
@@ -52,14 +62,12 @@ export async function exchangeKarabastToken(
       // Only approval writes updatedAt while confirmation is pending.
       if (
         !row ||
-        row.revokedAt ||
-        row.linkedAt ||
         row.updatedAt.getTime() + linkTokenLifetimeMs <= Date.now() ||
         !matchesKarabastToken(row.linkTokenEnc, token)
       )
         return { error: 'Invalid link token or user ID' };
     } else {
-      if (!row?.linkedAt || row.revokedAt || !matchesKarabastToken(row.refreshTokenEnc, token))
+      if (!row || !matchesKarabastToken(row.refreshTokenEnc, token))
         return { error: 'Invalid refresh token or user ID' };
       if (!row.refreshTokenExpiresAt || row.refreshTokenExpiresAt.getTime() <= Date.now())
         return { error: 'Refresh token expired' };
@@ -70,7 +78,7 @@ export async function exchangeKarabastToken(
       .update(userIntegration)
       .set({
         linkTokenEnc: null,
-        linkedAt: row.linkedAt ?? tokens.now,
+        linkedAt: kind === 'link' ? tokens.now : undefined,
         accessTokenEnc: tokens.accessTokenEnc,
         refreshTokenEnc: tokens.refreshTokenEnc,
         accessTokenExpiresAt: tokens.accessExpiresAt,

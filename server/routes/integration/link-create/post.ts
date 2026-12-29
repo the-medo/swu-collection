@@ -9,8 +9,8 @@ import {
 } from '../../../lib/utils/tokenUtils.ts';
 import { db } from '../../../db';
 import { integration, userIntegration } from '../../../db/schema/integration.ts';
-import { and, eq, isNull, lte, ne } from 'drizzle-orm';
-import { linkTokenLifetimeMs } from '../../../lib/karabast/tokens.ts';
+import { and, eq, lte, ne } from 'drizzle-orm';
+import { linkTokenLifetimeMs, pendingKarabastApproval } from '../../../lib/karabast/tokens.ts';
 import { IntegrationType } from '../../../../shared/types/integration.ts';
 
 const schema = z.object({
@@ -75,7 +75,8 @@ export const linkCreatePostRoute = new Hono<AuthExtension>().post(
     try {
       await db.transaction(async tx => {
         // An abandoned approval must not reserve an external ID forever.
-        // Confirmed links stay with their owner, even after refresh expiry.
+        // A caller-supplied ID cannot prove ownership of a credentialed link,
+        // even after refresh expiry or an interrupted legacy account switch.
         await tx
           .delete(userIntegration)
           .where(
@@ -83,8 +84,7 @@ export const linkCreatePostRoute = new Hono<AuthExtension>().post(
               eq(userIntegration.integrationId, integrationRecord.id),
               eq(userIntegration.externalUserId, externalUserId),
               ne(userIntegration.userId, user.id),
-              isNull(userIntegration.linkedAt),
-              isNull(userIntegration.revokedAt),
+              pendingKarabastApproval,
               lte(
                 userIntegration.updatedAt,
                 new Date(pending.updatedAt.getTime() - linkTokenLifetimeMs),
@@ -108,7 +108,7 @@ export const linkCreatePostRoute = new Hono<AuthExtension>().post(
         return c.json(
           {
             error:
-              'This Karabast account already has an active or pending link. Disconnect it first or wait for the pending approval to expire.',
+              'Another SWUBase account has this Karabast link. Disconnect it in that account’s Settings → Integrations. Only pending approvals expire automatically after ten minutes.',
           },
           409,
         );
