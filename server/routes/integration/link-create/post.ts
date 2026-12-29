@@ -9,12 +9,13 @@ import {
 } from '../../../lib/utils/tokenUtils.ts';
 import { db } from '../../../db';
 import { integration, userIntegration } from '../../../db/schema/integration.ts';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, lte, ne } from 'drizzle-orm';
+import { linkTokenLifetimeMs, pendingKarabastApproval } from '../../../lib/karabast/tokens.ts';
 import { IntegrationType } from '../../../../shared/types/integration.ts';
 
 const schema = z.object({
   clientId: z.string(),
-  externalUserId: z.string(),
+  externalUserId: z.string().min(1),
   scopes: z.array(z.string()),
   integration: z.literal('karabast'),
   metadata: z.json().optional(),
@@ -24,6 +25,7 @@ export const linkCreatePostRoute = new Hono<AuthExtension>().post(
   '/',
   zValidator('json', schema),
   async c => {
+    c.header('Cache-Control', 'no-store');
     const user = c.get('user');
     if (!user) {
       return c.json({ error: 'Unauthorized' }, 401);
@@ -54,43 +56,65 @@ export const linkCreatePostRoute = new Hono<AuthExtension>().post(
     const linkToken = generateLinkToken();
     const linkTokenEnc = encrypt(linkToken);
 
-    // Check if link already exists for this user and integration
-    const [existingLink] = await db
-      .select()
-      .from(userIntegration)
-      .where(
-        and(
-          eq(userIntegration.userId, user.id),
-          eq(userIntegration.integrationId, integrationRecord.id),
-        ),
-      );
-
-    if (existingLink) {
-      // Update existing link with new token and external user ID
-      await db
-        .update(userIntegration)
-        .set({
-          externalUserId,
-          linkTokenEnc,
-          scopes,
-          metadata: metadata || {},
-          linkedAt: null,
-          updatedAt: new Date(),
-        })
-        .where(eq(userIntegration.id, existingLink.id));
-
-      return c.json({ linkToken });
-    }
-
-    // Create new link
-    await db.insert(userIntegration).values({
-      userId: user.id,
-      integrationId: integrationRecord.id,
+    // Start a fresh approval. Never transfer existing credentials to a new external ID
+    // or leave them usable while Karabast is confirming the replacement link.
+    const pending = {
       externalUserId,
       linkTokenEnc,
       scopes,
-      metadata: metadata || {},
-    });
+      metadata: metadata ?? {},
+      accessTokenEnc: null,
+      accessTokenExpiresAt: null,
+      refreshTokenEnc: null,
+      refreshTokenExpiresAt: null,
+      linkedAt: null,
+      revokedAt: null,
+      lastUsedAt: null,
+      updatedAt: new Date(),
+    };
+    try {
+      await db.transaction(async tx => {
+        // An abandoned approval must not reserve an external ID forever.
+        // A caller-supplied ID cannot prove ownership of a credentialed link,
+        // even after refresh expiry or an interrupted legacy account switch.
+        await tx
+          .delete(userIntegration)
+          .where(
+            and(
+              eq(userIntegration.integrationId, integrationRecord.id),
+              eq(userIntegration.externalUserId, externalUserId),
+              ne(userIntegration.userId, user.id),
+              pendingKarabastApproval,
+              lte(
+                userIntegration.updatedAt,
+                new Date(pending.updatedAt.getTime() - linkTokenLifetimeMs),
+              ),
+            ),
+          );
+        await tx
+          .insert(userIntegration)
+          .values({ userId: user.id, integrationId: integrationRecord.id, ...pending })
+          .onConflictDoUpdate({
+            target: [userIntegration.userId, userIntegration.integrationId],
+            set: pending,
+          });
+      });
+    } catch (error) {
+      const cause = (error as { cause?: { code?: string; constraint_name?: string } }).cause;
+      if (
+        cause?.code === '23505' &&
+        cause.constraint_name === 'user_integration_integration_id_external_user_id_unique'
+      ) {
+        return c.json(
+          {
+            error:
+              'Another SWUBase account has this Karabast link. Disconnect it in that account’s Settings → Integrations. Only pending approvals expire automatically after ten minutes.',
+          },
+          409,
+        );
+      }
+      throw error;
+    }
 
     return c.json({ linkToken });
   },

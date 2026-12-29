@@ -6,6 +6,7 @@ import { and, eq } from 'drizzle-orm';
 import type { AuthExtension } from '../../../../auth/auth.ts';
 import { z } from 'zod';
 import { getTeamMembership } from '../../../../lib/getTeamMembership.ts';
+import { activeKarabastLink } from '../../../../lib/karabast/tokens.ts';
 import { integration, userIntegration } from '../../../../db/schema/integration.ts';
 
 export const teamsIdMembersGetRoute = new Hono<AuthExtension>().get('/', async c => {
@@ -34,7 +35,10 @@ export const teamsIdMembersGetRoute = new Hono<AuthExtension>().get('/', async c
     })
     .from(teamMember)
     .innerJoin(userTable, eq(teamMember.userId, userTable.id))
-    .leftJoin(userIntegration, eq(userIntegration.userId, teamMember.userId))
+    .leftJoin(
+      userIntegration,
+      and(eq(userIntegration.userId, teamMember.userId), activeKarabastLink),
+    )
     .leftJoin(
       integration,
       and(eq(integration.id, userIntegration.integrationId), eq(integration.name, 'karabast')),

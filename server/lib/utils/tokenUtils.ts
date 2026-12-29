@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { IntegrationType } from '../../../shared/types/integration.ts';
 
 const ALGORITHM = 'aes-256-cbc';
-const ENCRYPTION_KEY = process.env.TOKEN_ENCRYPTION_KEY!; // Fallback for local dev if not set
+const ENCRYPTION_KEY = process.env.TOKEN_ENCRYPTION_KEY!;
 const IV_LENGTH = 16;
 
 /**
@@ -84,7 +84,7 @@ export function generateIntegrationTokens() {
   const now = new Date();
   const expiresIn = 3600; // 1 hour in seconds
   const accessExpiresAt = new Date(now.getTime() + expiresIn * 1000);
-  const refreshExpiresAt = new Date(now.getTime() + 30 * 24 * 3600 * 1000); // 30 days
+  const refreshExpiresAt = new Date(now.getTime() + 365 * 24 * 3600 * 1000);
 
   return {
     accessToken,

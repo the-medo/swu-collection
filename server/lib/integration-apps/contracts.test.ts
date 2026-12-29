@@ -56,10 +56,16 @@ describe('integration app contracts', () => {
     for (const url of [
       '/api/integration-apps/apps',
       '/api/integration-apps/token',
+      '/api/integration/link-create',
+      '/api/integration/link-confirm',
+      '/api/integration/refresh-token',
+      '/api/integration/unlink',
+      '/settings/link/karabast?client_id=fixture',
       '/settings/link/app?state=sensitive',
       '/auth/sign-in',
     ])
       expect(isSensitiveAuthUrl(url)).toBe(true);
     expect(isSensitiveAuthUrl('/decks')).toBe(false);
+    expect(isSensitiveAuthUrl('/api/integration/karabast/game-result')).toBe(false);
   });
 });

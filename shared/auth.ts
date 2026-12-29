@@ -27,6 +27,8 @@ export const authPasswordMaxLength = 128;
 export function isSensitiveAuthUrl(value?: string) {
   return (
     !!value &&
-    /\/(?:(?:api\/)?auth|api\/integration-apps|settings\/link\/app)(?:[/?#]|$)/.test(value)
+    /\/(?:(?:api\/)?auth|api\/integration-apps|api\/integration\/(?:link-create|link-confirm|refresh-token|unlink)|settings\/link\/(?:app|karabast))(?:[/?#]|$)/.test(
+      value,
+    )
   );
 }

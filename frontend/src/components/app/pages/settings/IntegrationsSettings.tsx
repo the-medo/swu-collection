@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import KarabastIntegration from './KarabastIntegration.tsx';
 import ConnectedApps from '@/components/app/integration-apps/ConnectedApps.tsx';
 import { useForm } from '@tanstack/react-form';
 import { Check, Copy, ExternalLink } from 'lucide-react';
@@ -45,6 +46,7 @@ export default function IntegrationsSettings() {
       ) : (
         <MeleeIntegration key={user.id} status={query.data} />
       )}
+      <KarabastIntegration />
       <ConnectedApps />
     </section>
   );
