@@ -5,6 +5,8 @@ import { eq, inArray } from 'drizzle-orm';
 import { db } from '../../db';
 import { user } from '../../db/schema/auth-schema.ts';
 import { meleeConnection } from '../../db/schema/melee_connection.ts';
+import { meleePlayer } from '../../db/schema/melee_identity.ts';
+import { captureAppearances } from './appearances.ts';
 import { userMeleeTournaments } from '../../db/schema/user_melee_tournaments.ts';
 import { tournament } from '../../db/schema/tournament.ts';
 import { tournamentDeck } from '../../db/schema/tournament_deck.ts';
@@ -23,6 +25,7 @@ if (process.env.SWUBASE_MELEE_DB_TEST === '1') {
 }
 const userId = `tournament-report-test-${randomUUID()}`;
 const eventId = randomUUID();
+const accountGuid = randomUUID();
 const ownDeckId = randomUUID();
 const opponentDeckId = randomUUID();
 const ambiguousDeckId = randomUUID();
@@ -35,6 +38,7 @@ afterAll(async () => {
   await db.delete(deckCard).where(inArray(deckCard.deckId, deckIds));
   await db.delete(deck).where(inArray(deck.id, deckIds));
   await db.delete(tournament).where(eq(tournament.id, eventId));
+  await db.delete(meleePlayer).where(eq(meleePlayer.meleeUserId, accountGuid));
   await db.delete(user).where(eq(user.id, userId));
 });
 databaseTest(
@@ -62,7 +66,7 @@ databaseTest(
     await expect(service.get(userId, eventId)).rejects.toMatchObject({ status: 409 });
     await db.insert(meleeConnection).values({
       userId,
-      meleeUserId: randomUUID(),
+      meleeUserId: accountGuid,
       username: 'report-test-account',
       displayName: 'Author',
     });
@@ -280,5 +284,21 @@ databaseTest(
     expect(ambiguous.rounds).toEqual([]);
     expect(ambiguous.hasMetaDecks).toBe(true);
     expect(ambiguous.roundsWarning).toBeDefined();
+
+    await db.transaction(tx =>
+      captureAppearances(tx, { id: eventId, meleeId: String(meleeId) }, [
+        {
+          entrantId: 7,
+          label: 'Author',
+          username: 'Historic',
+          evidence: [{ source: 'details', username: 'Historic', guid: accountGuid }],
+          deck: { id: ownDeckId, guid: null },
+        },
+      ]),
+    );
+    const confirmed = await service.get(userId, eventId);
+    expect(confirmed.deck?.id).toBe(ownDeckId);
+    expect(confirmed.rounds.map(round => round.outcome)).toEqual(['win', 'draw', 'bye']);
+    expect(JSON.stringify(confirmed)).not.toContain(accountGuid);
   },
 );

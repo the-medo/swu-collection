@@ -6,6 +6,7 @@ import { requireAdmin } from '../../../../auth/requireAdmin.ts';
 import { db } from '../../../../db';
 import { tournament } from '../../../../db/schema/tournament.ts';
 import { tournamentDeck } from '../../../../db/schema/tournament_deck.ts';
+import { meleeAppearance } from '../../../../db/schema/melee_identity.ts';
 import { tournamentMatch } from '../../../../db/schema/tournament_match.ts';
 import { deck } from '../../../../db/schema/deck.ts';
 import { deckCard } from '../../../../db/schema/deck_card.ts';
@@ -114,6 +115,7 @@ export const tournamentIdClearDataPostRoute = new Hono<AuthExtension>().post('/'
         ).map(({ id }) => id)
       : [];
 
+    await tx.delete(meleeAppearance).where(eq(meleeAppearance.tournamentId, tournamentId));
     await tx.delete(tournamentMatch).where(eq(tournamentMatch.tournamentId, tournamentId));
     await tx.delete(tournamentDeck).where(eq(tournamentDeck.tournamentId, tournamentId));
     await tx.delete(tournamentStanding).where(eq(tournamentStanding.tournamentId, tournamentId));

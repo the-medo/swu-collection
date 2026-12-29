@@ -366,22 +366,36 @@ databaseTest(
     const id = await owner();
     const { event, history } = await result(id);
     await updateAchievement(id, { slot: 1, tournamentId: event.id });
-    const refresh = createMeleeTournamentService(db, async () => [
+    const refresh = createMeleeTournamentService(
+      db,
+      async () => [
+        {
+          UserName: id,
+          TournamentId: history.meleeId,
+          TournamentName: 'Melee name',
+          Game: 'StarWarsUnlimited',
+          TournamentStatus: 4,
+          TournamentStartDate: '2026-01-02T08:00:00Z',
+          ParticipatingCount: 255,
+          Rank: 4,
+          Format: null,
+          Record: '7-1-0',
+          DecklistId: 0,
+          DecklistName: null,
+        },
+      ],
+      undefined,
+      undefined,
       {
-        UserName: id,
-        TournamentId: history.meleeId,
-        TournamentName: 'Melee name',
-        Game: 'StarWarsUnlimited',
-        TournamentStatus: 4,
-        TournamentStartDate: '2026-01-02T08:00:00Z',
-        ParticipatingCount: 255,
-        Rank: 4,
-        Format: null,
-        Record: '7-1-0',
-        DecklistId: 0,
-        DecklistName: null,
+        fetchProfile: async username => {
+          const [link] = await db
+            .select()
+            .from(meleeConnection)
+            .where(eq(meleeConnection.userId, id));
+          return { username, displayName: username, meleeUserId: link!.meleeUserId, bio: '' };
+        },
       },
-    ]);
+    );
     await refresh.refresh(id);
     expect((await getAchievements(id)).achievements[0]!.placement).toBe(4);
     await db

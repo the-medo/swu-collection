@@ -1,3 +1,4 @@
+import { meleeAccountGuid } from './identity.ts';
 import { parseHTML } from 'linkedom';
 import { meleeProfileUrl } from '../../../shared/lib/meleeConnection.ts';
 
@@ -27,11 +28,7 @@ export function parseMeleeProfile(html: string, expectedUsername: string): Melee
   const photo = document.querySelector('.profile-button-column > img')?.getAttribute('src');
   // Melee's profile-photo path contains the account UUID, including for accounts
   // whose photo falls back to the default image in the browser.
-  const meleeUserId = photo
-    ?.match(
-      /^https:\/\/cdn\.melee\.gg\/userphotos\/userprofiles\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jpg(?:\?[^#]*)?$/i,
-    )?.[1]
-    ?.toLowerCase();
+  const meleeUserId = meleeAccountGuid(photo);
   if (
     !username ||
     username.toLowerCase() !== expectedUsername.toLowerCase() ||

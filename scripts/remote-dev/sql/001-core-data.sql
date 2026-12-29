@@ -318,6 +318,27 @@ END
 $stripe_support$;
 
 -- Account ownership proofs and connected Melee identities always stay private.
+-- Older backups predate identity capture. Fail closed on a partial migration.
+DO $melee_identity$
+BEGIN
+  IF to_regclass('public.melee_player') IS NOT NULL
+     OR to_regclass('public.melee_appearance') IS NOT NULL
+     OR to_regclass('public.melee_appearance_deck') IS NOT NULL
+     OR to_regclass('public.melee_appearance_match') IS NOT NULL
+     OR to_regclass('public.melee_name_observation') IS NOT NULL THEN
+    TRUNCATE TABLE melee_appearance_match, melee_appearance_deck, melee_name_observation,
+      melee_appearance, melee_player;
+    IF EXISTS (SELECT 1 FROM melee_player)
+       OR EXISTS (SELECT 1 FROM melee_appearance)
+       OR EXISTS (SELECT 1 FROM melee_name_observation)
+       OR EXISTS (SELECT 1 FROM melee_appearance_deck)
+       OR EXISTS (SELECT 1 FROM melee_appearance_match) THEN
+      RAISE EXCEPTION 'Private Melee identities remain after contributor-dump sanitization.';
+    END IF;
+  END IF;
+END
+$melee_identity$;
+
 DO $user_achievements$
 BEGIN
   IF to_regclass('public.user_achievement') IS NOT NULL THEN

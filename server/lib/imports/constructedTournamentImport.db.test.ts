@@ -1,4 +1,5 @@
-import { afterAll, afterEach, expect, test } from 'bun:test';
+import { afterAll, afterEach, expect, spyOn, test } from 'bun:test';
+import { S3Client } from '@aws-sdk/client-s3';
 import { randomUUID } from 'node:crypto';
 import { eq, inArray } from 'drizzle-orm';
 import { db } from '../../db';
@@ -9,6 +10,14 @@ import { entityResource } from '../../db/schema/entity_resource.ts';
 import { tournament } from '../../db/schema/tournament.ts';
 import { tournamentDeck } from '../../db/schema/tournament_deck.ts';
 import { tournamentMatch } from '../../db/schema/tournament_match.ts';
+import {
+  meleePlayer,
+  meleeAppearance,
+  meleeAppearanceDeck,
+  meleeNameObservation,
+} from '../../db/schema/melee_identity.ts';
+import { tournamentIdDecksGetRoute } from '../../routes/tournaments/_id/decks/get.ts';
+import { Hono } from 'hono';
 import { sendTournamentResultsDiscordMessage } from '../discord/tournamentResults.ts';
 import { runTournamentImport } from './tournamentImportWorkflow.ts';
 
@@ -22,6 +31,7 @@ if (enabled) {
 }
 
 const tournamentIds: string[] = [];
+const identityIds = [randomUUID(), randomUUID()];
 const originalFetch = globalThis.fetch;
 afterEach(() => {
   globalThis.fetch = originalFetch;
@@ -36,6 +46,7 @@ afterAll(async () => {
   await db.delete(tournamentMatch).where(inArray(tournamentMatch.tournamentId, tournamentIds));
   await db.delete(tournamentDeck).where(inArray(tournamentDeck.tournamentId, tournamentIds));
   await db.delete(tournament).where(inArray(tournament.id, tournamentIds));
+  await db.delete(meleePlayer).where(inArray(meleePlayer.meleeUserId, identityIds));
   if (deckIds.length) {
     await db.delete(deckCard).where(inArray(deckCard.deckId, deckIds));
     await db.delete(deckInformation).where(inArray(deckInformation.deckId, deckIds));
@@ -58,6 +69,8 @@ function mockConstructedMelee(
   useRoundFallback = false,
   hoverDeck?: 'missing' | 'available',
   topFour = false,
+  identities = false,
+  aliceLabel = 'Alice',
 ) {
   const requests: string[] = [];
   globalThis.fetch = (async (input: string | URL | Request) => {
@@ -76,11 +89,13 @@ function mockConstructedMelee(
       );
     }
     if (url.endsWith('/Standing/GetRoundStandings')) {
+      // Cut standings can omit a previously imported opponent who still has a pairing.
+      const players = topFour ? ['Alice'] : ['Alice', 'Bob'];
       return Response.json({
-        recordsTotal: 2,
-        data: ['Alice', 'Bob'].map((name, index) => ({
+        recordsTotal: players.length,
+        data: players.map((name, index) => ({
           Rank: index + 1,
-          Team: { Players: [{ ID: index + 1, DisplayName: name }] },
+          Team: { Players: [{ ID: index + 1, DisplayName: name === 'Alice' ? aliceLabel : name }] },
           FormatName: format === 1 ? 'Premier' : 'Eternal',
           Decklists:
             hoverDeck && name === 'Bob'
@@ -104,12 +119,19 @@ function mockConstructedMelee(
     }
     if (url.endsWith('/Player/GetPlayerDetails?id=2') && hoverDeck) {
       return Response.json({
+        ...(identities
+          ? {
+              username: 'BobHandle',
+              profileImageSource: `https://cdn.melee.gg/userphotos/userprofiles/${identityIds[1]}.jpg?v=0`,
+            }
+          : {}),
         decklists: hoverDeck === 'available' ? [{ id: 'Bob', name: 'Sabine' }] : [],
       });
     }
     if (/\/Decklist\/View\/(Alice|Bob)$/.test(url)) {
       return new Response(
         `<input id="tournament-id-field" value="12345">
+         ${identities && url.endsWith('/Alice') ? `<a href="/Profile/Index/AliceHandle"><img class="decklist-profile-image" src="https://cdn.melee.gg/userphotos/userprofiles/${identityIds[0]}.jpg?v=0"></a>` : ''}
          <div class="decklist-details-row"><span class="text-nowrap">${hoverDeck && url.endsWith('/Bob') ? 'Free-form' : 'Premier'}</span></div>
          <pre id="decklist-swu-text">${deckText}</pre>`,
       );
@@ -136,8 +158,8 @@ function mockConstructedMelee(
         data: [
           {
             RoundNumber: roundId - 200,
-            Competitors: ['Alice', 'Bob'].map(DisplayName => ({
-              Team: { Players: [{ DisplayName }] },
+            Competitors: ['Alice', 'Bob'].map((DisplayName, index) => ({
+              Team: { Players: [{ ID: index + 1, DisplayName }] },
             })),
             ResultString: roundId === 201 ? 'Alice won 2-1-0' : 'Bob won 2-0-0',
           },
@@ -595,7 +617,19 @@ for (const format of [1, 6]) {
       )[0]!;
       expect(beforePartialTournament.bracketInfo).toBe('top8');
       const partialRequests = mockConstructedMelee(format, false, undefined, true);
-      await runTournamentImport(id, '', [2]);
+      const captureFlag = process.env.MELEE_IDENTITY_CAPTURE;
+      try {
+        if (format === 1) {
+          // Simulate an event imported before the identity migration.
+          await db.delete(meleeAppearance).where(eq(meleeAppearance.tournamentId, id));
+        } else {
+          process.env.MELEE_IDENTITY_CAPTURE = '0';
+        }
+        await runTournamentImport(id, '', [2]);
+      } finally {
+        if (captureFlag === undefined) delete process.env.MELEE_IDENTITY_CAPTURE;
+        else process.env.MELEE_IDENTITY_CAPTURE = captureFlag;
+      }
       const afterPartialTournament = (
         await db.select().from(tournament).where(eq(tournament.id, id))
       )[0]!;
@@ -605,6 +639,10 @@ for (const format of [1, 6]) {
         beforePartialTournament.updatedAt.getTime(),
       );
       expect((await readMatches())[0]).toEqual(beforePartial[0]);
+      expect((await readMatches())[1]).toMatchObject({
+        p1DeckId: deckIds[0],
+        p2DeckId: deckIds[1],
+      });
       expect(await readLinks()).toEqual(links);
       expect(await readCards()).toEqual(cards);
       expect(await readResources()).toEqual(resources);
@@ -646,4 +684,162 @@ for (const format of [1, 6]) {
     },
     30000,
   );
+}
+
+databaseTest(
+  'captures existing deck and hover responses once, without exposing identities in public tournament rows',
+  async () => {
+    const id = await createReadinessFixture();
+    const requests = mockConstructedMelee(1, false, 'missing', false, true);
+    await runTournamentImport(id);
+    expect(requests.map(url => new URL(url).pathname)).toEqual([
+      '/Tournament/View/12345',
+      '/Standing/GetRoundStandings',
+      '/Player/GetPlayerDetails',
+      '/Decklist/View/Alice',
+      '/Decklist/GetTournamentViewData/Alice',
+    ]);
+    const read = () =>
+      db
+        .select({
+          appearance: meleeAppearance,
+          guid: meleePlayer.meleeUserId,
+          deckId: meleeAppearanceDeck.deckId,
+        })
+        .from(meleeAppearance)
+        .innerJoin(meleePlayer, eq(meleeAppearance.playerId, meleePlayer.id))
+        .innerJoin(meleeAppearanceDeck, eq(meleeAppearance.id, meleeAppearanceDeck.appearanceId))
+        .where(eq(meleeAppearance.tournamentId, id))
+        .orderBy(meleeAppearance.entrantId);
+    const initial = await read();
+    expect(initial.map(x => x.guid)).toEqual(identityIds);
+    expect(initial.map(x => x.appearance.originalLabel)).toEqual(['Alice', 'Bob']);
+    const aliceId = initial[0]!.deckId;
+    await db
+      .update(tournamentDeck)
+      .set({ meleePlayerUsername: 'Former label' })
+      .where(eq(tournamentDeck.deckId, aliceId));
+    const label = async () =>
+      (await db.select().from(tournamentDeck).where(eq(tournamentDeck.deckId, aliceId)))[0]!
+        .meleePlayerUsername;
+    const fetchFixture = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      if (String(input).endsWith('/Match/GetRoundMatches/202'))
+        throw new Error('Interrupted pairing request');
+      return fetchFixture(input, init);
+    }) as typeof fetch;
+    await expect(runTournamentImport(id, '', [2])).rejects.toThrow('Interrupted pairing request');
+    expect(await label()).toBe('Former label');
+    mockConstructedMelee(1, false, 'available', false, true);
+    await runTournamentImport(id, '', [2]);
+    expect(await label()).toBe('Alice');
+    expect(await read()).toEqual(initial);
+    const labels = await db
+      .select()
+      .from(meleeNameObservation)
+      .where(
+        inArray(
+          meleeNameObservation.appearanceId,
+          initial.map(r => r.appearance.id),
+        ),
+      );
+    expect(
+      labels
+        .map(o => o.username)
+        .filter(Boolean)
+        .sort(),
+    ).toEqual(['AliceHandle', 'BobHandle']);
+    expect(labels.find(o => o.source === 'previous')?.displayName).toBe('Former label');
+    const response = await new Hono().route('/:id', tournamentIdDecksGetRoute).request('/' + id);
+    expect(response.status).toBe(200);
+    const payload = await response.text();
+    for (const hidden of [
+      ...identityIds,
+      'AliceHandle',
+      'BobHandle',
+      ...initial.map(r => r.appearance.id),
+    ])
+      expect(payload).not.toContain(hidden);
+    // Two proposed renames while frozen must not overwrite an unrecorded label.
+    await db
+      .update(meleeAppearance)
+      .set({ conflicted: true })
+      .where(eq(meleeAppearance.id, initial[0]!.appearance.id));
+    for (const proposed of ['Second', 'Third']) {
+      mockConstructedMelee(1, false, 'available', false, true, proposed);
+      await runTournamentImport(id, '', [2]);
+      expect(await label()).toBe('Alice');
+    }
+    await checkCloneAndClear(
+      id,
+      initial.map(row => row.appearance.id),
+    );
+  },
+  25000,
+);
+
+async function checkCloneAndClear(sourceId: string, appearanceIds: string[]) {
+  const { auth } = await import('../../auth/auth.ts');
+  const { tournamentIdExportToBlobPostRoute } = await import(
+    '../../routes/tournaments/_id/export-to-blob/post.ts'
+  );
+  const { tournamentIdImportFromBlobPostRoute } = await import(
+    '../../routes/tournaments/_id/import-from-blob/post.ts'
+  );
+  const { tournamentIdClearDataPostRoute } = await import(
+    '../../routes/tournaments/_id/clear-data/post.ts'
+  );
+  const clone = await createReadinessFixture();
+  const files = new Map<string, string>();
+  const client = S3Client.prototype as unknown as {
+    send: (command: { input: { Key: string; Body?: string } }) => Promise<unknown>;
+  };
+  const storage = spyOn(client, 'send').mockImplementation(async ({ input }) => {
+    if (input.Body) files.set(input.Key, input.Body);
+    return { Body: { transformToString: async () => files.get(input.Key) } };
+  });
+  const permission = spyOn(auth.api, 'userHasPermission').mockResolvedValue({
+    success: true,
+    error: null,
+  });
+  try {
+    const app = new Hono<{ Variables: { user: { id: string } } }>()
+      .use('*', async (c, next) => {
+        c.set('user', { id: 'swubase' });
+        await next();
+      })
+      .route('/:id/export', tournamentIdExportToBlobPostRoute)
+      .route('/:id/import', tournamentIdImportFromBlobPostRoute)
+      .route('/:id/clear', tournamentIdClearDataPostRoute);
+    expect((await app.request('/' + sourceId + '/export', { method: 'POST' })).status).toBe(200);
+    expect(files.size).toBe(5);
+    const payload = [...files.values()].join('');
+    for (const hidden of [...identityIds, ...appearanceIds, 'AliceHandle', 'BobHandle'])
+      expect(payload).not.toContain(hidden);
+    const result = await app.request('/' + clone + '/import', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sourceTournamentId: sourceId, markAsImported: false }),
+    });
+    expect(result.status).toBe(200);
+    expect(
+      await db.select().from(meleeAppearance).where(eq(meleeAppearance.tournamentId, clone)),
+    ).toHaveLength(0);
+    expect((await app.request('/' + sourceId + '/clear', { method: 'POST' })).status).toBe(200);
+    expect(
+      await db.select().from(tournamentDeck).where(eq(tournamentDeck.tournamentId, clone)),
+    ).toHaveLength(2);
+    expect(
+      await db.select().from(meleeAppearance).where(eq(meleeAppearance.tournamentId, sourceId)),
+    ).toHaveLength(0);
+    expect(
+      await db
+        .select()
+        .from(meleeNameObservation)
+        .where(inArray(meleeNameObservation.appearanceId, appearanceIds)),
+    ).toHaveLength(0);
+  } finally {
+    storage.mockRestore();
+    permission.mockRestore();
+  }
 }

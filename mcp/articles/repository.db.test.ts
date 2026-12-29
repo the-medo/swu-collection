@@ -450,6 +450,9 @@ test.skipIf(!enabled)(
         'update user_file_storage set quota_bytes = 999999999',
         "insert into user_file_storage (user_id, quota_bytes) values ('invalid',999)",
         'select code from melee_verification',
+        'select username from melee_name_observation',
+        'select original_label from melee_appearance',
+        'update melee_connection set username = username where false',
       ]) {
         await expect(runtime.unsafe(query).execute()).rejects.toMatchObject({ code: '42501' });
       }

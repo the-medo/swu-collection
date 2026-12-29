@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq, inArray, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, ne } from 'drizzle-orm';
 import type { Database } from '../creators/types.ts';
 import { user } from '../../db/schema/auth-schema.ts';
 import { meleeConnection } from '../../db/schema/melee_connection.ts';
@@ -9,15 +9,19 @@ import {
 } from '../../db/schema/user_melee_tournaments.ts';
 import { tournament } from '../../db/schema/tournament.ts';
 import { tournamentType } from '../../db/schema/tournament_type.ts';
-import { tournamentDeck } from '../../db/schema/tournament_deck.ts';
-import { deck } from '../../db/schema/deck.ts';
+import { participantDecks } from './participantDecks.ts';
 import { format } from '../../db/schema/format.ts';
 import type {
   UserMeleeTournament,
   UserMeleeTournamentsResponse,
 } from '../../../shared/types/UserMeleeTournaments.ts';
 import { fetchMeleeResults } from './results.ts';
-import { MeleeConnectionError } from './profile.ts';
+import { fetchMeleeProfile, MeleeConnectionError } from './profile.ts';
+import {
+  meleeAppearance,
+  meleeNameObservation,
+  meleePlayer,
+} from '../../db/schema/melee_identity.ts';
 import { summarizeTournaments, tournamentAchievements } from './tournamentStats.ts';
 import { findTournamentDeck } from './tournamentDeck.ts';
 
@@ -31,7 +35,51 @@ export function createMeleeTournamentService(
   lockOwner: (tx: Database, userId: string) => Promise<void> = async (tx, userId) => {
     await tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for('update');
   },
+  {
+    fetchProfile = fetchMeleeProfile,
+    readOnlyConnection = false,
+  }: { fetchProfile?: typeof fetchMeleeProfile; readOnlyConnection?: boolean } = {},
 ) {
+  async function verifiedProfile(connection: typeof meleeConnection.$inferSelect) {
+    const check = async (username: string) => {
+      try {
+        const profile = await fetchProfile(username);
+        if (profile.meleeUserId === connection.meleeUserId) return profile;
+      } catch (error) {
+        if (!(error instanceof MeleeConnectionError && error.status === 404)) throw error;
+      }
+    };
+    const current = await check(connection.username);
+    if (current) return current;
+    // Only the main application can read historical handles and update the
+    // verified connection. Do not retry on upstream timeouts or block pages.
+    if (!readOnlyConnection) {
+      const [recent] = await database
+        .select({ username: meleeNameObservation.username })
+        .from(meleePlayer)
+        .innerJoin(meleeAppearance, eq(meleeAppearance.playerId, meleePlayer.id))
+        .innerJoin(meleeNameObservation, eq(meleeNameObservation.appearanceId, meleeAppearance.id))
+        .where(
+          and(
+            eq(meleePlayer.meleeUserId, connection.meleeUserId),
+            eq(meleeAppearance.conflicted, false),
+            inArray(meleeNameObservation.source, ['decklist', 'details']),
+            ne(meleeNameObservation.username, connection.username),
+          ),
+        )
+        .orderBy(desc(meleeNameObservation.lastSeen))
+        .limit(1);
+      if (recent?.username) {
+        const confirmed = await check(recent.username);
+        if (confirmed) return confirmed;
+      }
+    }
+    throw new MeleeConnectionError(
+      'Could not confirm your Melee username. Your saved results have been kept. Check your connection on SWUBase.',
+      409,
+    );
+  }
+
   async function matchingTournaments(meleeIds: number[]) {
     const matches = meleeIds.length
       ? await database
@@ -74,37 +122,16 @@ export function createMeleeTournamentService(
     // Hide removed/ambiguous catalog entries, including unmatched rows saved by older versions.
     const matches = await matchingTournaments(saved.map(row => row.meleeId));
     const matchedRows = saved.filter(row => matches.has(String(row.meleeId)));
-    const tournamentIds = [...matches.values()].map(row => row.tournament.id);
-    const placementConditions = matchedRows
-      .filter(row => row.status === 4 && row.meleePlacement !== null && row.meleePlacement > 0)
-      .map(row =>
-        and(
-          eq(tournamentDeck.tournamentId, matches.get(String(row.meleeId))!.tournament.id),
-          eq(tournamentDeck.placement, row.meleePlacement!),
-        ),
-      );
     const decks =
-      connection && tournamentIds.length
-        ? await database
-            .select({
-              tournamentId: tournamentDeck.tournamentId,
-              id: deck.id,
-              name: deck.name,
-              username: tournamentDeck.meleePlayerUsername,
-              placement: tournamentDeck.placement,
-              visibility: deck.public,
-            })
-            .from(tournamentDeck)
-            .innerJoin(deck, eq(tournamentDeck.deckId, deck.id))
-            .where(
-              and(
-                inArray(tournamentDeck.tournamentId, tournamentIds),
-                or(
-                  sql`lower(${tournamentDeck.meleePlayerUsername}) = ${connection.username.toLowerCase()}`,
-                  ...placementConditions,
-                ),
-              ),
-            )
+      connection && matchedRows.length
+        ? await participantDecks(
+            database,
+            connection,
+            matchedRows.map(row => ({
+              id: matches.get(String(row.meleeId))!.tournament.id,
+              placement: row.status === 4 ? row.meleePlacement : null,
+            })),
+          )
         : [];
     const tournaments: UserMeleeTournament[] = matchedRows
       .map(row => {
@@ -135,6 +162,7 @@ export function createMeleeTournamentService(
             availableDecks,
             connection!.username,
             completed ? row.meleePlacement : null,
+            connection!.meleeUserId,
           ),
           meleeDecklistId: row.decklistId,
           meleeDecklistName: row.decklistName,
@@ -195,7 +223,8 @@ export function createMeleeTournamentService(
         return connection;
       });
       try {
-        const results = await fetchResults(connection.username);
+        const profile = await verifiedProfile(connection);
+        const results = await fetchResults(profile.username);
         const matches = await matchingTournaments(results.map(row => row.TournamentId));
         // Only SWUBASE catalog tournaments belong in profile history.
         const matchedResults = results.filter(row => matches.has(String(row.TournamentId)));
@@ -217,6 +246,21 @@ export function createMeleeTournamentService(
               409,
             );
           const refreshedAt = now();
+          if (
+            !readOnlyConnection &&
+            (profile.username !== connection.username ||
+              profile.displayName !== connection.displayName)
+          ) {
+            await tx
+              .update(meleeConnection)
+              .set({ username: profile.username, displayName: profile.displayName })
+              .where(
+                and(
+                  eq(meleeConnection.userId, userId),
+                  eq(meleeConnection.meleeUserId, profile.meleeUserId),
+                ),
+              );
+          }
           await tx.delete(userMeleeTournaments).where(eq(userMeleeTournaments.userId, userId));
           // Bound parameter counts for profiles with long histories.
           for (let offset = 0; offset < matchedResults.length; offset += 500) {

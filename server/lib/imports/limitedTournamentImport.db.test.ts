@@ -5,6 +5,7 @@ import { Hono } from 'hono';
 import { db } from '../../db';
 import { tournament } from '../../db/schema/tournament.ts';
 import { tournamentMatch } from '../../db/schema/tournament_match.ts';
+import { meleeAppearance, meleeAppearanceMatch } from '../../db/schema/melee_identity.ts';
 import { tournamentDeck } from '../../db/schema/tournament_deck.ts';
 import { discordNotification } from '../../db/schema/discord_notification.ts';
 import { runTournamentImport } from './tournamentImportWorkflow.ts';
@@ -108,7 +109,7 @@ const readMatches = (id: string) =>
     .select()
     .from(tournamentMatch)
     .where(eq(tournamentMatch.tournamentId, id))
-    .orderBy(tournamentMatch.round);
+    .orderBy(tournamentMatch.round, tournamentMatch.id);
 
 databaseTest(
   'limited imports correct the cut from all rounds and preserve it when rounds are inconclusive',
@@ -450,4 +451,87 @@ databaseTest(
       (await db.select().from(tournamentDeck).where(eq(tournamentDeck.tournamentId, id)))[0],
     ).toMatchObject({ recordWin: 1, points: 3 });
   },
+);
+
+databaseTest(
+  'Limited partial imports respect ambiguous manual deck labels seen in earlier rounds',
+  async () => {
+    const id = await createTournament();
+    const [manual] = await db
+      .insert(deck)
+      .values({ userId: 'swubase', format: 3, name: 'Manual' })
+      .returning();
+    deckIds.push(manual!.id);
+    await db.insert(tournamentDeck).values({
+      tournamentId: id,
+      deckId: manual!.id,
+      meleePlayerUsername: 'Sam',
+      topRelativeToPlayerCount: false,
+      recordWin: 1,
+      recordLose: 0,
+      recordDraw: 0,
+      points: 3,
+    });
+    const pairing = (entrantId: number) => ({
+      Competitors: [{ Team: { Players: [{ ID: entrantId, DisplayName: 'Sam' }] } }],
+      ResultString: 'Sam was assigned a bye',
+    });
+    mockMelee({ 101: [pairing(1)], 102: [pairing(2)], 103: [pairing(1)] });
+    await runTournamentImport(id);
+    expect((await readMatches(id)).map(m => m.p1DeckId)).toEqual([null, null, null]);
+    await runTournamentImport(id, '', [3]);
+    expect((await readMatches(id)).map(m => m.p1DeckId)).toEqual([null, null, null]);
+  },
+  12000,
+);
+
+databaseTest(
+  'Limited preserves entrant IDs through a rename, a bye and selected round replacement',
+  async () => {
+    const id = await createTournament();
+    const source = fixtures();
+    source[103] = [
+      {
+        Competitors: [{ Team: { Players: [{ ID: 1, DisplayName: 'New A', Username: 'alpha' }] } }],
+        ResultString: 'New A was assigned a bye',
+      },
+    ];
+    for (const round of [101, 102])
+      for (const match of source[round]!)
+        for (const competitor of match.Competitors!) {
+          const player = competitor.Team!.Players![0]!;
+          player.ID = 'ABCD'.indexOf(player.DisplayName!) + 1;
+        }
+    mockMelee(source);
+    const read = () =>
+      db
+        .select({
+          appearanceId: meleeAppearance.id,
+          entrantId: meleeAppearance.entrantId,
+          playerId: meleeAppearance.playerId,
+          match: meleeAppearanceMatch,
+          round: tournamentMatch.round,
+        })
+        .from(meleeAppearance)
+        .innerJoin(meleeAppearanceMatch, eq(meleeAppearanceMatch.appearanceId, meleeAppearance.id))
+        .innerJoin(tournamentMatch, eq(tournamentMatch.id, meleeAppearanceMatch.matchId))
+        .where(eq(meleeAppearance.tournamentId, id))
+        .orderBy(tournamentMatch.round, meleeAppearance.entrantId);
+    await runTournamentImport(id);
+    const before = await read();
+    expect(before).toHaveLength(9);
+    expect(before.every(r => r.playerId === null)).toBe(true);
+    expect(new Set(before.map(r => r.appearanceId)).size).toBe(4);
+    expect(before.at(-1)).toMatchObject({ entrantId: 1, match: { side: 1 } });
+    expect((await readMatches(id)).find(m => m.round === 3)).toMatchObject({
+      p1Points: 6,
+      isBye: true,
+    });
+    await runTournamentImport(id, '', [3]);
+    const after = await read();
+    expect(after.slice(0, -1)).toEqual(before.slice(0, -1));
+    expect(after.at(-1)?.appearanceId).toBe(before.at(-1)?.appearanceId);
+    expect(after.at(-1)?.match.matchId).not.toBe(before.at(-1)?.match.matchId);
+  },
+  12000,
 );

@@ -1,3 +1,4 @@
+import { participantDecks } from './participantDecks.ts';
 import type { Database } from '../creators/types.ts';
 import { and, eq, inArray, or, sql } from 'drizzle-orm';
 import { meleeConnection } from '../../db/schema/melee_connection.ts';
@@ -40,32 +41,15 @@ export function createTournamentReportService(
           404,
         );
 
-      const candidates = await database
-        .select({
-          id: deck.id,
-          name: deck.name,
-          visibility: deck.public,
-          username: tournamentDeck.meleePlayerUsername,
-          placement: tournamentDeck.placement,
-        })
-        .from(tournamentDeck)
-        .innerJoin(deck, eq(tournamentDeck.deckId, deck.id))
-        .where(
-          and(
-            eq(tournamentDeck.tournamentId, tournamentId),
-            or(
-              sql`lower(${tournamentDeck.meleePlayerUsername}) = ${connection.username.toLowerCase()}`,
-              event.completed && event.placement && event.placement > 0
-                ? eq(tournamentDeck.placement, event.placement)
-                : undefined,
-            ),
-          ),
-        );
+      const candidates = await participantDecks(database, connection, [
+        { id: tournamentId, placement: event.completed ? event.placement : null },
+      ]);
       // Keep private candidates in the identity/ambiguity check, but never expose their cards.
       const participant = findTournamentParticipant(
         candidates,
         connection.username,
         event.completed ? event.placement : null,
+        connection.meleeUserId,
       );
       const matches = participant
         ? await database
@@ -105,7 +89,11 @@ export function createTournamentReportService(
       let roundsWarning: string | undefined;
       if (!rounds.length) {
         try {
-          rounds = await fetchPlayerReport(event.meleeId, connection.username);
+          rounds = await fetchPlayerReport(
+            event.meleeId,
+            connection.username,
+            connection.meleeUserId,
+          );
         } catch (error) {
           if (!(error instanceof MeleeConnectionError)) throw error;
           roundsWarning = error.message;

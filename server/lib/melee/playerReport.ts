@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { meleeUsernameSchema } from '../../../shared/lib/meleeConnection.ts';
 import type { TournamentReportRound } from '../../../shared/types/TournamentReport.ts';
 import { MeleeConnectionError } from './profile.ts';
+import { meleeAccountGuid } from './identity.ts';
 
 const label = z.string().max(2000);
 const playerReportSchema = z.object({
@@ -146,7 +147,7 @@ export function parseMeleePlayerReport(
 export function createMeleePlayerReportFetcher(fetcher: typeof fetch = fetch, now = Date.now) {
   const cache = new Map<string, { expiresAt: number; promise: Promise<TournamentReportRound[]> }>();
 
-  async function load(meleeId: number, username: string) {
+  async function load(meleeId: number, username: string, accountGuid?: string) {
     // One budget covers the lookup, filtered standings pages, and player request.
     const signal = AbortSignal.timeout(20_000);
     async function request(path: string, json: boolean, form?: URLSearchParams) {
@@ -232,18 +233,23 @@ export function createMeleePlayerReportFetcher(fetcher: typeof fetch = fetch, no
     if (playerIds.size !== 1) throw new Error('Player not uniquely identified');
     // This returns every match for this event's player, including opponents and
     // results when decklists are absent. Never fetch the event's full pairings.
-    return parseMeleePlayerReport(
-      JSON.parse(await request(`/Player/GetPlayerDetails?id=${[...playerIds][0]}`, true)),
-      username,
-      numbers,
+    const details = JSON.parse(
+      await request(`/Player/GetPlayerDetails?id=${[...playerIds][0]}`, true),
     );
+    if (accountGuid && meleeAccountGuid(details?.profileImageSource) !== accountGuid)
+      throw new Error('Unconfirmed player');
+    return parseMeleePlayerReport(details, username, numbers);
   }
 
-  return async (meleeId: number, username: string): Promise<TournamentReportRound[]> => {
+  return async (
+    meleeId: number,
+    username: string,
+    accountGuid?: string,
+  ): Promise<TournamentReportRound[]> => {
     try {
       z.number().int().positive().parse(meleeId);
       username = meleeUsernameSchema.parse(username);
-      const key = JSON.stringify([meleeId, normalize(username)]);
+      const key = JSON.stringify([meleeId, normalize(username), accountGuid]);
       let entry = cache.get(key);
       if (!entry || entry.expiresAt <= now()) {
         if (cache.size >= 128) cache.delete(cache.keys().next().value!);
@@ -251,7 +257,7 @@ export function createMeleePlayerReportFetcher(fetcher: typeof fetch = fetch, no
           expiresAt: Infinity,
           promise: Promise.resolve([] as TournamentReportRound[]),
         };
-        next.promise = load(meleeId, username)
+        next.promise = load(meleeId, username, accountGuid)
           .then(rounds => {
             next.expiresAt = now() + 60_000;
             return rounds;

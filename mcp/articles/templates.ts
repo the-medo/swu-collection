@@ -39,7 +39,9 @@ export function createArticleTemplates(
   database: PostgresJsDatabase,
   assets: ReturnType<typeof createArticleAssets>,
 ) {
-  const history = createMeleeTournamentService(database, undefined, undefined, mcpLockUser);
+  const history = createMeleeTournamentService(database, undefined, undefined, mcpLockUser, {
+    readOnlyConnection: true,
+  });
   return {
     async tournaments(actor: ArticleActor, refresh: boolean, offset: number, limit: number) {
       const data = refresh ? await history.refresh(actor.userId) : await history.get(actor.userId);

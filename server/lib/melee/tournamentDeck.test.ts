@@ -38,3 +38,13 @@ test('ambiguous placements and private decks never expose another deck', () => {
     findTournamentDeck([candidate, { ...candidate, id: 'another-list' }], 'Martin Mederly', 18),
   ).toBeNull();
 });
+
+test('confirmed identity wins across renames and vetoes stale or ambiguous matches', () => {
+  const actual = { ...candidate, accountGuid: 'one' };
+  const reused = { ...candidate, accountGuid: 'two', id: 'reused', username: 'new', placement: 3 };
+  expect(findTournamentDeck([actual, reused], 'new', 3, 'one')?.id).toBe(actual.id);
+  expect(findTournamentDeck([reused], 'new', 3, 'one')).toBeNull();
+  expect(findTournamentDeck([{ ...actual, conflicted: true }], 'new', 3, 'one')).toBeNull();
+  expect(findTournamentDeck([{ ...actual, visibility: 0 }, reused], 'new', 3, 'one')).toBeNull();
+  expect(findTournamentDeck([actual, { ...actual, id: 'other' }], 'new', 3, 'one')).toBeNull();
+});
