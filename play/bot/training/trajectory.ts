@@ -15,7 +15,10 @@ import {
 } from '../eval/policy.ts';
 import { expand, type Entry } from '../eval/decks.ts';
 import { sha } from '../eval/storage.ts';
-import { seeded } from '../random.ts';
+import { seeded, shuffled } from '../random.ts';
+import type { Budget } from '../search.ts';
+import { original } from './baseline.ts';
+import type { ExpertGame } from './league.ts';
 import { forcedInput } from '../sim.ts';
 import { encode } from '../nn/encode.ts';
 import type { Neural } from '../nn/guide.ts';
@@ -38,6 +41,7 @@ type Row = {
   z: number;
   delta: number[];
   remaining: number;
+  cap?: number;
 };
 const moveKey = (m: Move) => JSON.stringify([m.option, m.picks, m.chosenNumber, m.namedCardId]);
 const u32 = (n: number) => {
@@ -53,14 +57,31 @@ export type Settings = {
   work?: number;
   prior?: Prior;
   neural?: Neural;
+  expert?: ExpertGame;
 };
+
+// Draw a stratified sequence independently of policy and game chance.
+// One full search per quartet. Reserve a cap until a decision actually
+// reaches PUCT, so tactical and singleton shortcuts cannot consume it.
+export function playouts(seed: number) {
+  const rng = seeded(seed ^ 0x7d74ef);
+  let group: boolean[] = [];
+  return () => {
+    if (!group.length) group = shuffled([true, false, false, false], rng);
+    return group.pop() ? 96 + rng(65) : 16 + rng(9);
+  };
+}
 
 export function trajectory(
   job: Pairing,
-  { part, held, text, ms, work, neural, prior = trainingPrior() }: Settings,
+  { part, held, text, ms, work, neural, expert, prior = trainingPrior() }: Settings,
 ) {
   const { a, b, seed } = job;
   const training = part === 'train';
+  if (expert && (!training || text || neural || work !== undefined))
+    throw new Error('Expert iterations require AST-only training games');
+  const drawCap = playouts(seed);
+  let nextCap = expert ? drawCap() : 0;
   const gameId = 'distill-' + job.index,
     ids = ['A', 'B'] as const;
   const own = ({ leader, base, deck }: Entry) => ({ leader, base, deck });
@@ -77,19 +98,26 @@ export function trajectory(
   let s = host.state;
   const make = (seat: string, deck: Entry) => {
     let offer: Move[] = [];
-    const policy = searchPolicy(
-      'puct',
-      { ms, work, timed: work === undefined },
-      prior,
-      false,
-      neural,
-      moves => {
-        offer = moves;
-      },
-    );
+    const rival = expert && expert.opponent.seat === seat;
+    const anchor = !!rival && expert!.opponent.pool === 'anchor';
+    const budget: Budget = expert ? { ms } : { ms, work, timed: work === undefined };
+    const guide = expert
+      ? {
+          network: rival ? expert.other! : expert.current,
+          alpha: expert.alpha,
+          learnedOpenings: true,
+        }
+      : neural;
+    const policy = anchor
+      ? original()('puct', { ms: 100, work: 100 }, prior)
+      : searchPolicy('puct', budget, prior, false, guide, moves => {
+          offer = moves;
+        });
     const agent = policy.create({ seat, own: own(deck) });
     return {
       agent,
+      budget,
+      anchor,
       deck: expand(deck),
       p: new Projector(gameId, { role: 'player', playerId: seat }),
       random: seeded(parseInt(sha('decision/' + seat + '/' + deck.id).slice(0, 8), 16)),
@@ -128,10 +156,24 @@ export function trajectory(
     const view = self.p.project(s);
     observeDecision(self.agent, s, view);
     const forced = forcedInput(s);
+    const cap =
+      expert && !forced && !self.anchor && d.kind !== 'mulligan' && d.kind !== 'initiative'
+        ? nextCap
+        : 0;
+    if (expert && !self.anchor) {
+      self.budget.visits = cap || undefined;
+      self.budget.explore = cap >= 96;
+    }
     const answer = forced
       ? certain({ option: 0, picks: forced.selections.map(() => 0) })
       : decide(self.agent, s, seat, view, self.random(2 ** 32));
-    const legal = forced ? [answer.move] : self.offer();
+    // The pinned heuristic has no onOffer hook. Its rows contribute
+    // terminal value and auxiliary labels only, never policy gradients.
+    const legal = forced
+      ? [answer.move]
+      : self.anchor
+        ? answer.policy.map(x => x.move)
+        : self.offer();
     if (!forced && auditHidden(self.agent.sample!, s, seat, self.p, view)) audited++;
     const indices = new Map(legal.map((m, i) => [moveKey(m), i]));
     const pi = Array<number>(legal.length).fill(0);
@@ -142,11 +184,17 @@ export function trajectory(
     }
     const teacher = indices.get(moveKey(answer.move))!;
     if (!pi[teacher]) throw new Error('Teacher selected an unvisited action');
-    const visits = answer.search?.visits ?? 0;
+    const visits = self.anchor ? 0 : (answer.search?.visits ?? 0);
+    if (expert && visits) {
+      if (visits !== cap) throw new Error('Search exceeded or missed visit cap');
+      nextCap = drawCap();
+    }
     let played = teacher;
     // Keep the original label. Only early training trajectories use
     // mild temperature, never validation, tactical proofs or forced inputs.
-    if (training && visits && s.round <= 3 && random(10) === 0) {
+    if (expert && !forced && !self.anchor && d.kind === 'mulligan' && pi.length === 2) {
+      played = random(2 ** 32) / 2 ** 32 < pi[0]! ? 0 : 1;
+    } else if (training && visits && s.round <= 3 && random(10) === 0) {
       let u = (random(2 ** 32) / 2 ** 32) * pi.reduce((t, p) => t + p * p, 0);
       for (const [i, p] of pi.entries())
         if ((u -= p * p) < 0) {
@@ -180,6 +228,7 @@ export function trajectory(
       z: 0,
       delta: [lifeBefore[side]!, lifeBefore[1 - side]!],
       remaining: plies,
+      ...(expert ? { cap } : {}),
     });
     if (d.kind === 'action') plies++;
     const move = legal[played]!;
@@ -212,6 +261,7 @@ export function trajectory(
       sources: job.sources,
       result,
       plies,
+      ...(expert ? { opponent: expert.opponent, audited } : {}),
       rows,
     }),
   );

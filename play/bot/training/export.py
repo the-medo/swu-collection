@@ -3,7 +3,9 @@ import argparse
 import hashlib
 from io import BytesIO
 import json
+import os
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import time
 import warnings
 
@@ -58,6 +60,8 @@ def restore(model, data, text_hash):
     training = {k: data[k] for k in keys}
     if model.opening_prior:
         training["openingPrior"] = OPENING_PRIOR
+    if "replay" in data:
+        training.update({k: data[k] for k in ("replay", "initial", "device")})
     if "policyParent" in data:
         training["policyParent"] = data["policyParent"]
     if best:
@@ -121,6 +125,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("variant", choices=["A","B"])
     parser.add_argument("--checkpoint", type=Path)
+    parser.add_argument("--atomic", action="store_true", help="Publish a fresh checkpoint export as a unit")
     args = parser.parse_args()
     torch.set_num_threads(1)
     torch.manual_seed(423)
@@ -138,7 +143,26 @@ def main():
     if len(rows) < 128:
         raise ValueError("Make a real search corpus first")
     start = time.monotonic()
-    report = export(model, out, rows, text_hash, checkpoint_hash, training)
+    if args.atomic:
+        if not args.checkpoint or out.exists() or out.resolve() != out.absolute():
+            raise ValueError("Atomic publication requires a new checkpoint export")
+        with TemporaryDirectory(dir=out.parent, prefix=".export-") as tmp:
+            stage = Path(tmp)/"candidate"
+            report = export(model, stage, rows, text_hash, checkpoint_hash, training)
+            for path in [*stage.iterdir(), stage]:
+                fd = os.open(path, os.O_RDONLY)
+                try:
+                    os.fsync(fd)
+                finally:
+                    os.close(fd)
+            os.rename(stage, out)
+            fd = os.open(out.parent, os.O_RDONLY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+    else:
+        report = export(model, out, rows, text_hash, checkpoint_hash, training)
     print(json.dumps({**report, "exportSec": time.monotonic()-start}))
 
 

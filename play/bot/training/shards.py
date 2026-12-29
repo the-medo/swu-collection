@@ -48,6 +48,17 @@ def labels(raw):
     return json.loads(raw[4:4+size]), 4+size
 
 
+def verify_cap(row, opponent):
+    """Unsearched shortcuts retain outcome supervision but never a visit label."""
+    cap, visits = row["cap"], row["visits"]
+    anchor = opponent["pool"] == "anchor" and opponent["seat"] == ("A", "B")[row["seat"]]
+    profiled = anchor or row["forced"] or row["kind"] in ("mulligan", "initiative")
+    if (type(cap) is not int or (cap == 0) != bool(profiled) or
+            (cap and not (16 <= cap <= 24 or 96 <= cap <= 160)) or visits not in (0, cap)):
+        raise ValueError("Invalid expert search cap or visits")
+    row["anchor"] = anchor
+
+
 def decode(raw, part, index, width):
     """Parse one complete game, checking terminal and decision labels before use."""
     meta, at = labels(raw)
@@ -75,6 +86,10 @@ def decode(raw, part, index, width):
                 (row["visits"] and (not -1 <= row["q"] <= 1 or
                  any(abs(x*row["visits"]-round(x*row["visits"])) > 1e-5 for x in pi)))):
             raise ValueError("Bad search label")
+        if "opponent" in meta:
+            if part != "train":
+                raise ValueError("Expert trajectories are training-only")
+            verify_cap(row, meta["opponent"])
         z = 0 if winner is None else 1 if winner == ("A", "B")[row["seat"]] else -1
         if (row["z"] != z or row["remaining"] != remaining or len(row["delta"]) != 2
                 or not all(isinstance(x, int) for x in row["delta"])):
@@ -220,25 +235,61 @@ class Dataset:
 
         Independent RNG streams per chunk let a resumed epoch bypass completed files.
         """
-        chunks = list(self.shards)
-        random.Random(f"{seed}-{epoch}").shuffle(chunks)
-        for f in chunks:
-            steps = (self.lengths[f["start"]] + batch - 1)//batch
-            if skip >= steps:
-                skip -= steps
-                continue
-            rows = self.load(f)
-            rng = random.Random(f'{seed}-{epoch}-{f["start"]}')
-            rng.shuffle(rows)
-            rows.sort(key=lambda r: (len(r.position.entities)//6, len(r.position.actions)))
-            order = list(range(0, len(rows), batch))
-            rng.shuffle(order)
-            for i in order[skip:]:
-                yield rows[i:i+batch]
-            skip = 0
-            del rows
-        if skip:
-            raise ValueError("Bad resume index")
+        return mixed_batches([self], batch, epoch, seed, skip)
+
+
+def mixed_batches(datasets, batch, epoch, seed, skip):
+    chunks = [(d, f) for d in datasets for f in d.shards]
+    random.Random(f"{seed}-{epoch}").shuffle(chunks)
+    for data, f in chunks:
+        steps = (data.lengths[f["start"]] + batch - 1)//batch
+        if skip >= steps:
+            skip -= steps
+            continue
+        rows = data.load(f)
+        salt = "" if len(datasets) == 1 else "-" + data.plan
+        rng = random.Random(f'{seed}-{epoch}-{f["start"]}{salt}')
+        rng.shuffle(rows)
+        rows.sort(key=lambda r: (len(r.position.entities)//6, len(r.position.actions)))
+        order = list(range(0, len(rows), batch))
+        rng.shuffle(order)
+        for i in order[skip:]:
+            yield rows[i:i+batch]
+        skip = 0
+        del rows
+    if skip:
+        raise ValueError("Bad resume index")
+
+
+class Replay:
+    """Interleave checked training chunks, retaining just one decoded chunk in RAM."""
+    text = selection = None
+
+    def __init__(self, runs, validation):
+        if not 1 <= len(runs) <= 5 or len(set(runs)) != len(runs) or set(validation) != set(VALIDATION):
+            raise ValueError("Invalid replay window")
+        self.datasets = [Dataset(run, "A") for run in runs]
+        self.games = sum(d.games for d in self.datasets)
+        self.rows = sum(d.rows for d in self.datasets)
+        self.hash = sha256("".join(d.hash for d in self.datasets).encode()).hexdigest()
+        self.plan = sha256("".join(d.plan for d in self.datasets).encode()).hexdigest()
+        pins = self.datasets[-1].info["audit"]
+        for data in [*self.datasets, *validation.values()]:
+            if any(data.info["audit"][k] != pins[k] for k in ("trainHash", "seenHash", "unseenHash", "held")):
+                raise ValueError("Mixed development partitions")
+        if any(d.info["teacher"] != "expert-v1" or d.info["text"] is not None
+               or d.quarantine or d.games != d.target for d in self.datasets):
+            raise ValueError("Only complete AST-only expert runs are allowed")
+        generations = [d.info["league"]["generation"] for d in self.datasets]
+        if generations != list(range(generations[-1]-len(runs)+1, generations[-1]+1)):
+            raise ValueError("Nonconsecutive replay window")
+        self.current = self.datasets[-1].info["league"]["current"]
+
+    def steps(self, batch):
+        return sum(d.steps(batch) for d in self.datasets)
+
+    def batches(self, batch, epoch=0, seed=0, skip=0):
+        return mixed_batches(self.datasets, batch, epoch, seed, skip)
 
 
 def tensors(rows, variant):

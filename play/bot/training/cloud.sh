@@ -19,13 +19,14 @@ case "$job" in
     ;;
   corpus|bench|search-bench) exec bun --no-env-file "play/bot/nn/$job.ts" "$@" ;;
   generate|actor|arena) exec bun --no-env-file "$base/$job.ts" "$@" ;;
-  serve|train|export|validate|calibrate|text|audit) exec "$python" "$base/$job.py" "$@" ;;
+  serve|train|export|validate|calibrate|text|audit|iterate) exec "$python" "$base/$job.py" "$@" ;;
   check)
     "$python" "$base/test_model.py"
     "$python" "$base/test_shards.py"
     "$python" "$base/test_calibration.py"
     "$python" "$base/test_serve.py"
-    bun --no-env-file test play/testing/bot-{encode,features,neural,trajectory,paired,generator,reservations}.test.ts
+    "$python" "$base/test_iteration.py"
+    bun --no-env-file test play/testing/bot-{encode,features,neural,trajectory,paired,generator,reservations,expert}.test.ts
     ;;
-  *) echo "Use setup, check, generate, audit, text, corpus, train, calibrate, export, bench, serve, actor, validate or arena" >&2; exit 2 ;;
+  *) echo "Use setup, check, generate, audit, text, corpus, train, calibrate, export, bench, serve, actor, validate, arena or iterate" >&2; exit 2 ;;
 esac

@@ -261,6 +261,16 @@ export function scheduleFrom(
   };
 }
 
+// Use the very same deck filters and holdout checks as distillation.
+// Expert generations reuse a frozen dev set and schedule no validation games.
+export function expertSchedule(seed: number, games: number) {
+  const plan = schedule(seed, games, 1);
+  plan.jobs['val-seen-leaders'] = [];
+  plan.jobs['val-unseen-cards'] = [];
+  plan.audit.scheduleHash = sha(JSON.stringify(indexOf(plan.jobs)));
+  return plan;
+}
+
 function indexOf(jobs: Record<Partition, Pairing[]>) {
   return splits.map(split => jobs[split].map(j => [j.a.id, j.b.id, j.seed, j.sources]));
 }

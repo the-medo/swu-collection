@@ -9,7 +9,23 @@ export type Variant = 'beam' | 'puct';
 // Replays log only the scheduling boundary, never hidden worlds. Null
 // denotes a search that exhausted its tree before its deadline.
 export type Boundary = number | null;
-export type Budget = { ms: number; work?: number; timed?: boolean; replay?: readonly Boundary[] };
+export type Budget = {
+  ms: number;
+  work?: number;
+  timed?: boolean;
+  replay?: readonly Boundary[];
+  // Training only. A visit can require many engine inputs to settle one action.
+  visits?: number;
+  explore?: boolean;
+};
+
+// Independent of the chance, information-set and actual move streams.
+export function noisyPrior(prior: number[], seed: number) {
+  const rng = seeded(seed ^ 0x7db4a);
+  const noise = prior.map(() => -Math.log((1 + rng(2 ** 32)) / (2 ** 32 + 1)));
+  const sum = noise.reduce((a, b) => a + b, 0);
+  return prior.map((p, i) => 0.8 * p + (0.2 * noise[i]!) / sum);
+}
 type Node = {
   s: GameState;
   value: number;
@@ -69,6 +85,8 @@ export class Search {
   private readonly end: number;
   private readonly work: number;
   private readonly seed: number;
+  private readonly visits?: number;
+  private readonly explore: boolean;
   constructor(
     worlds: GameState[],
     ctx: Context,
@@ -82,7 +100,22 @@ export class Search {
     this.profile = ctx;
     this.seed = seed;
     this.end = budget.timed ? start + budget.ms : Infinity;
-    this.work = budget.timed ? Infinity : (budget.work ?? budget.ms);
+    this.visits = budget.visits;
+    this.explore = !!budget.explore;
+    if (
+      this.visits !== undefined &&
+      (!Number.isSafeInteger(this.visits) ||
+        this.visits < 1 ||
+        this.visits > 160 ||
+        budget.timed ||
+        budget.replay ||
+        this.replayAt !== undefined ||
+        budget.work !== undefined)
+    )
+      throw new Error('Invalid visit budget');
+    if (this.explore && this.visits === undefined)
+      throw new Error('Exploration requires a visit cap');
+    this.work = budget.timed || this.visits !== undefined ? Infinity : (budget.work ?? budget.ms);
   }
   private finished() {
     if (this.end === Infinity) return this.nodes >= this.work;
@@ -244,6 +277,11 @@ export class Search {
 
   run(choices: Choice[], variant: Variant) {
     if (this.guide && variant !== 'puct') throw new Error('Batched leaves require PUCT');
+    if (
+      this.visits !== undefined &&
+      (variant !== 'puct' || choices.length * this.worlds.length > this.visits)
+    )
+      throw new Error('Visit budget must cover all roots and worlds');
     const roots: Root[] = choices.map(choice => ({
       choice,
       worlds: [],
@@ -388,8 +426,9 @@ export class Search {
       return index;
     }
     const choices = roots.map(r => r.choice);
-    const rootPrior =
+    const original =
       this.guide?.eval([{ s: this.worlds[0]!, world: 0, choices }])[0]!.prior ?? prior(choices);
+    const rootPrior = this.explore ? noisyPrior(original, this.seed) : original;
     type Descent = { node: Node; index: number; path: Edge[] };
     const pending: Descent[] = [];
     const backup = ({ node, index, path }: Descent) => {
@@ -411,7 +450,13 @@ export class Search {
     };
     let checkFinish = this.profile.regroup;
     let unchanged = 0;
-    for (let i = 0; !this.finished() && unchanged < 32; i++) {
+    const remaining =
+      this.visits === undefined ? undefined : this.visits - roots.reduce((n, r) => n + r.visits, 0);
+    for (
+      let i = 0;
+      remaining === undefined ? !this.finished() && unchanged < 32 : i < remaining;
+      i++
+    ) {
       const before = this.nodes;
       const index = select(tree, rootPrior, 1, 0);
       const root = roots[index]!;

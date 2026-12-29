@@ -1,6 +1,6 @@
 # SWUBot neural search
 
-These offline tools run from the repository root. Bun owns game decisions and CPU inference. Python is used for text preparation, training, export and verification. The game host, action validation and projection protocol are unchanged.
+These offline tools run from the repository root. Bun owns game decisions and CPU inference. Python handles training, export, verification and the optional GPU inference server. **Use AST-only A for Session 3.** Start with [expert iteration](#stage-42-expert-iteration) for the CPU smoke or the GPU handoff. The older paired text experiment is documented for reproducibility.
 
 ## Prepare a CPU environment
 
@@ -38,6 +38,7 @@ Without a checkpoint, export produces deterministic **untrained** architecture c
 - The little-endian `SWU1` record contains the magic, three unsigned 32-bit dimensions (entities, actions, entity width), then row-major entity and action floats, two signed 32-bit links per action, the action-by-entity float matrix, and the entity-by-entity byte relations padded to a multiple of four. Floats are 32-bit.
 - `searchPolicy('puct', budget, undefined, false, { network, alpha })` accepts a `CpuNetwork` or compatible evaluator. Values use win probability minus loss probability, signed for the root seat and blended with the heuristic at weight `alpha`. An opponent leaf uses its own sampled list and a posterior updated with public cards at the root. Tactical proofs, complete continuations, redraw rollouts and matched-ply resource comparisons stay active. `raw: true` selects the highest policy probability without search or tactical overrides, including opening choices. Omitting the neural configuration runs the heuristic agent.
 - Errors in the model, weights, feature width, probabilities or inference abort the decision. There is no implicit fallback. The hidden-information audit compares original and altered states byte for byte as well as comparing their projections and sampled worlds.
+- CPU search groups up to eight leaves. Pending visits count toward exploration. An already observed edge retains its mean during a reservation, and an unvisited edge uses virtual loss. To time batches 1, 2, 4 and 8 on identical real turns, run `play/bot/training/cloud.sh search-bench s25-A-policy mean`. The microbenchmark uses an unrelated mixture of position sizes, so padding and throughput differ.
 
 ## Stage 4.1 data and learner
 
@@ -46,10 +47,11 @@ The actor, learner and serving commands share [one launcher](../../play/bot/trai
 | Command | Inputs under `.swubase/swubot` |
 | --- | --- |
 | `generate` | `decks/<dataset digest>/{train,val-seen-leaders,val-unseen-cards}.json` and the optional `text` directory |
-| `train` | `shards/<run>/run.json`, `shards/<run>/train/manifest.json` and its listed data files, plus `selection.json` only for an audited time limit |
-| `validate` | Both validation directories and comparable local A and B checkpoints |
+| `train` | `shards/<run>/run.json`, training manifest and listed chunks, both validation partitions and, for an audited time limit, `train/selection.json` |
+| `validate` | Both validation directories and one complete A checkpoint with `--a-only` or matched A and B checkpoints |
+| `calibrate` | Selected AST-only checkpoint and its two validation partitions |
 | `export` | Checkpoint, `check/A.swu` or `check/B.swu`, plus `text/text.json` for B |
-| `serve` | One model directory containing `latest.pt` |
+| `serve` | A `latest.pt` per checkpoint, with additional AST models supplied via repeated `--member` |
 | `actor` | Its matching `export` metadata and reference predictions, the check corpus, the training prior or train manifest, and the text cache for B |
 
 ### Generate and resume
@@ -91,9 +93,13 @@ done
 taskset -c 0-7 "$runner" validate --run demo-41 --a demo-A --b demo-B
 ```
 
-The learner streams checksum-verified chunks. It independently shuffles chunks and length-bucketed batches each epoch. Both models receive the same examples in the same order. Validation and the paired arena require two fully trained checkpoints with matching schedules, seeds, dataset and selection hashes. Model A strips the text columns. The objective combines soft policy cross-entropy, 0.5 times terminal win/draw/loss cross-entropy and 0.15 times auxiliary smooth L1. Delta HP targets are divided by 10 and action counts by 80. Singleton offers only train value and auxiliary heads. AdamW uses 4% warmup and cosine decay. The learner writes `history.jsonl` and replaces `latest.pt` after each epoch and roughly every 150 seconds. For an explicit interruption test, use `--stop-after 2` and run the same command with `--resume` in place of that argument. Resume checks the schema, dataset hash, training schedule and objective, then restores weights, optimizer, RNG, loss counters, elapsed time and next batch.
+The learner streams checksum-verified chunks. It independently shuffles chunks and length-bucketed batches each epoch. Model A strips any text columns. The loss is policy cross-entropy plus 0.5 times WDL cross-entropy plus 0.15 times auxiliary smooth L1. On searched rows, `--blend` sets the weight of the signed teacher Q, mapped to win and loss masses `(1+Q)/2` and `(1-Q)/2`. The rest comes from the actual outcome. Unsearched rows retain the terminal label. The default blend is 0.3. The Session 2.5 screen selected 0.5 for distillation. WDL smoothing defaults to 0.02 and AdamW decay to 0.03. HP targets are divided by 10 and action counts by 80. Singleton offers only train value and auxiliary heads. AdamW uses 4% warmup and cosine decay.
 
-The validation report is `models/<run>-validation.json`. The two checkpoints must match by step, dataset, loss and schedule. Primary top-1 and top-3 measure agreement with the teacher's choice. Separate visit scores compare with the highest visit count, taking the teacher's choice on a tie where possible. Cross-entropy uses the full soft target. Brier is the sum of squared errors across three outcomes and MSE uses the signed win-minus-loss value. Ten equal-width calibration bins compare predicted win-plus-half-draw with realized score. All these statistics exclude forced inputs and singleton menus. The B-minus-A intervals resample complete games 5,000 times.
+After each epoch, validation uses terminal outcomes on both development splits. The lower of two scores wins, with equal split weights and a per-split score of `0.9 × Brier + 0.1 × setup Brier + 0.2 × value CE + 0.25 × policy CE`. Two stale epochs stop training by default. The learner writes `history.jsonl` and atomically replaces `latest.pt` after each epoch and roughly every 150 seconds. The selected weights are separate from the latest optimizer step. Use `--stop-after 2`, then replace that argument with `--resume` to test recovery. Resume checks the dataset and validation hashes, schedule, objective and any parent model, then restores weights, optimizer, RNG, counters, elapsed time and next batch. Export and serving require complete selection.
+
+For A alone use `validate --run <run> --a <name> --a-only`. The report is `models/<name>/validation.json`. The optional `calibrate --run <run> --a <name> --name <new>` compares a fixed setup-only prior against that model. It retains 20% of the win-minus-loss margin, preserving draws and all post-setup logits. A new inference-only artifact is written only if both overall and setup Brier improve on each split and the selection score falls. Use the printed `selected` name. For a short policy refinement, `train A --policy-from <selected> --run <run> --name <new> --epochs 3 --lr 0.00025 --patience 1` freezes the encoder and value weights. Repeat the original cohort options such as `--allow-partial`. A refinement must improve policy CE and top-1 on each split, preserve Brier and lower the overall score. If `policyAccepted` is false, keep its parent.
+
+The paired report is `models/<run>-validation.json`. Both checkpoints must have matching cohorts, loss and schedule. Validation-selected runs can stop at different epochs. Legacy runs must finish their original schedules. Primary top-1 and top-3 measure agreement with the teacher's choice. Separate visit scores compare with the highest visit count, taking the teacher's choice on a tie where possible. Cross-entropy uses the full soft target. Brier is the sum of squared errors across three outcomes and MSE uses the signed win-minus-loss value. Ten equal-width calibration bins compare predicted win-plus-half-draw with realized score. All these statistics exclude forced inputs and singleton menus. The B-minus-A intervals resample complete games 5,000 times.
 
 ### Cloud handoff
 
@@ -112,9 +118,179 @@ The server listens only on loopback. A snapshot digest covers the exact bytes lo
 
 ```bash
 taskset -c 0-7 bun --no-env-file play/bot/training/arena.ts \
-  --run demo-ablation --a demo-A --b demo-B --seed 78133 --workers 6 --pairs 146 --controls 32
+  --run demo-ablation --a s25-A-policy --a-only --seed 78133 --workers 6 --pairs 146 --controls 32
 ```
 
 The comparison requires the historical Git object `ef22785e`. Six policy files are byte-verified under the ignored artifact directory. Both seats share the current engine and seat adapter. The raw comparison uses Greedy-Script. Pure and 50% blended neural search use identical decision budgets to the original heuristic search at 300 and 1,000 ms. All cells share deck, seat and seed assignments within a partition. Fixed-work mirrors require identical input digests. Diagnostics include the 128 One-HP pairs, all six chains, exact policy invariance, per-decision hidden mutation checks, and Greedy-Script controls. A win rate of 90% or lower against the script fails that control. A full pass requires all 128 pairs and six chains. A completed evaluation can return success while individual cells fail qualification. Errors, missing games, incomplete replays or broken seat mirrors fail the command. Raw results remain visible even if a control fails.
 
-Results are written one pair at a time under `arena/<run>`. Add `--resume` to complete missing pairs with the same source and settings, or `--report` for a read-only summary of finished games. The runner checks the worst recorded loss per cell against its search boundaries. Intervals use a paired bootstrap over decks and chance seeds, with both seats together. The summary includes the B-minus-A effect at each budget. If a game fails, the comparison fails. A separate diagnostic interval in that case excludes the whole seed pair in both models and lists the exclusions. These smoke results do not update a production model or start a self-play league.
+Results are written one pair at a time under `arena/<run>`. Add `--resume` to complete missing pairs with the same source and settings, or `--report` for a read-only summary of finished games. The runner checks the worst recorded loss per cell against its search boundaries. Intervals use a paired bootstrap over decks and chance seeds, with both seats together. For a matched text comparison, replace `--a-only` with `--b <name>`. That summary includes the B-minus-A effect at each budget. If a game fails, the comparison fails. A separate diagnostic interval in that case excludes the whole seed pair in both models and lists the exclusions. These smoke results do not update a production model or start a self-play league.
+
+## Stage 4.2 expert iteration
+
+The [iteration driver](../../play/bot/training/iterate.py) runs on **one Linux host**. It owns the loopback server and shuts it down before learning. Each actor has one synchronous client. The server batches concurrent requests by the SHA-256 of the checkpoint. A connection failure or HTTP 503 permits one identical retry within the original deadline. A missing model, wrong hash, expired deadline, invalid response or parity failure stops the run. There is no script or CPU-model fallback. The CUDA learner uses BF16 autocast with FP32 losses. Actor inference uses FP32, and independent gate games use the native CPU FP32 export.
+
+Each generation starts from the last promoted AST model. Every ten games include six opponents from that model, three sampled from past promotions with linearly increasing weight by recency, and one from the historical heuristic anchor. Until a second model has qualified, the three history slots also use the initial model. The candidate alternates seats. A rejected candidate never becomes an opponent.
+
+Each quartet of actual PUCT searches gets three fast budgets of 16–24 actual root visits and one full budget of 96–160. Full searches mix 20% seeded Dirichlet noise into the root priors. Tactical and single-choice shortcuts record zero visits and leave the reserved budget for the next search. The audit checks the assigned budgets, actual visits, decks, seeds, league, terminal labels, hidden-state comparisons and held-out cards. The rolling buffer interleaves whole training chunks from the last four generations by default. Choose three to five with `--window`. Old files remain available for provenance and resume.
+
+The learner sharpens full visit targets with temperature 0.7. Fast actions, forced inputs and anchor actions carry no policy loss. Setup mulligans and full-search resource choices add an advantage-weighted loss on the move actually played. Its weight is `0.35 × exp(clip(z − V, −1.5, 1.5))`, using the full game result and a detached baseline. All rows retain WDL and auxiliary supervision. The expert WDL target uses 30% selected root Q on searched rows. The frozen validation sets are used only for evaluation and selection.
+
+The expert actor samples each two-choice mulligan from a mixture of 65% learned policy, 25% opening rollout and 10% uniform exploration. Both sides of a promotion match use the most probable choice deterministically. This lets a learned opening change future play while keeping the original Stage 4.1 opening rollouts intact.
+
+### Bounded CPU smoke
+
+Use a fresh name and the Session 2.5 export. These commands exercise an actual interrupted learner, finish the two-generation run, then verify the completed run without replaying games. The smoke deadline spans all active stages and the pause between invocations. Keep the commands together.
+
+```bash
+set -euo pipefail
+runner=play/bot/training/cloud.sh
+smoke=(--smoke --run demo-expert --initial s25-A-policy --validation-run s2-smoke
+       --generations 2 --games 20 --workers 4 --window 4 --pairs 12 --controls 12 --disk-gb 40)
+taskset -c 0-7 "$runner" iterate "${smoke[@]}" --pause-after 2
+taskset -c 0-7 "$runner" iterate "${smoke[@]}" --resume
+taskset -c 0-7 "$runner" iterate "${smoke[@]}" --resume
+```
+
+The smoke uses CPU FP32 and a 25-minute limit. Each worker writes its short tail in this sub-50-game run. Its paired gates use a fixed work allowance of 32 on both sides. A clean rejection exercises the gate successfully. These games cannot qualify a model for deployment.
+
+### Session 3 host preparation
+
+**Wait for human approval before renting or launching.** Use a single 32–64 vCPU box with one RTX 4090 or L40S, a working CUDA driver, Linux 5.3+ with `pidfd_open`, Git, Bash, GNU core utilities, `lscpu`, `taskset`, Python 3.13 with venv support and Bun 1.4.4. Use the same reviewed checkout on both machines with the baseline Git object available. Run the long stages inside `tmux`. The example uses 48 actors and a 300 GB artifact ceiling on persistent local storage. Adjust both to the rented machine. Keep disk headroom for the environment, model exports, arena files and all simultaneous writers. The CPU smoke cannot verify the GPU or predict its throughput.
+
+Prepare only the necessary inputs on the source machine. Run from the repository root with a fresh archive name. The AST learner reads only AST columns in the original validation shards. This transfer needs no training trajectories, text cache, virtual environment, secrets or sealed partitions.
+
+```bash
+set -euo pipefail
+SW=.swubase/swubot
+dataset=$(bun --no-env-file -e "import {dataset} from './play/bot/eval/manifest.ts'; console.log(dataset)")
+bundle="$SW/session3-input.tar"
+test ! -e "$bundle"
+tar -cf "$bundle" -- \
+  "$SW/decks/$dataset"/{train,val-seen-leaders,val-unseen-cards}.json \
+  "$SW/check/A.swu" "$SW/shards/s2-smoke/run.json" \
+  "$SW/shards/s2-smoke"/val-{seen-leaders,unseen-cards}/{manifest.json,chunk-*.swg} \
+  "$SW/models/s25-A-policy/latest.pt" \
+  "$SW/models/s25-A-policy/export"/{model.json,reference.json,fp32.onnx,int8.onnx}
+sha256sum "$bundle" > "$bundle.sha256"
+git rev-parse HEAD
+```
+
+Transfer those two files to the same relative paths in the fresh host checkout. Confirm the Git revision printed above and the archive digest before extracting. Use a fresh artifact area to avoid overwriting runs. The launcher installs the pinned PyTorch version. If the host requires a specific CUDA wheel source, pass its pip index option to `setup`. The preflight must identify BF16 support on the GPU.
+
+```bash
+set -euo pipefail
+SW=.swubase/swubot
+runner=play/bot/training/cloud.sh
+git rev-parse HEAD
+git cat-file -e 'ef22785e^{commit}'
+sha256sum -c "$SW/session3-input.tar.sha256"
+tar --keep-old-files -xf "$SW/session3-input.tar"
+nvidia-smi
+bun --version
+python3 --version
+"$runner" setup
+"$SW/venv/bin/python" - <<'PY'
+import torch
+assert torch.cuda.is_available() and torch.cuda.is_bf16_supported()
+print(torch.__version__, torch.version.cuda, torch.cuda.get_device_name(0))
+PY
+"$runner" check
+bun --no-env-file play/bot/beliefs/prior.ts
+"$runner" validate --run s2-smoke --a s25-A-policy --a-only
+"$runner" bench "$SW/models/s25-A-policy/export"
+```
+
+Check the GPU server before generating any training data. In one terminal run
+
+```bash
+play/bot/training/cloud.sh serve --name s25-A-policy --device cuda --port 8721 --batch 64 --wait-ms 2
+```
+
+In another terminal, wait for the startup JSON and run the clients below. Check that the checkpoint matches the startup pin, all eight clients report 256 positions, the maximum difference is below 0.0001 and every invariance check passes. The server counters should show no errors and a largest batch above eight. Stop the manual server with Ctrl+C. The iteration driver manages a separate ephemeral port.
+
+```bash
+set -euo pipefail
+runner=play/bot/training/cloud.sh
+clients=()
+for i in {1..8}; do
+  "$runner" actor s25-A-policy 8721 &
+  clients+=("$!")
+done
+for pid in "${clients[@]}"; do wait "$pid"; done
+.swubase/swubot/venv/bin/python - <<'PY'
+import json
+from urllib.request import urlopen
+with urlopen("http://127.0.0.1:8721/status", timeout=5) as response:
+    stats = json.load(response)
+print(stats)
+assert stats["device"] == "cuda" and stats["errors"] == 0
+assert stats["rows"] >= 8 * 256 and stats["largest"] > 8
+PY
+```
+
+### Session 3 expanded warm start
+
+For the planned full Stage 4.1 run, use a fresh AST-only cohort. The example uses 40,000 training games. The development games live under the same run name. These commands are for an approved cloud host only.
+
+```bash
+set -euo pipefail
+runner=play/bot/training/cloud.sh
+gen=(--cloud --ast-only --run s3-warm --workers 48 --seed 45233 --train 40000
+     --validation 256 --chunk 64 --minutes 10080 --disk-gb 300)
+"$runner" generate "${gen[@]}" --plan-only
+"$runner" generate "${gen[@]}"
+"$runner" audit --run s3-warm
+learn=(A --cloud --run s3-warm --name s3-gen0 --device cuda --threads 8 --batch 256
+       --epochs 8 --blend 0.5 --smoothing 0.02 --weight-decay 0.03 --patience 2
+       --minutes 10080 --disk-gb 300)
+"$runner" train "${learn[@]}"
+"$runner" validate --run s3-warm --a s3-gen0 --a-only
+"$runner" export A --checkpoint .swubase/swubot/models/s3-gen0/latest.pt --atomic
+match=(--cloud --run s3-vs-anchor --a s3-gen0 --a-only --seed 78133
+       --workers 12 --pairs 146 --controls 32 --disk-gb 300)
+"$runner" arena "${match[@]}"
+"$runner" arena "${match[@]}" --report
+```
+
+Resume an interrupted generator, learner or arena with the matching array and `--resume`. Review `arena/s3-vs-anchor/summary.json` before starting expert play. Check the planned target of over 55% against the heuristic at the selected budget on **both** splits, alongside all controls. The paired diagnostics and the sample size matter even if a point estimate looks good.
+
+### Session 3 expert launch and recovery
+
+This is a full training job. The example schedules eight generations of 20,000 games, using a distinct chance schedule each time. The first generation verifies model parity and hidden-state invariance before accepting any actor output. Every subsequent generation repeats that preflight. Use the same Bash array to resume.
+
+```bash
+set -euo pipefail
+runner=play/bot/training/cloud.sh
+league=(--cloud --run s3-expert --initial s3-gen0 --validation-run s3-warm
+        --seed 82025 --generations 8 --games 20000 --workers 48 --chunk 64
+        --window 4 --epochs 2 --batch 256 --lr 0.00005 --gate-ms 300 --gate-workers 16
+        --pairs 146 --controls 32 --disk-gb 300)
+"$runner" iterate "${league[@]}"
+```
+
+After an interruption, restore the same source, inputs and array, then run only the resume command.
+
+```bash
+"$runner" iterate "${league[@]}" --resume
+```
+
+The run owns `iterations/<run>/state.json` under `.swubase/swubot`. It records the source fingerprint, validation and model hashes, generation schedules, audit counts, inference statistics, training progress, export hashes and decisions. A file lock excludes concurrent writers. Each `<run>-gNNN` has its own entries under `shards`, `models` and `arena`. A worker normally flushes 64 completed games atomically. Cloud chunk sizes are restricted to 50–100, with shorter tails on completion or interruption. A resume verifies published chunks, retries only missing work, restores learner state, checks exports, and completes missing gate pairs. Interrupted uncommitted chunks may be recomputed. A fully completed resume verifies receipts without another actor, training or arena run. Resolve corruption or an input mismatch before continuing. Never drop a failed game or override a promotion decision to make a run pass.
+
+The driver handles hangups and termination. Each stage has its own process group and a supervisor holding the writer lock. If the driver is killed, the supervisor stops that group, including Bun workers. Run only one driver for a given run name. Use the driver for every stage of that run.
+
+Cloud arena workers use one logical CPU per physical core in the allowed CPU set. Gate concurrency is independent of actor count. If machine contention caused a timeout, first finish any missing pairs with ordinary resume. Inspect the failed attempt. Only if the sole game failures were timeouts, reduce the gate worker count and explicitly rerun the **entire** arena once. The original directory is retained with a `.timed-out` suffix. The replacement uses the same schedule, policies and limits. Both directories enter the gate receipt. Omit the retry flag on subsequent resumes.
+
+```bash
+"$runner" iterate "${league[@]}" --resume --gate-workers 4 --retry-timeouts
+```
+
+For the standalone warm-start arena the corresponding command is `"$runner" arena "${match[@]}" --resume --workers 4 --retry-timeouts`. Review the archived failure alongside the replacement results.
+
+For a reproducible engine error, preserve the failed run, fix and test the source, then use a **new** cloud run name. The following example assumes three of eight generations have committed gates. It rechecks the old receipts, inherits only the promoted league, starts a new replay buffer and regenerates generation four from its original chance seed. Keep the parent directory and inputs immutable. Use the same new array with `--resume` after any subsequent interruption.
+
+```bash
+recovery=("${league[@]}" --restart-from s3-expert --run s3-fixed --generations 5)
+"$runner" iterate "${recovery[@]}"
+```
+
+The challenger and incumbent play on both development splits with the same 50% neural value blend, chance seeds, deck lists, seat swaps and per-decision limits. A promotion needs a **strictly positive lower 95% Elo bound on each split**, equivalent to a paired score lower bound above 50%. The interval resamples 5,000 sets of whole pairs. Fixed-work mirrors must reproduce their command digests and stay within 45–55%. The challenger must win strictly over 90% against Greedy-Script, solve 128 One-HP pairs and all six chains, pass hidden-information invariance, and complete every game and selected loss replay. Missing evidence, cutoffs, timeouts, illegal commands and errors stop the run. A statistically inconclusive result or failed strength control retains the incumbent. Only a successful gate changes this run's league.

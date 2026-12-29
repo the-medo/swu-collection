@@ -1,4 +1,4 @@
-"""Loopback-only actor inference. One immutable checkpoint and one batching thread."""
+"""One loopback endpoint. Batching queues are isolated by immutable checkpoint."""
 import argparse
 from concurrent.futures import Future
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -30,6 +30,13 @@ class Batcher:
         self.queue = Queue(maxsize=256)
         self.batches = 0
         self.largest = 0
+        self.rows = 0
+        self.requests = 0
+        self.errors = 0
+
+    def status(self):
+        return dict(checkpoint=self.pin, device=self.device, batches=self.batches,
+                    largest=self.largest, rows=self.rows, requests=self.requests, errors=self.errors)
 
     @torch.inference_mode()
     def worker(self):
@@ -54,6 +61,8 @@ class Batcher:
                     raise ValueError("Nonfinite prediction")
                 self.batches += 1
                 self.largest = max(self.largest, count)
+                self.rows += count
+                self.requests += len(batch)
                 i = 0
                 for group, promise in batch:
                     response = bytearray()
@@ -63,13 +72,21 @@ class Batcher:
                         i += 1
                     promise.set_result(response)
             except Exception as error:
+                self.errors += 1
                 for _, promise in batch:
                     if not promise.done():
                         promise.set_exception(error)
 
 
+class ActorServer(ThreadingHTTPServer):
+    request_queue_size = 128
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    # Headers and small logits are separate writes. On persistent actor
+    # connections a delayed ACK can otherwise stall every next decision.
+    disable_nagle_algorithm = True
 
     def log_message(self, fmt, *args):
         if not str(args[1] if len(args) > 1 else "").startswith("2"):
@@ -86,12 +103,14 @@ class Handler(BaseHTTPRequestHandler):
         if self.path != "/status":
             return self.send_error(404)
         actor = self.server.actor
-        self.send(json.dumps(dict(checkpoint=actor.pin, batches=actor.batches,
-                                  largest=actor.largest, device=actor.device)).encode(), "application/json")
+        others = getattr(self.server, "league", {actor.pin: actor})
+        self.send(json.dumps(dict(**actor.status(), members=[a.status() for a in others.values()])).encode(),
+                  "application/json")
 
     def do_POST(self):
         actor = self.server.actor
-        if self.path != "/eval" or self.headers.get("X-Checkpoint") != actor.pin:
+        actor = getattr(self.server, "league", {actor.pin: actor}).get(self.headers.get("X-Checkpoint"))
+        if self.path != "/eval" or actor is None:
             return self.send_error(409)
         try:
             length = int(self.headers["Content-Length"])
@@ -122,6 +141,7 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--name", required=True, help="Local model directory name")
+    parser.add_argument("--member", action="append", default=[], help="Additional league checkpoint")
     parser.add_argument("--device", choices=["cpu", "cuda"], default="cuda")
     parser.add_argument("--port", type=int, default=8721)
     parser.add_argument("--batch", type=int, default=64)
@@ -131,14 +151,20 @@ def main():
         raise ValueError("Invalid batch limits")
     torch.set_num_threads(1)
     torch.set_num_interop_threads(1)
-    file = STORE/"models"/name(args.name)/"latest.pt"
-    if file.resolve() != file:
-        raise ValueError("Expected local checkpoint")
-    actor = Batcher(file, args.device, args.batch, args.wait_ms/1000)
-    with ThreadingHTTPServer(("127.0.0.1", args.port), Handler) as server:
-        server.actor = actor
-        threading.Thread(target=actor.worker, daemon=True).start()
-        print(json.dumps(dict(device=args.device, port=server.server_port, checkpoint=actor.pin)), flush=True)
+    with ActorServer(("127.0.0.1", args.port), Handler) as server:
+        server.league = {}
+        for directory in [args.name, *args.member]:
+            file = STORE/"models"/name(directory)/"latest.pt"
+            if file.resolve() != file:
+                raise ValueError("Expected local checkpoint")
+            actor = Batcher(file, args.device, args.batch, args.wait_ms/1000)
+            if actor.pin in server.league or (args.member and actor.net.variant != "A"):
+                raise ValueError("Expected distinct AST checkpoints")
+            server.league[actor.pin] = actor
+            threading.Thread(target=actor.worker, daemon=True).start()
+        server.actor = next(iter(server.league.values()))
+        print(json.dumps(dict(device=args.device, port=server.server_port, checkpoint=server.actor.pin,
+                              members=list(server.league))), flush=True)
         server.serve_forever()
 
 

@@ -6,13 +6,22 @@ parentPort!.on('message', async ({ body, response, port, pin }: Job) => {
   const status = new Int32Array(response, 0, 1);
   let code = -1;
   try {
-    const res = await fetch('http://127.0.0.1:' + port + '/eval', {
-      method: 'POST',
-      body: Buffer.from(body),
-      headers: { 'X-Checkpoint': pin },
-      redirect: 'error',
-      signal: AbortSignal.timeout(24000),
-    });
+    const signal = AbortSignal.timeout(24000);
+    const send = () =>
+      fetch('http://127.0.0.1:' + port + '/eval', {
+        method: 'POST',
+        body: Buffer.from(body),
+        headers: { 'X-Checkpoint': pin },
+        redirect: 'error',
+        signal,
+      });
+    // At most one retry within the original deadline, on the same weights
+    // and request bytes. A malformed response or wrong checkpoint is fatal.
+    let res = await send().catch(() => undefined);
+    if (!res || res.status === 503) {
+      await res?.body?.cancel();
+      res = await send();
+    }
     if (!res.ok) code = -res.status;
     else {
       const bytes = new Uint8Array(await res.arrayBuffer());

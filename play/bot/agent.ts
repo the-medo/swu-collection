@@ -16,6 +16,7 @@ import { FailedPlays } from './retries.ts';
 
 export function setupBudget(budget: Budget): Budget {
   const ms = Math.min(1500, budget.ms * 2.5);
+  if (budget.visits !== undefined) return { ...budget, ms };
   // Stop multiplying large work quotas once the timed equivalent
   // reaches the setup cap. Keep at least the ordinary fixed work.
   const scale = Math.max(1, ms / Math.max(1, budget.ms));
@@ -126,8 +127,22 @@ export function searchPolicy(
             view.decision.kind === 'mulligan' &&
             view.decision.options.length === 2
           ) {
-            onOffer?.(options(first, ctx).map(c => c.move));
-            return openingChoice(first, ctx, rng, budget);
+            const choices = options(first, ctx);
+            onOffer?.(choices.map(c => c.move));
+            const rollout = openingChoice(first, ctx, rng, budget);
+            if (!neural?.learnedOpenings) return rollout;
+            // Expert actors sample this distribution for whole-game credit.
+            // Both sides of a promotion match use the deterministic maximum.
+            const { prior } = guide!([first]).eval([{ s: first, world: 0, choices }])[0]!;
+            const policy = choices.map(({ move }, i) => ({
+              move,
+              p:
+                0.65 * prior[i]! +
+                0.25 * Number(move.option === rollout.move.option) +
+                0.1 / choices.length,
+            }));
+            const best = policy.reduce((a, b) => (a.p >= b.p ? a : b));
+            return { move: best.move, policy, nodes: rollout.nodes, reason: 'learned mulligan' };
           }
           const all = options(first, ctx);
           if (retries.pending) retries.offer(all.map(c => c.move));
@@ -180,7 +195,11 @@ export function searchPolicy(
                   : 'prevent visible loss',
             };
           const worlds = [first];
-          const n = budget.ms < 80 ? 1 : budget.ms < 300 ? 2 : budget.ms < 700 ? 3 : 4;
+          const target = budget.ms < 80 ? 1 : budget.ms < 300 ? 2 : budget.ms < 700 ? 3 : 4;
+          const n =
+            budget.visits === undefined
+              ? target
+              : Math.min(target, Math.floor(budget.visits / candidates.length));
           while (worlds.length < n) worlds.push(turn.sample(rng));
           const cutoff = budget.replay?.[replayIndex++];
           if (budget.replay && cutoff === undefined) throw new Error('Missing replay boundary');

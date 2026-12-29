@@ -14,7 +14,7 @@ import torch
 from export import digest
 from model import CardNet, ARCH
 from positions import LAYOUT, HEADER, AST, collate
-from serve import Batcher, Handler
+from serve import ActorServer, Batcher, Handler
 from test_model import example
 
 
@@ -26,6 +26,42 @@ def encode(p):
 
 
 class Serving(unittest.TestCase):
+    def test_league_pins_route_independent_queues_without_fallback(self):
+        torch.set_num_threads(1)
+        with TemporaryDirectory() as root, ActorServer(("127.0.0.1", 0), Handler) as server:
+            server.league = {}
+            for i in [1, 2]:
+                net = CardNet("A")
+                with torch.no_grad():
+                    net.wdl.weight.zero_()
+                    net.wdl.bias.fill_(i)
+                file = Path(root)/f"expert-{i}.pt"
+                torch.save(dict(arch=ARCH, layout=LAYOUT, variant="A", text=None, model=net.state_dict()), file)
+                actor = Batcher(file, "cpu", 8, 0)
+                server.league[actor.pin] = actor
+                threading.Thread(target=actor.worker, daemon=True).start()
+            server.actor = next(iter(server.league.values()))
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            client = HTTPConnection("127.0.0.1", server.server_port, timeout=5)
+            try:
+                body = encode(example(8, 2))
+                for i, pin in enumerate(server.league, 1):
+                    client.request("POST", "/eval", body, {"X-Checkpoint": pin})
+                    reply = client.getresponse()
+                    self.assertEqual(reply.status, 200)
+                    np.testing.assert_array_equal(np.frombuffer(reply.read(), "<f4")[-3:], [i]*3)
+                client.request("GET", "/status")
+                stats = json.loads(client.getresponse().read())["members"]
+                self.assertEqual([x["checkpoint"] for x in stats], list(server.league))
+                self.assertEqual([x["rows"] for x in stats], [1, 1])
+                client.request("POST", "/eval", body, {"X-Checkpoint": "invalid"})
+                error = client.getresponse()
+                error.read()
+                self.assertEqual(error.status, 409)
+            finally:
+                client.close()
+                server.shutdown()
+
     def test_batch_and_loopback_protocol(self):
         torch.manual_seed(101)
         torch.set_num_threads(1)

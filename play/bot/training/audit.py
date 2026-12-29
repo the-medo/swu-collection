@@ -15,14 +15,41 @@ def digest(data):
     return hashlib.sha256(json.dumps(data, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()
 
 
-def audit(run, allow_partial=False, excluded=()):
+def verify_mix(rows):
+    sizes, pending = [], None
+    for row in rows:
+        cap = row["cap"]
+        if not cap:
+            continue
+        if pending is not None and pending != cap:
+            raise ValueError("A shortcut consumed a reserved search cap")
+        if row["visits"]:
+            sizes.append(cap >= 96)
+            pending = None
+        else:
+            pending = cap
+    for i in range(0, len(sizes), 4):
+        block = sizes[i:i+4]
+        if sum(block) > 1 or (len(block) == 4 and sum(block) != 1):
+            raise ValueError("Invalid fast/full playout mix")
+
+
+def audit(run, allow_partial=False, excluded=(), *, expert=False):
+    if expert and (allow_partial or excluded):
+        raise ValueError("Expert replay requires a complete generation")
     report = {}
     observed, indices, lengths = [], [], {}
     per_game, terminals = {}, {}
-    for part in ("train", *VALIDATION):
+    opponents, caps, searches = [], Counter(), Counter()
+    hidden = 0
+    for part in (("train",) if expert else ("train", *VALIDATION)):
         data = Dataset(run, "A", part, allow_partial=allow_partial, audit=True)
         if part == "train":
             train = data
+            if expert != (train.info.get("teacher") == "expert-v1"):
+                raise ValueError("Wrong generation type")
+            if expert and (train.info["text"] is not None or train.info["validation"]):
+                raise ValueError("Expected AST-only expert generation")
             if sorted(excluded) != train.quarantine:
                 raise ValueError("Acknowledge every failed train index with --exclude-failed")
         actual = []
@@ -33,6 +60,12 @@ def audit(run, allow_partial=False, excluded=()):
             n = 0
             for index, raw in data.members(f):
                 meta, _ = labels(raw)
+                if expert:
+                    verify_mix(meta["rows"])
+                    opponents.append([meta["opponent"][k] for k in ("seat", "pool", "name", "pin")])
+                    if not 0 < meta["audited"] <= len(meta["rows"]):
+                        raise ValueError("Missing hidden-information checks")
+                    hidden += meta["audited"]
                 a, b = meta["decks"]
                 actual.append(index)
                 if part == "train":
@@ -51,6 +84,11 @@ def audit(run, allow_partial=False, excluded=()):
                     decisions[label] += 1
                     if t["visits"]:
                         visits[label] += 1
+                    if expert and t["cap"]:
+                        size = "fast" if t["cap"] < 96 else "full"
+                        caps[size] += 1
+                        if t["visits"]:
+                            searches[size] += 1
                     if part == "train":
                         counts = per_game[index]
                         counts[label] += 1
@@ -82,6 +120,16 @@ def audit(run, allow_partial=False, excluded=()):
         report[part] = dict(manifest=data.hash, games=data.games, rows=data.rows, target=data.target,
                             sources=origins, outcomes=outcomes, counts=expected, shards=len(data.shards))
     complete = all(r["games"] == r["target"] for r in report.values())
+    if expert:
+        pools = Counter(o[1] for o in opponents)
+        blocks = len(opponents)//10
+        if (not complete or len(opponents) != blocks*10 or
+                pools != dict(latest=6*blocks, past=3*blocks, anchor=blocks) or
+                digest(opponents) != train.info["opponents"] or
+                not searches["full"] or not searches["fast"] or
+                hidden != sum(f["audited"] for f in train.shards)):
+            raise ValueError("Expert league, audit or search mismatch")
+        observed.extend([[], []])
     schedule = digest(observed)
     if not complete:
         # A partial digest cannot attest to the intended list at a missing index.
@@ -97,6 +145,9 @@ def audit(run, allow_partial=False, excluded=()):
     if schedule != pin["scheduleHash"]:
         raise ValueError("Played deck IDs, seeds or origins differ from plan")
     result = dict(plan=plan, complete=complete, schedule=schedule, partitions=report)
+    if expert:
+        result.update(pools=pools, caps=caps, searched=searches, hidden=hidden,
+                      opponents=digest(opponents), generation=train.info["league"]["generation"])
     if not complete:
         keep = complete_blocks(set(lengths), train.target)
         origins = Counter(x for i in sorted(keep) for x in expected[0][i][3])
@@ -124,6 +175,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--run", required=True)
     parser.add_argument("--allow-partial", action="store_true")
+    parser.add_argument("--expert", action="store_true")
     parser.add_argument("--exclude-failed", type=lambda s: [int(k) for k in s.split(",")], default=[])
     args = parser.parse_args()
-    print(json.dumps(audit(args.run, args.allow_partial, args.exclude_failed)))
+    print(json.dumps(audit(args.run, args.allow_partial, args.exclude_failed, expert=args.expert)))

@@ -399,3 +399,48 @@ Scores are wins out of 96 games. There were no draws. Each interval below is a 9
 All mirrors had complementary scores and identical command digests. Both searched approaches passed 128/128 One-HP pairs, all six chains and hidden-information invariance at both times. Raw passed invariance, 2/128 One-HP pairs and five chains. Only the blend passed every control on both splits at both times.
 
 **Keep the heuristic as the competitive baseline.** The supervised learner improved calibration and policy agreement. Search did not establish a strength gain. Averaging the two blend budgets within each roster pair gave +4.17 pp [−4.69, 13.02] on seen leaders and −2.60 pp [−9.90, 4.69] on unseen cards. The best current scores missed the original 46.23% and 46.92% marks. Blend depth at 300 ms moved from 3.63 to 3.65 and from 3.65 to 3.80 on these paired rosters. Only pure 300 on unseen cards cleared four plies over full games. The early-action speed probe overestimated typical depth. Use the export to exercise the iteration pipeline under the unchanged gates. No arena result here authorizes a promotion or a cloud launch.
+
+## Session 2.5 · Stage 4.2 expert iteration
+
+The driver owns one AST league, a loopback inference server, a rolling training window and two development gates. It reuses the audited validation cohorts. Each generation must finish and pass the trajectory audit before training. A rejected candidate remains available for inspection. Its games can train the next candidate, while only promoted weights can play as opponents.
+
+**Preflight.** In a persistent CPU connection test, two 32-request blocks had median latency of 43.02 and 43.06 ms with Nagle enabled. With TCP_NODELAY the two medians fell to 2.33 and 1.87 ms and every response byte matched. Four concurrent clients split between `s25-A` and `s25-A-policy` then matched all 256 reference positions each with zero maximum deviation. Including invariance probes, there were 1,288 rows and 176 requests in each of two runs. The largest batch had 16 rows and there were no server errors. These measurements cover the CPU path only.
+
+**Recovery.** The independent Claude Code review identified risks from orphan writers, a hard stop after a source fix and a permanently failed gate after machine contention. The Linux supervisor holds the writer lock through a graceful save and stops orphaned process groups. Tests exercised driver death, supervisor death, a slow save and an unresponsive writer. A corrected source must use a new cloud run and a fresh replay window. It can inherit the verified promotion history and restart the failed generation on the same seed. An explicit timeout recovery archives the whole failed gate and repeats every pair once. No game can be dropped to make a generation or gate pass.
+
+The synthetic end-to-end fixture passed 56 neural-opponent and 66 heuristic-opponent rows from Bun through the Python decoder. All 75 actual searches matched their reserved budgets. Three shortcuts retained their caps and one sampled mulligan changed the played move. All 33 anchor rows were excluded from policy updates. Loopback fault injection verified one identical retry on HTTP 503 and immediate rejection of a wrong pin, malformed payload or HTTP 500.
+
+### Two-generation CPU smoke
+
+`s25-expert` used the `s25-A-policy` FP32 warm start, the frozen `s2-smoke` development splits, four actors, the four-generation replay setting, seed 82025 and 20 games per generation. Each group of 20 had 12 latest, six historical and two `ef22785e` opponents. The warm start filled the six historical slots because no second model qualified. A separate two-model preflight checked distinct historical weights.
+
+The driver paused at learner step 2. The checkpoint matched the recorded SHA-256, and the first four training chunks were byte-identical after resume. The first learner finished at step 16. The second started from the retained incumbent and used both sets of trajectories, completing 30 steps on 3,419 rows. The loop took **548.36 seconds**, including the pause. The complete sequence including a second, read-only resume took **553 seconds** of the 1,500-second budget. The completed state digest remained `0853e629416cfdcd578452a360667b4c38832e63f1e70466d168d98090b8cac7`. The artifact store used 8.38 GB of the 40 GB ceiling at the last resume.
+
+| Generation | Chance schedule | Seconds generating / learning / gate | Rows | Fast / full searches | Hidden checks in training | FP32 ONNX max error |
+| --- | ---: | --- | ---: | ---: | ---: | ---: |
+| 1 | 2654517794 | 98.20 / 11.18 / 156.86 | 1,814 | 1,133 / 376 | 1,717 | 0.00000525 |
+| 2 | 1013986267 | 88.10 / 11.50 / 156.55 | 1,605 | 1,003 / 333 | 1,524 | 0.00000310 |
+
+The two server runs handled 130,072 inference rows in 21,801 requests and 19,398 batches, with a largest batch of 24. Both actor preflights matched all 256 reference positions exactly. The eight chunks held 7,177,259 compressed bytes. Independent decoding checked every label and opponent. All 50 held-out cards stayed out of training. No games were excluded or quarantined.
+
+Of 2,845 actual searches, 2,136 were fast (75.08%, 16–24 visits) and 709 were full (24.92%, 96–160 visits). All 698 complete quartets had exactly one full search. The 143 shortcuts preserved their assigned caps. Policy-eligible examples included all 709 full searches and 76 mulligans. The advantage term used the 76 mulligans, of which 28 sampled a different move, and 126 full resource decisions. The 144 anchor rows and all fast rows supplied value and auxiliary targets only.
+
+| Generation | Brier seen / unseen | Setup Brier seen / unseen | ECE seen / unseen |
+| --- | --- | --- | --- |
+| 1 | 0.3761 / 0.3903 | 0.4916 / 0.4917 | 0.0495 / 0.0558 |
+| 2 | 0.3751 / 0.3912 | 0.4937 / 0.4927 | 0.0392 / 0.0485 |
+
+Each split used 12 swapped main pairs, 12 Greedy pairs and two mirror pairs. Both seats had fixed work 32 for the local gate. The cloud command uses timed decisions. The intervals below resample whole seed pairs.
+
+| Generation | Split | Score against incumbent | Paired 95% interval | Greedy wins | Gate |
+| --- | --- | ---: | --- | ---: | --- |
+| 1 | Seen | 14/24 | 50.00–70.83% | 21/24 | Retain |
+| 1 | Unseen | 11/24 | 37.50–50.00% | 23/24 | Retain |
+| 2 | Seen | 12/24 | 37.50–62.50% | 20/24 | Retain |
+| 2 | Unseen | 13/24 | 50.00–62.50% | 22/24 | Retain |
+
+Both candidates solved 128/128 One-HP pairs and all six chains. All mirrors, invariance probes and four selected loss replays passed. The 208 gate games completed in 17,244 commands with 12,898 hidden checks plus 449 in replay. Across self-play, gates and replays all **16,588 hidden checks** passed. There were zero cutoffs, timeouts, illegal commands or errors. Neither candidate cleared the lower confidence bound on both splits, and each fell short of the Greedy control on seen leaders. The automatic gate retained `s25-A-policy` both times. The independent synthetic history test also verified an accepted promotion followed by rejection and a read-only completed resume.
+
+**Final validation.** `bun run play:check` passed 4,088/4,088 tests and 95,359 assertions, both TypeScript projects and import boundaries. The demo reproduced its final state. The 100-game parity check matched all 10,986 decisions, 825 forced choices and 428 random requests. Both historical traces matched. All 187 focused bot tests passed. `cloud.sh check` passed 38 Python and 36 Bun tests. All 16 Bash examples parsed, as did seven launch and recovery argument combinations. The final focused read-only Claude Code review found no actionable issue.
+
+**Human Checkpoint 2.5.** The local iteration and recovery pipeline passed. Keep the heuristic as the competitive reference. The 48-pair arena did not establish a strength gain or consistent depth above four at 300 ms. No cloud job was started or model promoted. GPU parity, CUDA BF16 training, throughput and durability on the rented host remain to be verified after human approval. The [Session 3 instructions](../docs/crossfire/swubot-neural.md#session-3-host-preparation) cover preparation, preflight, launch and recovery.

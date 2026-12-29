@@ -15,7 +15,7 @@ from torch.nn import functional as F
 
 from model import CardNet, ARCH
 from positions import LAYOUT, STORE
-from shards import Dataset, name, tensors, VALIDATION
+from shards import Dataset, Replay, name, tensors, VALIDATION
 from calibration import criterion, measure
 
 SEED = 15327
@@ -37,9 +37,9 @@ def usage():
     raise RuntimeError("Cannot measure artifact usage")
 
 
-def atomic_checkpoint(path, state):
+def atomic_checkpoint(path, state, limit=LIMIT):
     used = usage()
-    if used + 64_000_000 >= LIMIT or shutil.disk_usage(STORE).free < 64_000_000:
+    if used + 64_000_000 >= limit or shutil.disk_usage(STORE).free < 64_000_000:
         raise ValueError("Checkpoint quota exceeded")
     tmp = path.with_suffix(".tmp")
     with tmp.open("wb") as file:
@@ -77,14 +77,43 @@ def value_target(rows, outcomes, blend, smoothing):
     return (1-smoothing)*mixed + smoothing/3
 
 
+def expert_targets(rows, pi, hard):
+    """Only full PUCT visits supervise the search policy. Fast rows train V and aux."""
+    full, opening, played = [], [], []
+    for r in rows:
+        t = r.target
+        eligible = not t["anchor"] and not t["forced"]
+        deep = eligible and t["visits"] >= 96
+        full.append(deep)
+        opening.append(eligible and (t["kind"] == "mulligan" or (deep and t["kind"] == "resource")))
+        played.append(t["played"])
+    sharp = pi.pow(1/.7)
+    sharp /= sharp.sum(dim=1, keepdim=True)
+    return sharp, (torch.tensor(full), torch.tensor(opening), torch.tensor(played), 1-hard)
+
+
 def loss_for(outputs, targets):
     policy, value, aux = outputs
-    pi, z, delta = targets
-    ce = -(pi*F.log_softmax(policy.float(), dim=1)).sum(1)
+    pi, z, delta, *expert = targets
+    logp = F.log_softmax(policy.float(), dim=1)
+    ce = -(pi*logp).sum(1)
     # A singleton offer cannot train the policy. Keep its value and aux targets.
     # BF16 represents the -10000 padding sentinel as -9984.
     active = (policy > -5000).sum(1) > 1
-    p = (active * ce).sum()/active.sum().clamp_min(1)
+    if expert:
+        full, openings, played, outcome = expert
+        valid = active & full
+        p = (valid * ce).sum()/valid.sum().clamp_min(1)
+        # AWR uses the actual played action, including sampled resource
+        # choices, and the final outcome from this seat. No gradient into V.
+        probs = value.detach().float().softmax(1)
+        advantage = outcome - (probs[:, 0] - probs[:, 2])
+        weight = advantage.clamp(-1.5, 1.5).exp()
+        nll = -logp.gather(1, played[:, None]).squeeze(1)
+        valid = active & openings
+        p = p + .35*(valid*weight*nll).sum()/valid.sum().clamp_min(1)
+    else:
+        p = (active * ce).sum()/active.sum().clamp_min(1)
     v = F.cross_entropy(value.float(), z)
     a = F.smooth_l1_loss(aux.float(), delta)
     return p + .5*v + .15*a, torch.stack((p, v, a)).detach()
@@ -121,17 +150,31 @@ def train(args):
     smoothing = getattr(args, "smoothing", .02)
     decay = getattr(args, "weight_decay", .03)
     patience = getattr(args, "patience", 2)
-    if not (1 <= args.threads <= 8 and 0 < args.minutes <= 120 and 0 < args.batch <= 1024
+    cloud = getattr(args, "cloud", False)
+    disk = getattr(args, "disk_gb", 40)
+    replay = getattr(args, "replay", None)
+    if not (1 <= disk <= (100_000 if cloud else 40) and 1 <= args.threads <= 8
+            and 0 < args.minutes <= (10080 if cloud else 120) and 0 < args.batch <= 1024
             and 0 < args.epochs and 0 < args.lr <= .1 and 0 <= blend <= 1
             and 0 <= smoothing < 1 and 0 <= decay <= 1 and patience >= 1):
         raise ValueError("Invalid learner arguments")
     torch.set_num_threads(args.threads)
     torch.manual_seed(args.seed)
     device = torch.device(args.device)
-    dataset = Dataset(args.run, args.variant, allow_partial=args.allow_partial)
     validation = {}
     if getattr(args, "validation_run", None):
         validation = {p: Dataset(args.validation_run, args.variant, p) for p in VALIDATION}
+    if replay:
+        if (args.allow_partial or replay[-1] != args.run or args.variant != "A" or
+                not args.initial or not validation):
+            raise ValueError("Invalid expert learner configuration")
+        if device.type == "cuda" and not (torch.cuda.is_available() and torch.cuda.is_bf16_supported()):
+            raise ValueError("A BF16-capable CUDA device is required")
+        dataset = Replay(replay, validation)
+    else:
+        dataset = Dataset(args.run, args.variant, allow_partial=args.allow_partial)
+        if getattr(args, "initial", None) or getattr(dataset, "info", {}).get("teacher") == "expert-v1":
+            raise ValueError("Expert learning requires --replay and --initial")
         if any(data.plan != dataset.plan for data in validation.values()):
             raise ValueError("Wrong validation cohort")
     out = STORE/"models"/name(args.name)
@@ -143,7 +186,16 @@ def train(args):
     if file.exists() != args.resume:
         raise ValueError("Use --resume only with an existing learner checkpoint")
     model = CardNet(args.variant).to(device)
+    if replay:
+        from export import restore, snapshot
+        initial, pin = snapshot(STORE/"models"/name(args.initial)/"latest.pt")
+        if dict(name=args.initial, pin=pin) != dataset.current:
+            raise ValueError("Warm start does not match the producing league")
+        restore(model, initial, None)
+        del initial
     refine = getattr(args, "policy_from", None)
+    if refine and replay:
+        raise ValueError("Expert replay cannot be used with frozen-policy tuning")
     if refine:
         from export import snapshot
         initial, parent = snapshot(STORE/"models"/name(refine)/"latest.pt")
@@ -160,6 +212,11 @@ def train(args):
                   lr=args.lr, epochs=args.epochs, steps=steps, loss="policy+.5*soft-wdl+.15*aux",
                   blend=blend, smoothing=smoothing, decay=decay, patience=patience,
                   validation={p: d.hash for p, d in validation.items()})
+    if replay:
+        from model import OPENING_PRIOR
+        config.update(replay=replay, initial=dataset.current, device=str(device),
+                      loss="full-pi@.7+.35*opening-awr+.5*soft-wdl+.15*aux",
+                      openingPrior=OPENING_PRIOR if model.opening_prior else None)
     if refine:
         from model import OPENING_PRIOR
         config.update(policyParent=parent, loss="frozen-encoder-policy",
@@ -202,7 +259,8 @@ def train(args):
                           best=best, complete=complete, **selection,
                           model=model.state_dict(), optimizer=optimizer.state_dict(),
                           rng=torch.get_rng_state(),
-                          cuda_rng=torch.cuda.get_rng_state() if device.type == "cuda" else None))
+                          cuda_rng=torch.cuda.get_rng_state() if device.type == "cuda" else None),
+                          disk*1_000_000_000)
 
     def expired():
         return (STOP or seconds() >= args.minutes*60-10 or
@@ -220,7 +278,8 @@ def train(args):
                 record("paused", step=step, elapsed=seconds())
                 return
             x, (pi, hard, aux) = tensors(rows, args.variant)
-            y = pi, value_target(rows, hard, blend, smoothing), aux
+            pi, extra = expert_targets(rows, pi, hard) if replay else (pi, ())
+            y = pi, value_target(rows, hard, blend, smoothing), aux, *extra
             x = tuple(t.to(device) for t in x)
             y = tuple(t.to(device) for t in y)
             lr = learning_rate(step, steps, args.lr)
@@ -279,13 +338,18 @@ def main():
     parser.add_argument("--minutes", type=float, default=118)
     parser.add_argument("--stop-after", type=int, help="pause after this many total optimizer steps")
     parser.add_argument("--resume", action="store_true")
+    parser.add_argument("--cloud", action="store_true")
+    parser.add_argument("--disk-gb", type=int, default=40)
+    parser.add_argument("--initial")
+    parser.add_argument("--replay", nargs="+", help="Consecutive expert generations, oldest first")
+    parser.add_argument("--validation-run")
     parser.add_argument("--policy-from", help="AST checkpoint with the same cohorts. Freeze every non-policy weight")
     parser.add_argument("--allow-partial", action="store_true", help="use audited complete ten-game blocks from a timed cut")
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     torch.set_num_interop_threads(1)
     args = parser.parse_args()
-    args.validation_run = args.run
+    args.validation_run = args.validation_run or args.run
     train(args)
 
 

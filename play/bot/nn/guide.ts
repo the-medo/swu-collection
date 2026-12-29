@@ -15,6 +15,7 @@ export const cpuBatchSize = 8;
 export type Neural = {
   network: Network;
   raw?: boolean;
+  learnedOpenings?: boolean;
   alpha: number;
   batchSize?: number;
   virtualMean?: boolean;

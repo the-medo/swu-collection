@@ -16,6 +16,7 @@ export class RemoteNetwork implements Network {
   constructor(
     dir: string,
     private readonly port = 8721,
+    transport?: Worker,
   ) {
     const meta = JSON.parse(readFileSync(join(dir, 'model.json'), 'utf8'));
     if (
@@ -31,7 +32,7 @@ export class RemoteNetwork implements Network {
     if (meta.variant === 'B') this.text = loadText();
     if ((this.text?.hash ?? null) !== meta.text) throw new Error('Mismatched actor cache');
     this.pin = meta.checkpoint;
-    this.worker = new Worker(join(import.meta.dir, 'transport.ts'));
+    this.worker = transport ?? new Worker(join(import.meta.dir, 'transport.ts'));
   }
   eval(rows: readonly Position[]) {
     if (!rows.length || rows.length > 8) throw new Error('Expected 1-8 actor leaves');
