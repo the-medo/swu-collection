@@ -1,7 +1,11 @@
 import { expect, test } from 'bun:test';
-import { getFoilBasedOnVariantAndSet } from './collectionInputLib.ts';
+import { getCollectionNameOptions, getFoilBasedOnVariantAndSet } from './collectionInputLib.ts';
 import cards from '../../../../../../server/db/json/card-list.json';
-import type { CardListVariants, CardVariant } from '../../../../../../lib/swu-resources/types.ts';
+import type {
+  CardList,
+  CardListVariants,
+  CardVariant,
+} from '../../../../../../lib/swu-resources/types.ts';
 import { setInfo } from '../../../../../../lib/swu-resources/set-info.ts';
 
 const variantRows = Object.values(cards).flatMap(card =>
@@ -11,6 +15,47 @@ const variantRows = Object.values(cards).flatMap(card =>
   })),
 );
 const variants = variantRows.map(row => row.variant);
+
+const catalog = {
+  cards: cards as unknown as CardList,
+  cardIds: Object.keys(cards).sort((a, b) => a.localeCompare(b)),
+};
+
+test('wantlist name searches include all Icons Useless to Resist printings past the tenth match', () => {
+  const id = 'darth-vader--useless-to-resist';
+  for (const search of ['Darth Vader', 'vader', 'Useless to Resist']) {
+    const { options } = getCollectionNameOptions(catalog, search);
+    const vader = options.find(option => option.cardId === id);
+    expect(vader?.variantIds).toEqual(
+      expect.arrayContaining([
+        `${id}-67-icons-2027-edition`,
+        `${id}-256-icons-2027-edition`,
+        `${id}-434-icons-2027-edition`,
+      ]),
+    );
+  }
+});
+
+test('broad collection searches can expand without dropping or repeating matches', () => {
+  const cardIds = catalog.cardIds
+    .filter(id => catalog.cards[id]?.title.startsWith('Darth '))
+    .slice(0, 21);
+  const first = getCollectionNameOptions({ ...catalog, cardIds }, 'Darth');
+  expect(first.options).toHaveLength(20);
+  expect(first.hasMore).toBe(true);
+  const expanded = getCollectionNameOptions({ ...catalog, cardIds }, 'Darth', 2);
+  expect(expanded.options.slice(0, first.options.length)).toEqual(first.options);
+  expect(expanded.options.map(option => option.cardId)).toEqual(cardIds);
+  expect(expanded.hasMore).toBe(false);
+});
+
+test('empty collection search keeps the default suggestions and an unmatched search returns none', () => {
+  expect(getCollectionNameOptions(catalog, '').options).toHaveLength(10);
+  expect(getCollectionNameOptions(catalog, 'nonexistentcard')).toEqual({
+    options: [],
+    hasMore: false,
+  });
+});
 
 test('HMW foil-only Hyperspace printings default to foil without Foil in their name', () => {
   const matching = variants.filter(

@@ -69,7 +69,9 @@ export const collectionIdBulkPostRoute = new Hono<AuthExtension>().post(
       Object.values(c.variants).forEach(v => {
         if (!v) return;
         if (!wantedSets[v.set]) return;
-        const wantedVariant = wantedVariants[v.variantName];
+        // Bulk choices group both finishes under one name. Numbered foils can
+        // carry a " Foil" suffix while older sets share a single variant ID.
+        const wantedVariant = wantedVariants[v.variantName.replace(/ Foil$/, '')];
         if (!wantedVariant) return;
 
         const baseCollectionCard: Omit<InsertCollectionCard, 'foil'> = {

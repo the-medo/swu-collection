@@ -21,7 +21,7 @@ import CardLanguageSelect from '@/components/app/global/CardLanguageSelect.tsx';
 import CardConditionSelect from '@/components/app/global/CardConditionSelect.tsx';
 import NoteInput from '@/components/app/collections/CollectionInput/components/NoteInput.tsx';
 import CollectionInputNameInsertingDefaults from '@/components/app/collections/CollectionInput/CollectionInputName/CollectionInputNameInsertingDefaults.tsx';
-import { useCallback, useRef } from 'react';
+import { useRef } from 'react';
 import { usePostCollectionCard } from '@/api/collections/usePostCollectionCard.ts';
 import { cardConditionArray } from '../../../../../../../types/iterableEnumInfo.ts';
 import CostIcon from '@/components/app/global/icons/CostIcon.tsx';
@@ -29,6 +29,7 @@ import AspectIcon from '@/components/app/global/icons/AspectIcon.tsx';
 import RarityIcon from '@/components/app/global/icons/RarityIcon.tsx';
 import CollectionDuplicates from '@/components/app/collections/CollectionInput/CollectionDuplicates/CollectionDuplicates.tsx';
 import { useCollectionInfo } from '@/components/app/collections/CollectionContents/CollectionSettings/useCollectionLayoutStore.ts';
+import { getCollectionNameOptions } from '../collectionInputLib.ts';
 
 // https://github.com/pacocoursey/cmdk/discussions/221#discussioncomment-11247291
 
@@ -48,7 +49,6 @@ const CollectionInputName: React.FC<CollectionInputNameProps> = ({ collectionId 
     search,
     selectedVariantId,
     selectedCardId,
-    options,
     variantOptions,
     isFetching,
     cardList,
@@ -63,6 +63,12 @@ const CollectionInputName: React.FC<CollectionInputNameProps> = ({ collectionId 
     setSelectedVariant,
   } = useCollectionInputNameStore();
 
+  const [pageCount, setPageCount] = React.useState(1);
+  const { options, hasMore } = React.useMemo(
+    () => getCollectionNameOptions(cardList, search, pageCount),
+    [cardList, search, pageCount],
+  );
+
   const {
     setOpen,
     setSearch,
@@ -75,7 +81,7 @@ const CollectionInputName: React.FC<CollectionInputNameProps> = ({ collectionId 
     resetStateWithDefaults,
   } = useCollectionInputNameStoreActions();
 
-  const submitHandler = useCallback(async () => {
+  const submitHandler = async () => {
     try {
       if (selectedCardId && selectedVariantId && amount) {
         await mutation.mutateAsync({
@@ -90,12 +96,10 @@ const CollectionInputName: React.FC<CollectionInputNameProps> = ({ collectionId 
         resetStateWithDefaults();
         searchInputRef.current?.focus();
       }
-      // Optionally clear the form or show a success message.
     } catch (error) {
-      // Handle errors here.
       console.error(error);
     }
-  }, [selectedCardId, selectedVariantId, foil, condition, language, amount, note]);
+  };
 
   const canSubmit = !!selectedCardId && !!selectedVariantId && amount !== undefined && amount > 0;
 
@@ -112,6 +116,7 @@ const CollectionInputName: React.FC<CollectionInputNameProps> = ({ collectionId 
                 placeholder="Card name..."
                 value={search}
                 onValueChange={v => {
+                  setPageCount(1);
                   setSearch(v);
                   setSelectedCardId(undefined);
                   setSelectedVariant(undefined);
@@ -138,18 +143,26 @@ const CollectionInputName: React.FC<CollectionInputNameProps> = ({ collectionId 
               }
             }}
           >
-            <CommandList>
+            <CommandList
+              key={selectedCardId ?? search}
+              onScroll={event => {
+                if (selectedCardId || !hasMore) return;
+                const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
+                // Load the next page when the last card comes into view.
+                if (scrollHeight - scrollTop <= clientHeight + 120) setPageCount(pageCount + 1);
+              }}
+            >
               <CommandEmpty>No results found.</CommandEmpty>
               {!selectedCardId &&
-                options?.map(i => {
+                options.map(i => {
                   const card = cardList?.cards[i.cardId];
                   return (
                     <CommandItem
                       key={i.cardId}
                       onSelect={() => {
+                        setPageCount(1);
                         setSelectedCardId(i.cardId);
                         setSearch(card?.name ?? '');
-                        // setOpen(false);
                         if (defaultVariantName !== 'empty') {
                           setOpen(false);
                           if (defaultAmount) {

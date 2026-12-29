@@ -5,7 +5,6 @@ import { variants } from '../../../../../../../server/lib/cards/variants.ts';
 import { selectDefaultVariant } from '../../../../../../../server/lib/cards/selectDefaultVariant.ts';
 import { CardCondition, CardLanguage } from '../../../../../../../types/enums.ts';
 import { getFoilBasedOnVariantAndSet } from '@/components/app/collections/CollectionInput/collectionInputLib.ts';
-import { searchForCommandOptions } from '@/components/app/cards/AdvancedCardSearch/searchService.ts';
 
 interface CollectionInputNameStore {
   open: boolean;
@@ -131,8 +130,6 @@ export function useCollectionInputNameStore() {
     [selectedCardId, defaultFoil, cardList],
   );
 
-  const options = useMemo(() => searchForCommandOptions(cardList, search), [cardList, search]);
-
   const variantOptions = useMemo(() => {
     if (!cardList) return [];
     if (!selectedCardId) return [];
@@ -182,7 +179,6 @@ export function useCollectionInputNameStore() {
     search,
     selectedCardId,
     selectedVariantId,
-    options,
     variantOptions,
     isFetching,
     cardList,
