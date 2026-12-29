@@ -1,7 +1,9 @@
 import { parseArgs } from 'node:util';
 import { eventId, isGuid, readInventory } from './inventory.ts';
+import { collectStandings, retryStandings, standingsStatus } from './standings.ts';
 import { collect } from './worker.ts';
 import {
+  control,
   privateDirectory,
   requeue,
   snapshot,
@@ -17,14 +19,17 @@ const help = `bun --no-env-file scripts/worktree-dev/melee-backfill/cli.ts [comm
   inventory [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--event ID] [--limit N] [--save]
   status
   pilot [--size 1..100] [--checks N] [--include DECKLIST_GUID] [--limit N]
+  standings [--check] [--limit N]
   run [--limit N]
   resume [--limit N]
   requeue --state failed|unavailable|unresolved
+  requeue --reason REASON
   export
 
 Inventory defaults to offline counts. --save checkpoints the selection in private local state.
-Only pilot, run and resume contact Melee. Each --limit there counts all HTTP attempts,
+Only standings, pilot, run and resume contact Melee. Each --limit there counts all HTTP attempts,
 including retries and profile checks. Stop with Ctrl+C and use resume to continue.
+Use standings --check before starting or resuming standings.
 Pilot defaults to 100 lists and five profile checks. Run selects all remaining candidates.
 `;
 
@@ -60,9 +65,10 @@ export function parse(argv: string[]) {
   const allowed: Record<string, string[]> = {
     inventory: ['from', 'to', 'event', 'limit', 'save'],
     pilot: ['size', 'checks', 'include', 'limit'],
+    standings: ['check', 'limit'],
     run: ['limit'],
     resume: ['limit'],
-    requeue: ['state'],
+    requeue: ['state', 'reason'],
     status: [],
     export: [],
   };
@@ -78,10 +84,12 @@ export function parse(argv: string[]) {
       event: { type: 'string' },
       limit: { type: 'string' },
       save: { type: 'boolean' },
+      check: { type: 'boolean' },
       size: { type: 'string' },
       checks: { type: 'string' },
       include: { type: 'string' },
       state: { type: 'string' },
+      reason: { type: 'string' },
     },
   });
   if (
@@ -90,6 +98,7 @@ export function parse(argv: string[]) {
   )
     throw new UsageError('Duplicate or unsupported option. See --help.');
   const limit = number(values.limit, Infinity);
+  if (command === 'standings') return { command, limit, check: !!values.check } as const;
   if (command === 'inventory') {
     const from = date(values.from),
       to = date(values.to);
@@ -103,6 +112,11 @@ export function parse(argv: string[]) {
   }
   if (command === 'export' || command === 'status') return { command } as const;
   if (command === 'requeue') {
+    if (values.reason !== undefined) {
+      if (values.state !== undefined || !/^[a-z0-9-]+$/.test(values.reason))
+        throw new UsageError('Choose a single reason from status.');
+      return { command: 'retryStandings', reason: values.reason } as const;
+    }
     const state = values.state;
     if (state !== 'failed' && state !== 'unavailable' && state !== 'unresolved')
       throw new UsageError('Choose failed, unavailable or unresolved for --state.');
@@ -136,14 +150,21 @@ async function main() {
     });
   }
   const dir = privateDirectory();
-  if (options.command === 'status') return withStore(dir, 'read', db => print(status(db)));
+  if (options.command === 'status')
+    return withStore(dir, 'read', db =>
+      print(control(db).mode === 'standings' ? standingsStatus(db) : status(db)),
+    );
   if (options.command === 'requeue')
     return withStore(dir, 'write', db =>
       print({ requeued: requeue(db, options.state), queue: status(db) }),
     );
+  if (options.command === 'retryStandings')
+    return withStore(dir, 'write', db =>
+      print({ requeued: retryStandings(db, options.reason), queue: standingsStatus(db) }),
+    );
   if (options.command === 'export')
     return withStore(dir, 'write', db => print(exportEvidence(db, dir)));
-  if (options.command !== 'collect') return;
+  if (options.command !== 'collect' && options.command !== 'standings') return;
   let stopping = false;
   process.on('SIGINT', () => {
     stopping = true;
@@ -152,15 +173,19 @@ async function main() {
     stopping = true;
   });
   await withStore(dir, 'write', async db => {
-    const state = await collect(db, options.start, options.limit, {
+    const runtime: import('./worker.ts').Runtime = {
       now: Date.now,
       random: Math.random,
       wait: ms => Bun.sleep(ms),
       request: (url, init) => fetch(url, init),
       stopping: () => stopping,
-    });
-    print(status(db));
-    if (state.reason !== 'complete' && state.reason !== 'request-limit') process.exitCode = 2;
+    };
+    const state =
+      options.command === 'standings'
+        ? await collectStandings(db, options.check, options.limit, runtime)
+        : await collect(db, options.start, options.limit, runtime);
+    print(state.mode === 'standings' ? standingsStatus(db) : status(db));
+    if (!['complete', 'request-limit', 'check-passed'].includes(state.reason)) process.exitCode = 2;
   });
 }
 

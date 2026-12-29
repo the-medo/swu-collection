@@ -4,7 +4,7 @@ import { existsSync, lstatSync, mkdirSync, realpathSync } from 'node:fs';
 import { isAbsolute, join, resolve, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { root, type Candidate } from './inventory.ts';
-import { parserVersion, type Task } from './lookup.ts';
+import { parserVersion, averageDelayMs, type Task } from './lookup.ts';
 
 export class UsageError extends Error {}
 
@@ -31,7 +31,8 @@ export type Control = {
   runId: string;
   generation: string;
   parserVersion: number;
-  mode: 'inventory' | 'pilot' | 'run';
+  mode: 'inventory' | 'pilot' | 'run' | 'standings';
+  pilotPassed?: boolean;
   reason: string;
   nextAt: number;
   rateLimitResponses: number;
@@ -99,6 +100,10 @@ export async function withStore<T>(
 export function snapshot(db: Database, generation: string, keys: Candidate[]) {
   if (!keys.length) throw new UsageError('No candidates. Existing inventory left unchanged.');
   const last = db.query('SELECT id FROM control').get() ? control(db) : null;
+  if (last?.mode === 'standings')
+    throw new UsageError(
+      'The standings inventory is locked. Use a new private state directory for a new snapshot.',
+    );
   if (last && last.parserVersion > parserVersion)
     throw new UsageError('Use the newer parser that created this inventory.');
   if (last && !['ready', 'complete'].includes(last.reason))
@@ -146,6 +151,7 @@ export type Start =
 
 export function start(db: Database, command: Start) {
   const c = control(db);
+  if (c.mode === 'standings') throw new UsageError('Use the standings workflow for this queue.');
   if (c.parserVersion > parserVersion)
     throw new UsageError('Use the newer parser that created this inventory.');
   c.parserVersion = parserVersion;
@@ -199,6 +205,7 @@ export function start(db: Database, command: Start) {
 
 export function requeue(db: Database, state: 'failed' | 'unavailable' | 'unresolved') {
   const c = control(db);
+  if (c.mode === 'standings') throw new UsageError('Use the standings workflow for this queue.');
   if (c.mode === 'inventory') throw new UsageError('Start a pilot or run first.');
   const scope = c.mode === 'pilot' ? 'AND pilot=1' : '';
   return db.transaction(() => {
@@ -229,6 +236,7 @@ export function nextTask(db: Database, c: Control) {
 
 export function status(db: Database) {
   const c = control(db);
+  if (c.mode === 'standings') throw new UsageError('Use the standings workflow for this queue.');
   const scope = c.mode === 'pilot' ? 'AND pilot=1' : '';
   const counts = db
     .query<{ state: string; reason: string | null; n: number }, []>(
@@ -261,7 +269,7 @@ export function status(db: Database) {
     successPercent: completed ? Number(((100 * confirmed) / completed).toFixed(2)) : null,
     earliestRequestAt: delay ? new Date(delay).toISOString() : null,
     estimatedSeconds: Math.ceil(
-      ((totals.remaining + totals.checksLeft) * (3500 + meanLatencyMs) +
+      ((totals.remaining + totals.checksLeft) * (averageDelayMs + meanLatencyMs) +
         Math.max(0, delay - Date.now())) /
         1000,
     ),

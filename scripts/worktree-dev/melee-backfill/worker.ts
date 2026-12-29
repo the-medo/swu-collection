@@ -1,5 +1,13 @@
 import type { Database } from 'bun:sqlite';
-import { lookup, timeoutMs, type RequestPage, type Result, type Task } from './lookup.ts';
+import {
+  lookup,
+  timeoutMs,
+  minimumDelayMs,
+  maximumDelayMs,
+  type RequestPage,
+  type Result,
+  type Task,
+} from './lookup.ts';
 import { nextTask, save, start, type Control, type Start } from './store.ts';
 
 export type Runtime = {
@@ -16,19 +24,6 @@ function record(db: Database, c: Control, task: Task, result: Result, now: numbe
   let due = 0;
   let retries = task.retries;
   let checked = 0;
-  c.nextAt = Math.max(now + 3000 + jitter, result.retryAt ?? 0);
-  if (result.kind === 'throttled') {
-    c.rateLimitResponses++;
-    c.throttles++;
-  }
-  if (c.throttles) {
-    c.cleanResponses = result.kind === 'success' ? c.cleanResponses + 1 : 0;
-    if (c.cleanResponses >= 10) {
-      c.throttles = 0;
-      c.cleanResponses = 0;
-    }
-  }
-  c.unexpected = result.kind === 'unexpected' || result.kind === 'transient' ? c.unexpected + 1 : 0;
   switch (result.kind) {
     case 'success': {
       if (task.state === 'pending') {
@@ -55,8 +50,6 @@ function record(db: Database, c: Control, task: Task, result: Result, now: numbe
       break;
     }
     case 'throttled':
-      c.nextAt = Math.max(c.nextAt, now + 60_000 * 2 ** Math.min(c.throttles - 1, 6) + jitter);
-      if (c.throttles >= 2) c.reason = 'repeated-throttling';
       break;
     case 'blocked':
     case 'layout':
@@ -73,12 +66,8 @@ function record(db: Database, c: Control, task: Task, result: Result, now: numbe
       break;
     case 'unexpected':
       state = 'unresolved';
-      if (c.unexpected >= 3) c.reason = 'unexpected-responses';
       break;
     case 'transient':
-      // Avoid cycling through fresh keys during an outage.
-      if (c.unexpected >= 5) c.reason = 'repeated-transient-errors';
-      c.nextAt = Math.max(c.nextAt, now + 5000 * 2 ** Math.min(c.unexpected - 1, 5) + jitter);
       if (retries >= 3) state = 'failed';
       else {
         due = now + 10_000 * 2 ** retries + jitter;
@@ -97,7 +86,6 @@ function record(db: Database, c: Control, task: Task, result: Result, now: numbe
     task.event,
     task.deck,
   ]);
-  save(db, c);
 }
 
 export async function collect(db: Database, command: Start, limit: number, runtime: Runtime) {
@@ -117,30 +105,84 @@ export async function collect(db: Database, command: Start, limit: number, runti
       c.reason = 'request-limit';
       break;
     }
-    const delay = Math.max(c.nextAt, task.due) - runtime.now();
-    if (delay > 0) {
-      // Short waits keep SIGINT and SIGTERM responsive during long cooldowns.
-      await runtime.wait(Math.min(delay, 1000));
-      continue;
+    if (!(await waitForSlot(c, runtime, task.due))) {
+      c.reason = 'interrupted';
+      break;
     }
-
-    const started = runtime.now();
-    // Reserve a timeout and a full pacing interval before touching the network.
-    // Even a killed worker cannot immediately re-issue its in-flight request.
-    db.transaction(() => {
-      c.nextAt = started + timeoutMs + 4000;
-      c.requests++;
-      db.run('UPDATE items SET attempts=attempts+1 WHERE event=? AND deck=?', [
-        task.event,
-        task.deck,
-      ]);
-      save(db, c);
-    })();
-    const result = await lookup(task, runtime.request, runtime.now);
-    const now = runtime.now();
-    c.latencyMs += Math.max(0, now - started);
-    db.transaction(() => record(db, c, task, result, now, Math.floor(runtime.random() * 1000)))();
+    await perform(
+      db,
+      c,
+      runtime,
+      () =>
+        db.run('UPDATE items SET attempts=attempts+1 WHERE event=? AND deck=?', [
+          task.event,
+          task.deck,
+        ]),
+      () => lookup(task, runtime.request, runtime.now),
+      (result, now, jitter) => record(db, c, task, result, now, jitter),
+    );
   }
   save(db, c);
   return c;
+}
+
+export async function waitForSlot(c: Control, runtime: Runtime, due = 0) {
+  while (!runtime.stopping()) {
+    const delay = Math.max(c.nextAt, due) - runtime.now();
+    if (delay <= 0) return true;
+    await runtime.wait(Math.min(delay, 1000));
+  }
+  return false;
+}
+
+// Reserve before I/O, then persist both the result and the next allowed request atomically.
+export async function perform<T extends { kind: Result['kind']; retryAt?: number }>(
+  db: Database,
+  c: Control,
+  runtime: Runtime,
+  reserve: () => void,
+  request: () => Promise<T>,
+  record: (result: T, now: number, jitter: number) => void,
+) {
+  const started = runtime.now();
+  db.transaction(() => {
+    c.nextAt = started + timeoutMs + maximumDelayMs;
+    c.requests++;
+    reserve();
+    save(db, c);
+  })();
+  const result = await request();
+  const now = runtime.now();
+  const random = runtime.random();
+  const jitter = Math.floor(random * 1000);
+  c.latencyMs += Math.max(0, now - started);
+  c.nextAt = Math.max(
+    now + minimumDelayMs + Math.floor(random * (maximumDelayMs - minimumDelayMs + 1)),
+    result.retryAt ?? 0,
+  );
+  if (result.kind === 'throttled') {
+    c.rateLimitResponses++;
+    c.throttles++;
+  }
+  if (c.throttles) {
+    c.cleanResponses = result.kind === 'success' ? c.cleanResponses + 1 : 0;
+    if (c.cleanResponses >= 10) {
+      c.throttles = 0;
+      c.cleanResponses = 0;
+    }
+  }
+  c.unexpected = result.kind === 'unexpected' || result.kind === 'transient' ? c.unexpected + 1 : 0;
+
+  if (result.kind === 'throttled') {
+    c.nextAt = Math.max(c.nextAt, now + 60_000 * 2 ** Math.min(c.throttles - 1, 6) + jitter);
+    if (c.throttles >= 2) c.reason = 'repeated-throttling';
+  } else if (result.kind === 'transient') {
+    // Avoid cycling through fresh keys during an outage.
+    if (c.unexpected >= 5) c.reason = 'repeated-transient-errors';
+    c.nextAt = Math.max(c.nextAt, now + 5000 * 2 ** Math.min(c.unexpected - 1, 5) + jitter);
+  } else if (result.kind === 'unexpected' && c.unexpected >= 3) c.reason = 'unexpected-responses';
+  db.transaction(() => {
+    record(result, now, jitter);
+    save(db, c);
+  })();
 }

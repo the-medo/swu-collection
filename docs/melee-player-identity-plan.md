@@ -70,45 +70,44 @@ With no arguments the CLI counts candidates only. Inventory accepts inclusive `-
 
 Private state lives under `${XDG_STATE_HOME:-$HOME/.local/state}/swubase/melee-backfill/`. Use the same state directory for all commands. Keep it outside checkouts, restrict it to the owner and never publish it. The SQLite database contains identifiers and observed handles. It stores no HTML, bios, cookies or SWUBase user IDs.
 
-### Pilot and review
+### Collect by tournament and current username
 
-Only start this step when ready to make live requests. The pilot samples at most 100 pending lists across the date-ordered inventory and checks up to five authors against their public profiles. Use `--include DECKLIST_GUID` to include a known rename in both samples. Treat the observed handle as current on the lookup date. The event date cannot establish when a rename occurred.
+Use the standings workflow for the historical run. It reads public Melee pages without credentials. A single worker waits **1–1.25 seconds after each response**, including retries. It preserves any longer `Retry-After` delay, backs off at least a minute on 429 and pauses on a second 429 before ten consecutive successes. It allows up to three retries on transient failures and stops on sustained errors, access denials, redirects, parser changes or contradictions. Each request has a 20 second timeout and a 2 MB response limit.
+
+First run the small live check. It uses two events near opposite ends of the inventory, preferring events with 40–150 eligible lists. It cross-checks up to five player detail responses against public profiles. The command can adopt a saved inventory or a paused decklist pilot with no existing GUIDs or conflicts. Once selected, the standings workflow locks that snapshot against replacement. A separate inventory needs a separate private state directory.
 
 ```bash
-bun --no-env-file "$cli" pilot --size 100 --checks 5 --limit 3
+bun --no-env-file "$cli" standings --check
 bun --no-env-file "$cli" status
 ```
 
-Inspect the first three attempts before continuing. If the public pages and evidence look correct, use `bun --no-env-file "$cli" resume --limit 102` to finish the sample within 105 total attempts. If retries consume the budget, review the results before authorizing more requests.
-
-For `pilot`, `run` and `resume`, `--limit` caps HTTP attempts in this invocation, including profile checks and retries. A capped pilot stays a pilot on resume. Check the success rate among completed keys, profile confirmations, conflicts, missing authors, mean response time and throttling before starting full collection. Investigate contradictions and page changes first. An account appearing on two different lists in the same event puts both rows on hold. Missing lists and match-only entries need a separate evidence and request budget. Never infer identity from labels or placement.
-
-### Collect, pause and recover
-
-After reviewing the pilot, use `run` for the whole saved inventory. Confirm the working directory and state location first. To keep the process alive after closing the terminal, run it as a transient user service. It exits on a safety stop and never automatically resumes.
+Look for `check-passed`, the expected profile count, complete sample list coverage and no unresolved conflicts before launching the full collection. Use `--limit N` to cap HTTP attempts in either command that fetches standings. Repeat the same command after a cap or interruption. The service below starts or resumes full collection from the saved checkpoint. It exits on a safety stop and never automatically resumes.
 
 ```bash
 bun_bin=$(bun --no-env-file -e 'console.log(process.execPath)')
 systemd-run --user --collect --unit=swubase-melee-backfill --working-directory="$PWD" \
-  --property=UMask=0077 "$bun_bin" --no-env-file "$cli" run
+  --property=UMask=0077 --property=TimeoutStopSec=45 \
+  --property="UnsetEnvironment=TOURNAMENT_COOKIE TOURNAMENT_ORIGIN" \
+  --setenv="XDG_STATE_HOME=${XDG_STATE_HOME:-$HOME/.local/state}" \
+  "$bun_bin" --no-env-file "$cli" standings
 bun --no-env-file "$cli" status
 ```
 
-Use `systemctl --user stop swubase-melee-backfill` or Ctrl+C in the foreground to finish the active request and pause. Check `status` and `systemctl --user status swubase-melee-backfill` before restarting. A killed process may leave the last reason as `running`. The process lock releases when the writer exits. Use the same service command with `resume` in place of `run`, or resume in the foreground with a small cap.
+Use `systemctl --user stop swubase-melee-backfill` to finish the active request and pause. Check `systemctl --user is-active swubase-melee-backfill` and CLI status before restarting. A killed worker can leave the reason as `running`. The process lock releases when it exits. Keep the worktree and development host available until collection finishes. Review the stop reason before resuming. Never bypass an access block.
 
-```bash
-bun --no-env-file "$cli" resume --limit 10
-```
+An access refusal or challenge stops the whole worker and holds that job. Resolve the cause before continuing. After investigation, a normal restart leaves held jobs aside. Use `bun --no-env-file "$cli" requeue --reason REASON` offline to requeue the held jobs matching a reason in `status`, then repeat `standings --check` for an unfinished sample or `standings` for the full run. Events restart at their round selector. The cooldown survives. This command cannot release identity conflicts.
 
-One writer makes one request at a time with a 20 second timeout and a 2 MB body limit. It waits 3–4 seconds after each response, including retries. The first 62,174 lookups require about 60 hours of waiting plus latency, retries and pauses. The estimate excludes future errors. The worker honors `Retry-After` across the queue, backs off at least a minute on 429 and pauses on another 429 before ten consecutive successful responses. It retries timeouts, 408 and 5xx up to three times with increasing delays. It pauses on sustained failures, redirects, blocked pages, missing event markup or conflicting identity evidence. Checkpoints preserve the cooldown through restart. 404 and 410 are recorded as unavailable. Exit code 2 indicates interruption or a safety stop. Reaching the request limit returns success with reason `request-limit`.
+The worker processes event pages before the remaining account lookups. Each eligible link needs the exact event, round and list GUID, one player, and a matching event-scoped player ID. The worker groups fresh usernames case-insensitively within the run and checks one entrant's player details per group, including the username, list and account GUID. It keeps older tournament labels unchanged. A stored name or a placement cannot establish ownership or a persistent link.
 
-A 401, 403, challenge, redirect, unrecognized profile or missing event marker stops the worker and marks the item unresolved. Investigate access and page changes before resuming. Never bypass a block. After review, `resume` proceeds with the remaining items and leaves the unresolved page alone. Conflicting evidence stays quarantined.
-
-Use `bun --no-env-file "$cli" requeue --state unresolved` only after reviewing the cause. The command works offline and selects all items in that state within the current pilot or run. It also accepts `failed` or `unavailable`. It keeps the global cooldown, skips confirmed and conflicting items, and preserves list evidence if only a profile check needs retrying. Use `resume` with a small limit to retry.
+Compare `sampleExpected` with `sampleLinked` during the check. For events processed so far, `expected` counts eligible lists, `linked` counts exact matches, and `missing` includes unmatched lists and held events. `partialEvents` counts events with some missing lists and at least one match. `accounts` counts successful individual lookups. `resolved` includes other appearances grouped with those accounts, which require separate review. The number of distinct usernames and the remaining time estimate become meaningful after all events have been scanned. Check held jobs, missing links and contradictions before using the results.
 
 ### Export for offline review
 
-After a completed pilot or full collection, run `bun --no-env-file "$cli" export`. Each export writes only confirmed rows for that scope into a new private subdirectory with `evidence.jsonl` and `manifest.json`. Each row retains the source generation and parser version from its own list observation. Check the scope, counts and SHA-256 before any transfer. The CLI has no production import operation. Run the fixture suite offline with `bun --no-env-file test scripts/worktree-dev/melee-backfill/backfill.test.ts`.
+After completion, use `bun --no-env-file "$cli" export`. Each export writes `evidence.jsonl` and `manifest.json` into a new private subdirectory. Version 2 distinguishes directly verified `player-details` rows from `standings-username` candidates. Candidates carry `requiresReview: true`, the directly verified list reference and both observation times. Handle reuse or changes during collection can invalidate these associations. Keep them out of automatic production writes. Held jobs and incomplete events are excluded. Verify scope, totals, format and SHA-256 before any transfer. The CLI has no production import operation.
+
+### Original single-list workflow
+
+For a separate inventory, `pilot`, `run` and `resume` still use one request per list plus any profile checks, with the same pacing and safety stops. `requeue --state unresolved` (or `failed` or `unavailable`) applies only to that workflow. Its version 1 export contains direct decklist evidence. Use `bun --no-env-file test scripts/worktree-dev/melee-backfill/backfill.test.ts` for offline regression checks.
 
 ## 3. Rehearse, then import into production
 

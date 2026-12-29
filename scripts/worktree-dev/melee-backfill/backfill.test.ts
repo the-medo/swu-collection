@@ -7,6 +7,7 @@ import { parse } from './cli.ts';
 import { inventory, worktreeTarget } from './inventory.ts';
 import { control, requeue, save, snapshot, status, withStore } from './store.ts';
 import { collect, type Runtime } from './worker.ts';
+import { collectStandings, retryStandings, standingsStatus } from './standings.ts';
 import { exportEvidence } from './export.ts';
 import { lookup, retryAt, type Task } from './lookup.ts';
 
@@ -160,7 +161,7 @@ test('sample covers the timeline, includes a requested list, and counts profile 
   await withStore(dir, 'write', async db => {
     await expect(collect(db, full, 1, runtime)).rejects.toThrow('Resume');
     await collect(db, resume, 3, runtime);
-    expect(calls.map(c => c.time - epoch)).toEqual([0, 3700, 7400, 11100]);
+    expect(calls.map(c => c.time - epoch)).toEqual([0, 1325, 2650, 3975]);
     expect(calls.map(c => c.url)).toEqual([
       'https://melee.gg/Decklist/View/' + guid(1),
       'https://melee.gg/Profile/Index/Example',
@@ -203,7 +204,7 @@ test('sample covers the timeline, includes a requested list, and counts profile 
     const remaining = fake(() => page(2));
     await collect(db, full, 1, remaining.runtime);
     expect(remaining.calls[0]?.url.endsWith(guid(2))).toBe(true);
-    expect(remaining.calls[0]?.time).toBe(epoch + 14800);
+    expect(remaining.calls[0]?.time).toBe(epoch + 5300);
   });
 });
 
@@ -243,7 +244,7 @@ test('timeouts, 408 and 5xx back off, stop after three retries and never stall a
   await withStore(temp(), 'create', async db => {
     snapshot(db, generation, [key(1), key(2)]);
     await collect(db, full, 10, runtime);
-    expect(calls.map(r => r.time - epoch)).toEqual([0, 20200, 23900, 44600, 85300]);
+    expect(calls.map(r => r.time - epoch)).toEqual([0, 20200, 21525, 42225, 82925]);
     expect(status(db).counts).toEqual([
       { state: 'failed', reason: 'http-500', n: 1 },
       { state: 'unavailable', reason: 'http-410', n: 1 },
@@ -387,10 +388,10 @@ test('a second process cannot write while status is readable, and a crash keeps 
   );
   expect(killed.exitCode).toBe(41);
   await withStore(dir, 'write', async db => {
-    expect(control(db).nextAt).toBe(epoch + 24000);
+    expect(control(db).nextAt).toBe(epoch + 21250);
     const { runtime, calls } = fake(() => page(1));
     await collect(db, resume, 1, runtime);
-    expect(calls[0]?.time).toBe(epoch + 24000);
+    expect(calls[0]?.time).toBe(epoch + 21250);
     expect(status(db).requests).toBe(2);
   });
 });
@@ -594,5 +595,321 @@ test('ten clean responses clear escalation without hiding a pilot rate limit', a
       throttles: 0,
       requests: 11,
     });
+  });
+});
+
+const eventView = (n: number) =>
+  html(
+    '<input id="tournament-id" value="' +
+      n +
+      '"><div id="standings-round-selector-container"><button class="round-selector" data-id="' +
+      (100 + n) +
+      '"></button></div>',
+  );
+const rank = (n: number, k = n, username = 'Example') => ({
+  TournamentId: n,
+  RoundId: 100 + n,
+  Team: { Players: [{ ID: 1000 + k, Username: username }] },
+  Decklists: [{ PlayerId: 1000 + k, DecklistId: guid(k) }],
+});
+const ranks = (data: unknown[], total = data.length) =>
+  Response.json({ recordsTotal: total, recordsFiltered: total, data });
+const entrantDetails = (k: number) =>
+  Response.json({ username: 'Example', decklists: [{ id: guid(k) }], profileImageSource: image() });
+test('standings paginate, require exact keys, group fresh handles across events and resume without repeating evidence', async () => {
+  const dir = temp();
+  const { runtime, calls } = fake(
+    () => eventView(1),
+    () => ranks([rank(1, 10)], 2),
+    () => ranks([rank(1)], 2),
+    () => eventView(3),
+    () => ranks([rank(3, 3, 'example')]),
+    () => entrantDetails(1),
+    () => profile(),
+    () => eventView(2),
+    () => ranks([rank(2)]),
+  );
+  await withStore(dir, 'create', async db => {
+    snapshot(db, generation, [key(1), key(2), key(3)]);
+    await expect(collectStandings(db, false, 1, runtime)).rejects.toThrow('check');
+    expect((await collectStandings(db, true, 2, runtime)).reason).toBe('request-limit');
+    expect(standingsStatus(db)).toMatchObject({ linked: 0, handles: 0 });
+  });
+  await withStore(dir, 'write', async db => {
+    expect((await collectStandings(db, true, 20, runtime)).reason).toBe('check-passed');
+    expect(standingsStatus(db)).toMatchObject({
+      linked: 2,
+      handles: 1,
+      profilesChecked: 1,
+      accounts: 1,
+      eventsLeft: 1,
+    });
+    expect((await collectStandings(db, false, 20, runtime)).reason).toBe('complete');
+    expect(standingsStatus(db)).toMatchObject({
+      linked: 3,
+      handles: 1,
+      accounts: 1,
+      resolved: 3,
+      held: 0,
+    });
+    const report = exportEvidence(db, dir);
+    expect(report).toMatchObject({ records: 3, formatVersion: 2 });
+    const records = readFileSync(join(dir, report.directory, 'evidence.jsonl'), 'utf8')
+      .trim()
+      .split('\n')
+      .map(line => JSON.parse(line));
+    expect(records[0]).toMatchObject({
+      source: 'player-details',
+      requiresReview: false,
+      verifiedDecklistGuid: guid(1),
+    });
+    expect(records[1]).toMatchObject({
+      source: 'standings-username',
+      requiresReview: true,
+      verifiedDecklistGuid: guid(1),
+    });
+    expect(calls.map(c => c.time - epoch)).toEqual(Array.from({ length: 9 }, (_, i) => i * 1325));
+    expect((calls[2]?.init.body as URLSearchParams).get('start')).toBe('1');
+    expect(calls.filter(c => c.url.includes('GetPlayerDetails'))).toHaveLength(1);
+    for (const c of calls) {
+      expect(c.init.redirect).toBe('manual');
+      expect(c.init.credentials).toBe('omit');
+      expect(new Headers(c.init.headers).has('cookie')).toBe(false);
+    }
+    expect(() => snapshot(db, generation, [key(2)])).toThrow();
+    await expect(collect(db, resume, 1, runtime)).rejects.toThrow();
+  });
+});
+
+test('standings stop on contradictions and exclude partial or ambiguous evidence', async () => {
+  for (const [response, reason] of [
+    [() => ranks([rank(2)]), 'standing-mismatch'],
+    [
+      () => ranks([{ ...rank(1), Decklists: [{ PlayerId: 99, DecklistId: guid(1) }] }]),
+      'entrant-mismatch',
+    ],
+    [() => ranks([rank(1), rank(1)]), 'ambiguous-standings'],
+    [() => http(403), 'http-403'],
+    [() => http(302), 'http-302'],
+  ] as const) {
+    const { runtime, calls } = fake(() => eventView(1), response);
+    await withStore(temp(), 'create', async db => {
+      snapshot(db, generation, [key(1)]);
+      expect((await collectStandings(db, true, 10, runtime)).reason).toBe(reason);
+      expect(standingsStatus(db).resolved).toBe(0);
+      expect(calls.length).toBe(2);
+    });
+  }
+});
+test('mismatched detail anchors cannot verify a username or pass the live check', async () => {
+  const { runtime } = fake(
+    () => eventView(1),
+    () => ranks([rank(1)]),
+    () => entrantDetails(2),
+  );
+  await withStore(temp(), 'create', async db => {
+    snapshot(db, generation, [key(1)]);
+    expect((await collectStandings(db, true, 10, runtime)).reason).toBe('details-list-mismatch');
+    expect(standingsStatus(db)).toMatchObject({ held: 1, resolved: 0, pilotPassed: false });
+  });
+});
+test('standings observe both ends of pacing jitter and server delays across restarts', async () => {
+  const { runtime, calls } = fake(
+    () => http(429, '90'),
+    () => eventView(1),
+    () => ranks([rank(1)]),
+    () => entrantDetails(1),
+    () => profile(),
+  );
+  const random = [0.5, 0, 0.999999, 0.5, 0.5];
+  runtime.random = () => random.shift()!;
+  await withStore(temp(), 'create', async db => {
+    snapshot(db, generation, [key(1)]);
+    await collectStandings(db, true, 1, runtime);
+    expect((await collectStandings(db, true, 10, runtime)).reason).toBe('check-passed');
+    expect(calls.map(c => c.time - epoch)).toEqual([0, 90200, 91400, 92850, 94175]);
+  });
+});
+
+test('a later duplicate account quarantines both handles and the export omits both groups', async () => {
+  const dir = temp();
+  const { runtime } = fake(
+    () => eventView(1),
+    () => ranks([rank(1)]),
+    () => eventView(3),
+    () => ranks([rank(3, 3, 'example')]),
+    () => entrantDetails(1),
+    () => profile(),
+    () => eventView(2),
+    () => ranks([rank(2, 2, 'Other')]),
+    () =>
+      Response.json({
+        username: 'Other',
+        decklists: [{ id: guid(2) }],
+        profileImageSource: image(),
+      }),
+  );
+  await withStore(dir, 'create', async db => {
+    snapshot(db, generation, [key(1), key(2), key(3)]);
+    expect((await collectStandings(db, true, 20, runtime)).pilotPassed).toBe(true);
+    expect((await collectStandings(db, false, 20, runtime)).reason).toBe('duplicate-account');
+    expect(standingsStatus(db)).toMatchObject({ accounts: 0, held: 2, resolved: 0, handles: 2 });
+    expect((await collectStandings(db, false, 20, runtime)).reason).toBe('complete');
+    expect(() => exportEvidence(db, dir)).toThrow('No confirmed evidence');
+  });
+});
+test('a signal while waiting stops the standings worker before another request', async () => {
+  const { runtime, calls } = fake(
+    () => eventView(1),
+    () => ranks([rank(1)]),
+  );
+  let stopped = false;
+  runtime.stopping = () => stopped;
+  runtime.wait = async () => {
+    stopped = true;
+  };
+  await withStore(temp(), 'create', async db => {
+    snapshot(db, generation, [key(1)]);
+    expect((await collectStandings(db, true, 10, runtime)).reason).toBe('interrupted');
+    expect(calls.length).toBe(1);
+    expect(standingsStatus(db).eventsLeft).toBe(1);
+  });
+});
+
+test('a brief outage pauses, then a reviewed retry rebuilds the event with cooldown intact', async () => {
+  const { runtime, calls } = fake(
+    () => eventView(1),
+    () => ranks([rank(1)], 2),
+    ...Array.from({ length: 4 }, () => () => http(503)),
+    () => http(503),
+    () => eventView(1),
+    () => ranks([rank(1)]),
+    () => entrantDetails(1),
+    () => profile(),
+  );
+  await withStore(temp(), 'create', async db => {
+    snapshot(db, generation, [key(1)]);
+    const failed = await collectStandings(db, true, 20, runtime);
+    expect(failed.reason).toBe('http-503');
+    expect(standingsStatus(db)).toMatchObject({ held: 1, linked: 0, missing: 1 });
+    expect(retryStandings(db, 'http-503')).toBe(1);
+    expect(control(db).nextAt).toBe(failed.nextAt);
+    expect((await collectStandings(db, true, 10, runtime)).reason).toBe('check-passed');
+    expect(calls[6]?.url).toBe(calls[0]?.url);
+    expect(calls[6]?.time).toBeGreaterThanOrEqual(failed.nextAt);
+  });
+});
+
+test('HTML sign-in responses halt event and standings requests, with reviewed deferral and recovery', async () => {
+  for (const page of [false, true]) {
+    const challenge = () => html('<title>Sign In</title>');
+    const { runtime, calls } = fake(
+      ...(page ? [() => eventView(1)] : []),
+      challenge,
+      () => eventView(2),
+      () => ranks([rank(2)]),
+    );
+    await withStore(temp(), 'create', async db => {
+      snapshot(db, generation, [key(1), key(2)]);
+      expect((await collectStandings(db, true, 10, runtime)).reason).toBe('challenge');
+      expect(calls.length).toBe(page ? 2 : 1);
+      await collectStandings(db, true, 1, runtime);
+      expect(calls.at(-1)?.url.endsWith('/View/2')).toBe(true);
+      expect(retryStandings(db, 'challenge')).toBe(1);
+    });
+  }
+});
+
+test('low sample coverage and a missing page cannot pass the check, and conflicts stay quarantined', async () => {
+  const { runtime } = fake(
+    () => eventView(1),
+    () => ranks([rank(1)]),
+    () => eventView(1),
+    () => ranks([rank(1), rank(1, 2, 'Other')]),
+    () => entrantDetails(1),
+    () => profile(guid(4)),
+  );
+  await withStore(temp(), 'create', async db => {
+    snapshot(db, generation, [key(1), { ...key(2), event: '1' }]);
+    expect((await collectStandings(db, true, 10, runtime)).reason).toBe('partial-standings');
+    expect(standingsStatus(db)).toMatchObject({
+      pilotPassed: false,
+      sampleExpected: 2,
+      sampleLinked: 0,
+      missing: 2,
+    });
+    expect(retryStandings(db, 'partial-standings')).toBe(1);
+    expect((await collectStandings(db, true, 10, runtime)).reason).toBe('profile-mismatch');
+    expect(retryStandings(db, 'profile-mismatch')).toBe(0);
+  });
+});
+test('an incomplete non-pilot tournament is counted explicitly in the status and manifest', async () => {
+  const dir = temp();
+  const { runtime } = fake(
+    () => eventView(1),
+    () => ranks([rank(1)]),
+    () => eventView(3),
+    () => ranks([rank(3)]),
+    () => entrantDetails(1),
+    () => profile(),
+    () => eventView(2),
+    () => ranks([rank(2)]),
+  );
+  await withStore(dir, 'create', async db => {
+    snapshot(db, generation, [
+      key(1),
+      key(2),
+      key(3),
+      { ...key(4), event: '2', date: key(2).date },
+    ]);
+    await collectStandings(db, true, 20, runtime);
+    await collectStandings(db, false, 20, runtime);
+    expect(standingsStatus(db)).toMatchObject({
+      missing: 1,
+      partialEvents: 1,
+      expected: 4,
+      sampleExpected: 2,
+      sampleLinked: 2,
+    });
+    expect(exportEvidence(db, dir)).toMatchObject({ missing: 1, partialEvents: 1, records: 3 });
+  });
+});
+
+test('reviewing an outage permits a new retry budget on the next job without requeuing', async () => {
+  const { runtime } = fake(...Array.from({ length: 5 }, () => () => http(503)), () => eventView(2));
+  await withStore(temp(), 'create', async db => {
+    snapshot(db, generation, [key(1), key(2)]);
+    expect((await collectStandings(db, true, 20, runtime)).reason).toBe('http-503');
+    expect((await collectStandings(db, true, 2, runtime)).reason).toBe('request-limit');
+    expect(control(db).unexpected).toBe(0);
+  });
+});
+test('recovered sample events top up profile checks, including a legitimate challenge-like page title', async () => {
+  const text = await eventView(1).text();
+  const second = guid(990);
+  const publicProfile = await profile(second).text();
+  const { runtime } = fake(
+    () => http(404),
+    () => eventView(2),
+    () => ranks([rank(2)]),
+    () => entrantDetails(2),
+    () => profile(),
+    () => html('<title>Just a moment in history</title>' + text),
+    () => ranks([rank(1, 1, 'Other')]),
+    () =>
+      Response.json({
+        username: 'Other',
+        decklists: [{ id: guid(1) }],
+        profileImageSource: image(second),
+      }),
+    () => html(publicProfile.replaceAll('Example', 'Other')),
+  );
+  await withStore(temp(), 'create', async db => {
+    snapshot(db, generation, [key(1), key(2)]);
+    expect((await collectStandings(db, true, 20, runtime)).reason).toBe('check-failed');
+    expect(standingsStatus(db).profilesChecked).toBe(1);
+    expect(retryStandings(db, 'http-404')).toBe(1);
+    expect((await collectStandings(db, true, 20, runtime)).reason).toBe('check-passed');
+    expect(standingsStatus(db)).toMatchObject({ profilesChecked: 2, accounts: 2, missing: 0 });
   });
 });
