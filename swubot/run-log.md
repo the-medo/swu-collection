@@ -444,3 +444,31 @@ Both candidates solved 128/128 One-HP pairs and all six chains. All mirrors, inv
 **Final validation.** `bun run play:check` passed 4,088/4,088 tests and 95,359 assertions, both TypeScript projects and import boundaries. The demo reproduced its final state. The 100-game parity check matched all 10,986 decisions, 825 forced choices and 428 random requests. Both historical traces matched. All 187 focused bot tests passed. `cloud.sh check` passed 38 Python and 36 Bun tests. All 16 Bash examples parsed, as did seven launch and recovery argument combinations. The final focused read-only Claude Code review found no actionable issue.
 
 **Human Checkpoint 2.5.** The local iteration and recovery pipeline passed. Keep the heuristic as the competitive reference. The 48-pair arena did not establish a strength gain or consistent depth above four at 300 ms. No cloud job was started or model promoted. GPU parity, CUDA BF16 training, throughput and durability on the rented host remain to be verified after human approval. The [Session 3 instructions](../docs/crossfire/swubot-neural.md#session-3-host-preparation) cover preparation, preflight, launch and recovery.
+
+## Session 2.6.1 — Separate priors from value at 300 ms
+
+`s25-A-policy` used the same FP32 export, opening rollouts and first 48 seat-swapped pairs per split as `s25-intermediate` (seed 78133). We verified the baseline modules, decks, seats and seeds. Each search played `ef22785e` with the same time budget. Scores count a draw as half a win. Intervals resample whole pairs 5,000 times.
+
+| Tree prior | Neural value weight | Seen score (95% interval) | Unseen score (95% interval) | Greedy wins out of 64, seen / unseen | Mean plies, seen / unseen |
+| --- | ---: | --- | --- | --- | --- |
+| Neural (arm A) | 0 | 52.60% (45.83–59.90%) | 45.83% (39.58–51.04%) | 60 / 61 | 4.32 / 3.98 |
+| Heuristic (arm B) | 0.5 | 40.63% (32.29–48.96%) | 41.67% (34.38–48.96%) | 60 / 60 | 4.28 / 4.03 |
+| Neural (2.5) | 0.5 | 45.83% (36.46–55.21%) | 43.75% (36.46–50.00%) | 61 / 60 | 3.65 / 3.80 |
+| Neural (2.5) | 1 | 26.04% (18.75–33.33%) | 36.46% (28.13–43.75%) | 53 / 53 | 3.73 / 4.02 |
+
+The new arms scored 50-1-45 / 44-0-52 and 39-0-57 / 40-0-56 respectively (wins-draws-losses, seen / unseen). Paired differences below are in percentage points with 95% intervals.
+
+| Contrast | Seen leaders | Unseen cards |
+| --- | --- | --- |
+| A minus 50% blend | +6.77 pp (-6.25 to +20.31) | +2.08 pp (-5.21 to +9.38) |
+| A minus pure neural | +26.56 pp (+16.15 to +37.50) | +9.38 pp (+1.04 to +17.71) |
+| B minus 50% blend | -5.21 pp (-15.63 to +6.25) | -2.08 pp (-12.50 to +8.33) |
+| B minus pure neural | +14.58 pp (+5.21 to +23.96) | +5.21 pp (-4.17 to +14.58) |
+
+All 656 games completed with 47,867 hidden checks and 387 more across four verified loss replays. Both arms passed invariance, 50% mirrors, 128/128 One-HP pairs and 6/6 chains. No illegal inputs, errors, cutoffs or timeouts occurred.
+
+**Interpretation.** Arm A had the highest point estimates. Replacing the neural prior at the same 50% value blend lowered both scores. All four comparisons to the historical blend include zero. The pure neural value scored lowest and failed both Greedy controls. This points to value quality as a concern while leaving the size of the prior effect uncertain. Search depth and inference costs also varied with wall time. This screen does not justify replacing the heuristic or changing the promotion gate.
+
+The arena now records priors, alpha and learned openings with each comparison and binds saved pairs to both policy specifications. `cloud.sh anchor-check` uses neural priors, learned openings and value weights 0.5, 0.75 and 1 against the pin. The diagnostic arms kept rollout openings. The cloud driver accepts 8–128 actors, with gate concurrency defaulting to the smaller of 16 and the actor count. Local caps remain in place. Only CLI parsing, command construction and local CPU behavior were tested.
+
+`play:check` passed 4,093 tests and both type checks and import boundaries. `cloud.sh check` passed 40 Python and 41 Bun tests. The demo reproduced its state. The parity run matched 10,986 decisions, 825 forced choices and 428 random requests in 100 games, plus both historical digests. The independent read-only Claude Code review found no outstanding issue for this step.

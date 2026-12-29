@@ -412,6 +412,29 @@ signal.pause()
             with self.assertRaisesRegex(ValueError, "evidence"):
                 Fixture(args).execute()
 
+    def test_cloud_workers_and_gate_concurrency(self):
+        base = ["--cloud", "--run", "unit", "--initial", "start", "--validation-run", "smoke"]
+        for n in (8, 16, 28, 31, 32, 48, 64, 128):
+            args = options([*base, "--workers", str(n), "--gate-workers", str(n)])
+            self.assertEqual((args.workers, args.gate_workers), (n, n))
+        for flags in (["--workers", "7"], ["--workers", "129"],
+                      ["--workers", "8", "--gate-workers", "9"], ["--gate-workers", "0"]):
+            with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+                options([*base, *flags])
+
+    def test_cloud_gate_defaults_fit_smaller_hosts(self):
+        base = ["--cloud", "--run", "unit", "--initial", "start", "--validation-run", "smoke"]
+        with (TemporaryDirectory() as tmp, patch.object(iterate, "STORE", Path(tmp)),
+              redirect_stdout(StringIO())):
+            for actors, expected in ((8, 8), (16, 16), (28, 16), (128, 16)):
+                job = iterate.Iteration(options([*base, "--workers", str(actors)]))
+                with patch.object(job, "run", side_effect=InterruptedError()) as launch:
+                    with self.assertRaises(InterruptedError):
+                        job.gate(dict(run="candidate", league={"current": {"name": "start"}}))
+                    command = launch.call_args.args
+                    self.assertEqual(command[0], "arena")
+                    self.assertEqual(command[command.index("--workers")+1], expected)
+
     def test_local_limits_fail_closed(self):
         base = ["--smoke", "--run", "unit", "--initial", "start", "--validation-run", "smoke"]
         args = options(base)

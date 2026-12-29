@@ -8,6 +8,7 @@ import { assertInvariance } from '../eval/invariance.ts';
 import { readSplit, type Manifest } from '../eval/manifest.ts';
 import { provenance } from '../eval/provenance.ts';
 import { fixed, resolvePolicy, type Spec } from '../eval/registry.ts';
+import type { PriorSource } from '../nn/guide.ts';
 import { capacity, quota, sha, storage } from '../eval/storage.ts';
 import { oneHp, scorePairs } from '../eval/tactics.ts';
 import { replayMatch, runShard, schedule, type Job } from '../eval/worker.ts';
@@ -16,7 +17,7 @@ import { prepareBaseline, baseline } from './baseline.ts';
 import { paired, controlStatus, completePairs } from './paired.ts';
 import { writeJSON as atomic } from './artifacts.ts';
 
-type Mode = 'raw' | 'pure' | 'blend';
+type Mode = 'raw' | 'pure' | 'blend' | `alpha-${string}`;
 type Model = 'A' | 'B';
 type Cell = { key: string; variant: Model; mode: Mode; budget: number; x: Spec; y: Spec };
 type Trial = { key: string; job: Job };
@@ -101,7 +102,45 @@ function modelExport(name: string, verify: boolean) {
   return meta;
 }
 
-function cells(names: { A: string; B?: string }) {
+type Comparison = {
+  alphas: number[];
+  budgets: number[];
+  priorSource: PriorSource;
+  learnedOpenings: boolean;
+  raw: boolean;
+};
+
+export function anchorCells(variant: Model, name: string, hash: string, comparison: Comparison) {
+  const cells: Cell[] = [];
+  const { priorSource, learnedOpenings } = comparison;
+  if (comparison.raw) {
+    const x: Spec = {
+      id: 'neural',
+      budget: 0,
+      timed: false,
+      network: { name, hash, raw: true, alpha: 1 },
+    };
+    cells.push({ key: variant + '-raw-0', variant, mode: 'raw', budget: 0, x, y: greedy });
+  }
+  for (const alpha of comparison.alphas) {
+    // Keep the historical cell names for the default comparison.
+    const mode: Mode =
+      alpha === 1 ? 'pure' : alpha === 0.5 ? 'blend' : `alpha-${String(alpha).replace('.', 'p')}`;
+    for (const budget of comparison.budgets) {
+      const x: Spec = {
+        id: 'neural',
+        budget,
+        timed: true,
+        network: { name, hash, raw: false, alpha, priorSource, learnedOpenings },
+      };
+      const y: Spec = { id: 'ef22785e', budget, timed: true };
+      cells.push({ key: [variant, mode, budget].join('-'), variant, mode, budget, x, y });
+    }
+  }
+  return cells;
+}
+
+function cells(names: { A: string; B?: string }, comparison: Comparison) {
   const cells: Cell[] = [];
   let training: unknown;
   for (const variant of (names.B === undefined ? ['A'] : ['A', 'B']) as Model[]) {
@@ -112,19 +151,7 @@ function cells(names: { A: string; B?: string }) {
     if (variant === 'A') training = plan;
     if (meta.variant !== variant || !meta.checkpoint || !isDeepStrictEqual(training, plan))
       throw new Error('Use trained, matched model exports');
-    for (const mode of ['raw', 'pure', 'blend'] as const) {
-      const raw = mode === 'raw';
-      for (const budget of raw ? [0] : [300, 1000]) {
-        const x: Spec = {
-          id: 'neural',
-          budget,
-          timed: !raw,
-          network: { name, hash: meta.weights.fp32, raw, alpha: mode === 'blend' ? 0.5 : 1 },
-        };
-        const y: Spec = raw ? greedy : { id: 'ef22785e', budget, timed: true };
-        cells.push({ key: [variant, mode, budget].join('-'), variant, mode, budget, x, y });
-      }
-    }
+    cells.push(...anchorCells(variant, name, meta.weights.fp32, comparison));
   }
   return cells;
 }
@@ -190,8 +217,8 @@ function trials(c: Cell, m: Manifest, seed: number, pairs: number, controls: num
   return items.map(job => ({ key: [c.key, m.split, job.series, job.index].join('-'), job }));
 }
 
-// A gate can resume after any completed pair. Bind each swap to the exact
-// two policies as well as both outcomes before trusting a partial directory.
+// Different prior sources and openings can share a cell name. Bind every
+// saved swap to both policy specifications as well as the outcomes.
 export function pairChecksum(key: string, x: Spec, y: Spec, result: Result) {
   return sha(JSON.stringify([key, x, y, result.games, result.errors, result.loss]));
 }
@@ -206,7 +233,7 @@ function runOne(dir: string, trial: Trial) {
     errors: out.failures?.map(f => f.message) ?? [],
     ...(loss ? { loss: { priority: loss.priority, seat: loss.game.seat } } : {}),
   };
-  if (key.startsWith('A-gate-')) result.checksum = pairChecksum(key, job.x, job.y, result);
+  result.checksum = pairChecksum(key, job.x, job.y, result);
   atomic(join(dir, key + '.json'), result);
   if (result.errors.length) console.error(key, result.errors);
 }
@@ -217,7 +244,7 @@ function collect(dir: string, trial: Trial) {
   if (!existsSync(path)) return;
   const result: Result = read(path);
   if (
-    (key.startsWith('A-gate-') && result.checksum !== pairChecksum(key, job.x, job.y, result)) ||
+    result.checksum !== pairChecksum(key, job.x, job.y, result) ||
     result.games.length !== 2 ||
     result.games.some(
       (g, i) =>
@@ -354,13 +381,28 @@ async function worker() {
     verify(dir, r);
   }
 }
-async function main() {
+function numbers(flag: string, list: string, valid: (x: number) => boolean) {
+  const values = list
+    .split(',')
+    .map(s => (/^(?:\d+\.?\d*|\.\d+)$/.test(s.trim()) ? Number(s) : NaN));
+  if (!values.every(valid) || new Set(values).size !== values.length)
+    throw new Error('Invalid or duplicate --' + flag);
+  return values;
+}
+
+export function arenaOptions(args: string[]) {
   const { values: v } = parseArgs({
+    args,
     options: {
       run: { type: 'string' },
       a: { type: 'string' },
       b: { type: 'string' },
       'a-only': { type: 'boolean' },
+      alphas: { type: 'string' },
+      budgets: { type: 'string' },
+      'prior-source': { type: 'string' },
+      'learned-openings': { type: 'boolean' },
+      'search-only': { type: 'boolean' },
       'gate-against': { type: 'string' },
       'gate-ms': { type: 'string', default: '300' },
       smoke: { type: 'boolean' },
@@ -395,13 +437,49 @@ async function main() {
     !valid(v.run) ||
     ![seed, workers, pairs, controls, deadline].every(Number.isSafeInteger) ||
     workers < 1 ||
-    workers > (resources.cloud ? 64 : 8) ||
+    workers > (resources.cloud ? 128 : 8) ||
     pairs < 1 ||
     pairs > 146 ||
     controls < 12 ||
     controls > 146
   )
     throw new Error('Expected run name, A, either --b or --a-only, and valid arena limits');
+  if (
+    incumbent &&
+    (v.alphas !== undefined ||
+      v.budgets !== undefined ||
+      v['prior-source'] !== undefined ||
+      v['learned-openings'] ||
+      v['search-only'])
+  )
+    throw new Error('Anchor options cannot change a promotion gate');
+  const priorSource = v['prior-source'] ?? 'neural';
+  if (priorSource !== 'neural' && priorSource !== 'heuristic')
+    throw new Error('Expected --prior-source neural or heuristic');
+  const comparison: Comparison = {
+    alphas: numbers('alphas', v.alphas ?? '1,0.5', n => n >= 0 && n <= 1),
+    budgets: numbers('budgets', v.budgets ?? '300,1000', n => n === 300 || n === 1000),
+    priorSource,
+    learnedOpenings: !!v['learned-openings'],
+    raw: !v['search-only'],
+  };
+  return {
+    v: { ...v, run: v.run, a: v.a },
+    seed,
+    workers,
+    pairs,
+    controls,
+    deadline,
+    resources,
+    incumbent,
+    ms,
+    comparison,
+  };
+}
+
+async function main() {
+  const { v, seed, workers, pairs, controls, deadline, resources, incumbent, ms, comparison } =
+    arenaOptions(process.argv.slice(2));
   if (v.cloud && !v.report) resources.cpus = cloudCpus(workers);
   const concurrency = resources.cpus?.length ?? workers;
   capacity(800_000_000, storage, quota(resources.cloud, resources.disk));
@@ -413,7 +491,7 @@ async function main() {
   } else if (realpathSync(dir) !== dir) throw new Error('Invalid arena directory');
   const matrix = incumbent
     ? gate(v.a, incumbent, v.smoke ? 100 : ms, !!v.smoke)
-    : cells({ A: v.a, B: v.b });
+    : cells({ A: v.a, B: v.b }, comparison);
   const seen = readSplit('val-seen-leaders'),
     unseen = readSplit('val-unseen-cards');
   const src = provenance();
@@ -515,6 +593,7 @@ async function main() {
     if (worst && replayFile && !existsSync(replayFile) && !missing) replays.push(worst);
     return {
       cell: c.key,
+      network: c.x.network,
       partition: m.split,
       paired: paired(match),
       diagnostic: match.some(g => g.score === null) ? completePairs(match) : undefined,

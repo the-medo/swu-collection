@@ -45,6 +45,13 @@ type Root = {
 };
 const mean = (values: number[]) => values.reduce((sum, n) => sum + n, 0) / values.length;
 
+// The same rank-based PUCT prior at the root and every deeper decision.
+function heuristicPrior(moves: Choice[]) {
+  const weights = moves.map(c => Math.exp(Math.max(-4, Math.min(5, c.rank)) * 0.72));
+  const total = weights.reduce((a, b) => a + b, 0);
+  return weights.map(w => 0.12 / moves.length + (0.88 * w) / total);
+}
+
 // Pending visits consume exploration mass. An observed edge keeps its
 // empirical mean until the batch returns. A fresh pending leaf takes a
 // virtual loss from the mover's perspective to prevent duplicate work.
@@ -267,7 +274,7 @@ export class Search {
       );
       for (const [j, node] of group.entries()) {
         const { value, prior } = output[j]!;
-        node.prior = prior;
+        node.prior = guide.priorSource === 'heuristic' ? heuristicPrior(this.legal(node)) : prior;
         // A terminal result outranks every network estimate.
         node.value =
           (1 - guide.alpha) * node.value + guide.alpha * Math.min(0.98, Math.max(-0.98, value));
@@ -404,11 +411,6 @@ export class Search {
       roots[0]!.choice.intent.kind === 'resource'
         ? roots.map(r => r.worlds.map(w => [[w.value]]))
         : undefined;
-    const prior = (moves: Choice[]) => {
-      const weights = moves.map(c => Math.exp(Math.max(-4, Math.min(5, c.rank)) * 0.72));
-      const total = weights.reduce((a, b) => a + b, 0);
-      return weights.map(w => 0.12 / moves.length + (0.88 * w) / total);
-    };
     const virtualMean = this.guide?.virtualMean ?? true;
     function select(edges: Edge[], p: number[], sign: number, fpu: number) {
       const size = Math.sqrt(edges.reduce((t, e) => t + e.n + e.pending, 1));
@@ -427,7 +429,9 @@ export class Search {
     }
     const choices = roots.map(r => r.choice);
     const original =
-      this.guide?.eval([{ s: this.worlds[0]!, world: 0, choices }])[0]!.prior ?? prior(choices);
+      !this.guide || this.guide.priorSource === 'heuristic'
+        ? heuristicPrior(choices)
+        : this.guide.eval([{ s: this.worlds[0]!, world: 0, choices }])[0]!.prior;
     const rootPrior = this.explore ? noisyPrior(original, this.seed) : original;
     type Descent = { node: Node; index: number; path: Edge[] };
     const pending: Descent[] = [];
@@ -482,7 +486,7 @@ export class Search {
           }
           return child;
         });
-        const at = select(edges, node.prior ?? prior(choices), sign, node.value);
+        const at = select(edges, node.prior ?? heuristicPrior(choices), sign, node.value);
         current = edges[at]!;
         path.push(current);
         const expanded = node.children.has(at);

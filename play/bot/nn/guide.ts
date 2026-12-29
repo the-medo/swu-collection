@@ -12,10 +12,12 @@ import type { Network, Prediction } from './network.ts';
 // Matched timed search (search-bench.ts) is more representative than
 // padding unrelated positions from the export corpus into the same batch.
 export const cpuBatchSize = 8;
+export type PriorSource = 'neural' | 'heuristic';
 export type Neural = {
   network: Network;
   raw?: boolean;
   learnedOpenings?: boolean;
+  priorSource?: PriorSource;
   alpha: number;
   batchSize?: number;
   virtualMean?: boolean;
@@ -23,6 +25,7 @@ export type Neural = {
 type Leaf = { s: GameState; world: number; choices: Choice[] };
 export type Guide = {
   alpha: number;
+  priorSource?: PriorSource;
   batchSize: number;
   virtualMean?: boolean;
   eval(rows: Leaf[]): Prediction[];
@@ -44,13 +47,14 @@ function sampledList(s: GameState, seat: string) {
 export function guideForSeat(
   k: Knowledge,
   prior: Prior,
-  { network, alpha, batchSize = cpuBatchSize, virtualMean = true }: Neural,
+  { network, alpha, priorSource = 'neural', batchSize = cpuBatchSize, virtualMean = true }: Neural,
   uniform = false,
 ) {
   if (
     !Number.isFinite(alpha) ||
     alpha < 0 ||
     alpha > 1 ||
+    (priorSource !== 'neural' && priorSource !== 'heuristic') ||
     !Number.isInteger(batchSize) ||
     batchSize < 1 ||
     batchSize > 8
@@ -88,6 +92,7 @@ export function guideForSeat(
     const lists: string[][] = [];
     return {
       alpha,
+      priorSource,
       batchSize,
       virtualMean,
       eval(rows) {

@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { storage } from './storage.ts';
 import type { CpuNetwork } from '../nn/ort.ts';
+import type { PriorSource } from '../nn/guide.ts';
 import type { Boundary } from '../search.ts';
 import { searchPolicy } from '../agent.ts';
 import { greedy, random } from './anchors.ts';
@@ -12,7 +13,14 @@ export type Spec = {
   work?: number;
   timed?: boolean;
   uniform?: boolean;
-  network?: { name: string; hash: string; alpha: number; raw: boolean; learnedOpenings?: boolean };
+  network?: {
+    name: string;
+    hash: string;
+    alpha: number;
+    raw: boolean;
+    learnedOpenings?: boolean;
+    priorSource?: PriorSource;
+  };
 };
 // An anchor takes exactly one scripted decision. A timed policy must have
 // a repeatable work limit for both the routing and hidden-slot controls.
@@ -42,6 +50,7 @@ export function resolvePolicy(
       alpha: network.alpha,
       raw: network.raw,
       learnedOpenings: network.learnedOpenings,
+      priorSource: network.priorSource,
     });
   }
   if (id === 'beam' || id === 'puct')

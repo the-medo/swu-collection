@@ -270,8 +270,8 @@ def options(argv=None):
         parser.error("Invalid iteration parameters")
     if args.smoke and (args.games > 30 or args.generations != 2 or not 2 <= args.workers <= 6):
         parser.error("Smoke requires two 20-30 game generations and 2-6 workers")
-    if args.cloud and not 32 <= args.workers <= 64:
-        parser.error("Select 32-64 cloud workers")
+    if args.cloud and not 8 <= args.workers <= 128:
+        parser.error("Select 8-128 cloud workers")
     if args.gate_workers is not None and (not args.cloud or not 1 <= args.gate_workers <= args.workers):
         parser.error("Select a cloud gate concurrency within the actor count")
     if args.retry_timeouts and not (args.cloud and args.resume):
@@ -444,7 +444,7 @@ class Iteration:
     def gate(self, record):
         args, run = self.args, record["run"]
         root = STORE/"arena"/run
-        workers = (args.gate_workers or 16) if args.cloud else args.workers
+        workers = (args.gate_workers or min(16, args.workers)) if args.cloud else args.workers
         command = ["arena", "--run", run, "--a", run, "--a-only", "--workers", workers,
                    "--pairs", args.pairs, "--controls", args.controls, "--gate-ms", args.gate_ms,
                    "--gate-against", record["league"]["current"]["name"], "--seed", args.seed, *self.flags]
