@@ -1,6 +1,6 @@
 """Small synthetic data checks, independent of any tournament or local weight files."""
 from argparse import Namespace
-from contextlib import contextmanager, redirect_stdout
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from hashlib import sha256
 import io
 import json
@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 import torch
 
+import audit
 from model import CardNet
 import shards
 import train
@@ -70,6 +71,39 @@ class Shards(unittest.TestCase):
                 list(decode(raw, "train", 0, FULL))
         with self.assertRaises(ValueError):
             Dataset("no-run", "B", "unknown")
+
+    def test_policy_counts_distinguish_ties_from_strict_disagreements(self):
+        def choice(teacher, pi, visits):
+            return (None, dict(kind="resource", phase="regroup", visits=visits, teacher=teacher, pi=pi))
+        rows = [choice(0, [1., 0.], 0), choice(1, [.5, .5], 2),
+                choice(1, [.75, .25], 4), choice(0, [1., 0.], 3)]
+        data = Namespace(shards=[{}], games=1, rows=4, hash='fixture', selection='block',
+                         load=lambda _: rows)
+        result = audit.policy_counts(data)
+        group = result["kinds"]["regroup-resource"]
+        self.assertEqual((group["rows"], group["searched"], group["disagree"], group["strict"]),
+                         (4, 3, 2, 1))
+        self.assertEqual(group["tiedMax"], 1)
+        self.assertEqual(group["oneHot"], 1)
+        self.assertAlmostEqual(group["share"], 2/3)
+        self.assertAlmostEqual(group["entropy"], (.69314718+.56233514)/3)
+
+    def test_policy_only_cli_reads_admission_without_rebuilding_selection(self):
+        opts = ["--run", "synthetic", "--policy-only"]
+        rows = list(decode(game(), "train", 0, FULL))
+        data = Namespace(info=dict(teacher="puct-step0"), plan="fixture", selection="existing",
+                         shards=[{}], games=1, rows=1, hash="fixture", load=lambda _: rows)
+        with (patch.object(audit, "Dataset", return_value=data) as load,
+              patch.object(audit, "audit", side_effect=AssertionError("unexpected write")),
+              redirect_stdout(io.StringIO()) as stdout, redirect_stderr(io.StringIO())):
+            audit.main([*opts, "--allow-partial"])
+            result = json.loads(stdout.getvalue())
+            self.assertEqual(list(result), ["train", *shards.VALIDATION])
+            self.assertEqual(result["train"]["selection"], "existing")
+            self.assertTrue(all(call.kwargs == {"allow_partial": True} for call in load.call_args_list))
+            for flags in (["--exclude-failed", "1"], ["--expert"], ["--expert", "--allow-partial"]):
+                with self.assertRaises(SystemExit):
+                    audit.main([*opts, *flags])
 
     def test_distillation_both_variants_and_targets(self):
         rows = list(decode(game(),"train",0,FULL))

@@ -4,16 +4,17 @@ from collections import defaultdict
 import numpy as np
 import torch
 
-from shards import VALIDATION, kinds, tensors
+from shards import VALIDATION, kinds, policy_agreement, tensors
 
 
 def summarize(values):
     rows = np.concatenate(values)
-    target, prediction, top1, ce, brier, value_ce = rows.T
+    target, prediction, top1, ce, brier, value_ce, teacher_ce = rows.T
     score = np.clip((prediction + 1.) / 2., 0, 1)
     buckets = np.minimum((score * 10).astype(int), 9)
     error = np.bincount(buckets, weights=score - (target+1.)/2.)
-    return dict(rows=len(rows), brier=float(brier.mean()), ce=float(ce.mean()),
+    return dict(rows=len(rows), correct=int(top1.sum()), brier=float(brier.mean()),
+                ce=float(ce.mean()), teacherCe=float(teacher_ce.mean()),
                 valueCe=float(value_ce.mean()), ece=float(abs(error).sum()/len(rows)),
                 mse=float(((target-prediction)**2).mean()), top1=float(top1.mean()))
 
@@ -39,12 +40,25 @@ def measure(model, data, device):
             teacher = torch.tensor([r.target["teacher"] for r in rows])
             metrics = torch.stack((1-wdl, prob[:, 0]-prob[:, 2], logits.cpu().argmax(1) == teacher,
                                    -(pi*logp).sum(1), (prob-target).square().sum(1),
-                                   -(target*logv).sum(1)), dim=1).numpy()
+                                   -(target*logv).sum(1),
+                                   -logp.gather(1, teacher[:, None]).squeeze(1)), dim=1).numpy()
             groups["all"].append(metrics)
             labels = np.asarray([kinds(r.target) for r in rows])
             for label in ("setup-resource", "regroup-resource", "mulligan", "action"):
                 if (labels == label).any():
                     groups[label].append(metrics[labels == label])
+            # Compare every objective on the original labels. Only actual
+            # searches contribute to the agreement slices.
+            matches = np.asarray([policy_agreement(t) if t["visits"] else "" for _, t in rows])
+            strict, tied = matches == "strict", matches == "tiedDisagree"
+            for label, mask in (("agree", matches == "agree"), ("disagree", strict | tied),
+                                ("strict", strict), ("tiedDisagree", tied)):
+                if mask.any():
+                    groups[label].append(metrics[mask])
+                    for kind in ("action", "setup-resource", "regroup-resource"):
+                        subset = mask & (labels == kind)
+                        if subset.any():
+                            groups[kind + "/" + label].append(metrics[subset])
     finally:
         model.train(training)
     if not groups:

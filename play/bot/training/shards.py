@@ -43,6 +43,15 @@ def kinds(row):
     return row["kind"]
 
 
+def policy_agreement(row):
+    """Use the first maximum in the stored legal menu, including exact ties."""
+    pi, teacher = row["pi"], row["teacher"]
+    top = max(pi)
+    if pi[teacher] < top:
+        return "strict"
+    return "agree" if pi.index(top) == teacher else "tiedDisagree"
+
+
 def labels(raw):
     size, = LENGTH.unpack_from(raw)
     return json.loads(raw[4:4+size]), 4+size

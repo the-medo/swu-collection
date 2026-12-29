@@ -77,6 +77,22 @@ def value_target(rows, outcomes, blend, smoothing):
     return (1-smoothing)*mixed + smoothing/3
 
 
+def align_policy(rows, pi):
+    """Resolve ties and conflicts in legacy visits. Leave decisive labels intact."""
+    teacher = torch.tensor([r.target["teacher"] for r in rows])[:, None]
+    visits = torch.tensor([r.target["visits"] for r in rows])[:, None]
+    other = pi.scatter(1, teacher, -1.).amax(1, keepdim=True)
+    gap = other - pi.gather(1, teacher)
+    adjust = (visits > 0) & (gap >= 0)
+    # Mix in at least 25% teacher mass. If the runner-up still leads,
+    # use enough virtual votes for a one-visit margin. Preserve runner
+    # ratios and zero mass on padding.
+    extra = gap.clamp_min(0) + 1/visits.clamp_min(1)
+    weight = (extra/(1+extra)).clamp_min(.25)
+    one_hot = torch.zeros_like(pi).scatter_(1, teacher, 1.)
+    return pi.lerp(one_hot, weight*adjust)
+
+
 def expert_targets(rows, pi, hard):
     """Only full PUCT visits supervise the search policy. Fast rows train V and aux."""
     full, opening, played = [], [], []
@@ -153,6 +169,11 @@ def train(args):
     cloud = getattr(args, "cloud", False)
     disk = getattr(args, "disk_gb", 40)
     replay = getattr(args, "replay", None)
+    policy_target = getattr(args, "policy_target", "stored")
+    if policy_target not in ("stored", "teacher-quarter"):
+        raise ValueError("Invalid policy target")
+    if replay and policy_target != "stored":
+        raise ValueError("Expert replay requires the stored search policy")
     if not (1 <= disk <= (100_000 if cloud else 40) and 1 <= args.threads <= 8
             and 0 < args.minutes <= (10080 if cloud else 120) and 0 < args.batch <= 1024
             and 0 < args.epochs and 0 < args.lr <= .1 and 0 <= blend <= 1
@@ -221,6 +242,9 @@ def train(args):
         from model import OPENING_PRIOR
         config.update(policyParent=parent, loss="frozen-encoder-policy",
                       openingPrior=OPENING_PRIOR if model.opening_prior else None)
+    if policy_target != "stored":
+        # Loss is pinned by resume, export and matched-checkpoint comparisons.
+        config["loss"] += "+" + policy_target
     def record(event, **values):
         entry = json.dumps(dict(event=event, **values), allow_nan=False)
         with log.open("a") as outlog:
@@ -278,6 +302,8 @@ def train(args):
                 record("paused", step=step, elapsed=seconds())
                 return
             x, (pi, hard, aux) = tensors(rows, args.variant)
+            if policy_target != "stored":
+                pi = align_policy(rows, pi)
             pi, extra = expert_targets(rows, pi, hard) if replay else (pi, ())
             y = pi, value_target(rows, hard, blend, smoothing), aux, *extra
             x = tuple(t.to(device) for t in x)
@@ -344,6 +370,8 @@ def main():
     parser.add_argument("--replay", nargs="+", help="Consecutive expert generations, oldest first")
     parser.add_argument("--validation-run")
     parser.add_argument("--policy-from", help="AST checkpoint with the same cohorts. Freeze every non-policy weight")
+    parser.add_argument("--policy-target", choices=("stored", "teacher-quarter"), default="stored",
+                        help="Optionally align ambiguous visit labels during distillation")
     parser.add_argument("--allow-partial", action="store_true", help="use audited complete ten-game blocks from a timed cut")
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)

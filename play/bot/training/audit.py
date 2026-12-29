@@ -1,18 +1,46 @@
 """Pre-training audit of completed shards, their split and the scheduled games."""
 import argparse
-from collections import Counter
+from collections import Counter, defaultdict
 import hashlib
 import json
+import math
 from pathlib import Path
 import subprocess
 
 import numpy as np
 
-from shards import Dataset, VALIDATION, complete_blocks, decode, kinds, labels
+from shards import Dataset, VALIDATION, complete_blocks, decode, kinds, labels, policy_agreement
 
 
 def digest(data):
     return hashlib.sha256(json.dumps(data, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()
+
+
+def policy_counts(data):
+    """Read the exact admitted cohort without rewriting its audit or selection."""
+    counts = defaultdict(Counter)
+    for chunk in data.shards:
+        for _, row in data.load(chunk):
+            c = counts[kinds(row)]
+            c["rows"] += 1
+            agreement = policy_agreement(row)
+            mismatch = agreement != "agree"
+            if not row["visits"]:
+                c["unsearchedDisagree"] += mismatch
+                continue
+            pi = row["pi"]
+            top = max(pi)
+            c["searched"] += 1
+            c["disagree"] += mismatch
+            c["strict"] += agreement == "strict"
+            c["tiedMax"] += pi.count(top) > 1
+            c["oneHot"] += top == 1
+            c["entropy"] -= sum(p*math.log(p) for p in pi if p > 0)
+    for c in counts.values():
+        if c["searched"]:
+            c["entropy"] /= c["searched"]
+            c["share"] = c["disagree"]/c["searched"]
+    return dict(games=data.games, rows=data.rows, manifest=data.hash, selection=data.selection, kinds=counts)
 
 
 def verify_mix(rows):
@@ -171,11 +199,28 @@ def audit(run, allow_partial=False, excluded=(), *, expert=False):
     return result
 
 
-if __name__ == "__main__":
+def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("--run", required=True)
     parser.add_argument("--allow-partial", action="store_true")
     parser.add_argument("--expert", action="store_true")
+    parser.add_argument("--policy-only", action="store_true",
+                        help="Read target diagnostics on the admitted cohort, without changing its selection")
     parser.add_argument("--exclude-failed", type=lambda s: [int(k) for k in s.split(",")], default=[])
-    args = parser.parse_args()
-    print(json.dumps(audit(args.run, args.allow_partial, args.exclude_failed, expert=args.expert)))
+    args = parser.parse_args(argv)
+    if args.policy_only:
+        if args.exclude_failed or (args.expert and args.allow_partial):
+            parser.error("Policy diagnostics require an already audited cohort")
+        parts = ("train",) if args.expert else ("train", *VALIDATION)
+        datasets = {p: Dataset(args.run, "A", p, allow_partial=args.allow_partial) for p in parts}
+        train = datasets["train"]
+        if (args.expert != (train.info.get("teacher") == "expert-v1")
+                or any(d.plan != train.plan for d in datasets.values())):
+            parser.error("Wrong policy cohort")
+        print(json.dumps({p: policy_counts(d) for p, d in datasets.items()}, allow_nan=False))
+    else:
+        print(json.dumps(audit(args.run, args.allow_partial, args.exclude_failed, expert=args.expert)))
+
+
+if __name__ == "__main__":
+    main()

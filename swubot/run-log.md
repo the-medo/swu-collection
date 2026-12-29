@@ -472,3 +472,108 @@ All 656 games completed with 47,867 hidden checks and 387 more across four verif
 The arena now records priors, alpha and learned openings with each comparison and binds saved pairs to both policy specifications. `cloud.sh anchor-check` uses neural priors, learned openings and value weights 0.5, 0.75 and 1 against the pin. The diagnostic arms kept rollout openings. The cloud driver accepts 8–128 actors, with gate concurrency defaulting to the smaller of 16 and the actor count. Local caps remain in place. Only CLI parsing, command construction and local CPU behavior were tested.
 
 `play:check` passed 4,093 tests and both type checks and import boundaries. `cloud.sh check` passed 40 Python and 41 Bun tests. The demo reproduced its state. The parity run matched 10,986 decisions, 825 forced choices and 428 random requests in 100 games, plus both historical digests. The independent read-only Claude Code review found no outstanding issue for this step.
+
+## Session 2.6.2 — Policy labels on the original cohort
+
+We read the audited `s2-smoke` selection without regenerating games or modifying the manifests. Its 69 training shards contributed 3,150 admitted games with no exposure to any of the 50 held-out cards. Each validation split contained 128 games. The audit and an independent count agreed on every kind.
+
+**Disagree** means the teacher differed from the first maximum in the stored legal menu. **Strict** means the teacher received fewer visits than the maximum. Ties account for the difference. Percentages use searched decisions in that row. All 38,623 unsearched training decisions matched. Including shortcuts, disagreement covered 24.78% of all rows, 32.57% of actions, 3.79% of setup resources and 5.65% of regroup resources.
+
+| Decision | All | Searched | Disagree | Share | Due to ties | Strict | Strict share |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| initiative | 3,150 | 0 | 0 | — | 0 | 0 | — |
+| mulligan | 6,300 | 0 | 0 | — | 0 | 0 | — |
+| setup-resource | 6,300 | 6,300 | 239 | 3.79% | 0 | 239 | 3.79% |
+| action | 171,716 | 153,502 | 55,934 | 36.44% | 30,150 | 25,784 | 16.80% |
+| regroup-resource | 40,054 | 40,052 | 2,264 | 5.65% | 213 | 2,051 | 5.12% |
+| effect | 70,309 | 59,788 | 16,140 | 27.00% | 5,443 | 10,697 | 17.89% |
+| trigger | 9,737 | 9,537 | 1,686 | 17.68% | 272 | 1,414 | 14.83% |
+| trigger-player | 639 | 638 | 95 | 14.89% | 6 | 89 | 13.95% |
+| search | 1,238 | 1,086 | 342 | 31.49% | 99 | 243 | 22.38% |
+| delayed | 106 | 106 | 34 | 32.08% | 1 | 33 | 31.13% |
+| unique | 314 | 313 | 43 | 13.74% | 13 | 30 | 9.58% |
+| replacement | 427 | 345 | 107 | 31.01% | 46 | 61 | 17.68% |
+| delayed-player | 5 | 5 | 2 | 40.00% | 0 | 2 | 40.00% |
+| **Total** | 310,295 | 271,672 | 76,886 | 28.30% | 36,243 | 40,643 | 14.96% |
+
+**Teacher accuracy of `s25-A-policy` on searched validation decisions**
+
+| Split | Menu | Visit maximum agrees | Disagrees | Strict disagreements only |
+| --- | --- | ---: | ---: | ---: |
+| Seen | All | 5,775/8,325 (69.37%) | 568/3,102 (18.31%) | 219/1,744 (12.56%) |
+| Seen | action | 2,936/4,016 (73.11%) | 429/2,254 (19.03%) | 128/1,096 (11.68%) |
+| Seen | setup-resource | 148/242 (61.16%) | 7/14 (50.00%) | 7/14 (50.00%) |
+| Seen | regroup-resource | 740/1,591 (46.51%) | 16/97 (16.49%) | 15/92 (16.30%) |
+| Unseen | All | 5,585/8,245 (67.74%) | 549/2,986 (18.39%) | 242/1,801 (13.44%) |
+| Unseen | action | 2,954/4,104 (71.98%) | 410/2,184 (18.77%) | 151/1,194 (12.65%) |
+| Unseen | setup-resource | 150/236 (63.56%) | 11/20 (55.00%) | 11/20 (55.00%) |
+| Unseen | regroup-resource | 726/1,608 (45.15%) | 25/94 (26.60%) | 21/85 (24.71%) |
+
+The previously reported 16.8% counts strict action conflicts. The first-maximum rate is 36.44%. The shards store visits and the selected Q. They omit the alternatives' Q values and individual score terms, so the following are examples and overlapping indicators. The historical data cannot identify a unique cause per row.
+
+- **Action value and risk.** In game 0, round 1, the teacher took initiative with seven visits over a ten-visit ability. Across strict action conflicts, 23,994 visit maxima were the first offered move. The teacher chose pass or initiative 12,221 times versus 2,882 for the visit leader. The score discounts immediate lethal exposure by `0.25 + 0.6 × frequency` and speculative attacks by another two when a sound defense exists. When all moves lose, the mean completed position across worlds decides.
+- **Visit depth.** A higher root value can outweigh the `0.025 × log(visits)` bonus. There were 4,559 strict action conflicts with at most two teacher visits and two with an eightfold visit gap. None met both conditions for the current shallow-search penalty. The pass and initiative penalties use available face damage, capped at 0.18 for a normal pass and 0.38 for closing the phase.
+- **Resources.** Game 21 chose the first setup plan with 30 visits over an alternative with 38. The teacher picked the first offer in 235 of 239 strict setup conflicts. In regroup 1,033 of 2,051 strict conflicts changed whether to grow. Outside a race, deviating from the plan costs 0.06, or 0.10 when changing the number resourced. Alternatives also receive a 75% matched-ply correction. A guaranteed first play after regroup on every world sets the base score to one before rank and visit bonuses.
+
+### Three policy refinements
+
+The control is the existing `s25-A-policy`. All three CPU arms started from its calibrated parent `s25-A` on exactly the same data, batch order and three-epoch schedule (seed 15327, batch 128, peak learning rate 0.00025, patience one). Blend 0.5, smoothing 0.02 and weight decay 0.03 stayed fixed. Only the six policy tensors changed. Each job had a 44.5-minute internal limit and a 45-minute external bound. There was no new value fitting.
+
+On searched conflicts and joint maxima, **Lead** adds enough virtual visits to give the teacher a one-visit lead while preserving every alternative's relative weight. **Half** mixes 50% teacher mass into the visits. **Quarter** sets a 25% minimum teacher mixing weight on top of the Lead rule. All three preserve shortcuts and unique teacher maxima. The resource losses with Half prompted the intermediate arm.
+
+Top-1 uses the teacher on all non-forced decisions with at least two legal options. Agree and disagree are the two searched subsets. Visit CE uses the original stored labels throughout, including shortcuts. Teacher CE is the negative log probability of the chosen move.
+
+| Target | Split | Top-1 | Disagree | Agree | Setup | Regroup | Visit CE | Teacher CE | Brier | ECE |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Visits (2.5) | Seen | 56.28% | 18.31% | 69.37% | 60.55% | 44.79% | 1.41539 | 1.25538 | 0.37461 | 0.04674 |
+| Visits (2.5) | Unseen | 55.43% | 18.39% | 67.74% | 62.89% | 44.12% | 1.41120 | 1.26111 | 0.38538 | 0.04873 |
+| Lead | Seen | 57.98% | 22.08% | 70.40% | 60.16% | 45.08% | 1.41637 | 1.23500 | 0.37461 | 0.04674 |
+| Lead | Unseen | 56.89% | 21.63% | 68.65% | 63.67% | 44.48% | 1.41188 | 1.24135 | 0.38538 | 0.04873 |
+| Half | Seen | 58.13% | 26.11% | 69.11% | 60.16% | 43.72% | 1.43136 | 1.20129 | 0.37461 | 0.04674 |
+| Half | Unseen | 57.18% | 26.72% | 67.29% | 58.59% | 43.18% | 1.42526 | 1.21141 | 0.38538 | 0.04873 |
+| Quarter | Seen | 58.90% | 24.56% | 70.81% | 60.94% | 44.79% | 1.41999 | 1.20631 | 0.37461 | 0.04674 |
+| Quarter | Unseen | 57.96% | 24.58% | 69.16% | 63.28% | 44.54% | 1.41452 | 1.21409 | 0.38538 | 0.04873 |
+
+Lead passed the existing parent gate after three epochs (315.6 s). Half failed it, selected epoch one and stopped after epoch two (212.2 s). Half raised disagreement accuracy but increased visit CE above the parent on both splits, lost 11 of 256 correct unseen setup choices and hurt regroup on both splits. Quarter passed at epoch three (323.3 s). No fourth arm or full retraining was run.
+
+**Selection for the arena.** Among refinements passing the unchanged gate against `s25-A`, require better overall and disagreement top-1 and lower teacher CE against `s25-A-policy` on both splits, unchanged value predictions and no clear resource regression. Bootstrap 5,000 times over whole validation games (128 per split). These are exploratory intervals on the development cohorts used for selection.
+
+| Quarter minus visits, percentage points (paired 95% interval) | Seen | Unseen |
+| --- | ---: | ---: |
+| Overall | +2.62 (+2.01 to +3.26) | +2.53 (+1.95 to +3.10) |
+| Disagree | +6.25 (+4.90 to +7.69) | +6.20 (+4.88 to +7.51) |
+| Strict only | +5.33 (+3.67 to +7.21) | +5.39 (+3.96 to +7.01) |
+| Disagree, action only | +8.07 (+6.46 to +9.76) | +8.06 (+6.42 to +9.68) |
+
+Quarter also beat Lead on overall top-1 by 0.92 / 1.07 points and on disagreement top-1 by 2.48 / 2.95 points. All four paired lower bounds were positive. Setup gained one correct decision per split. Resource intervals include zero. The tradeoff against the previous refinement was +0.00460 / +0.00332 CE on the original labels and −0.04907 / −0.04702 on the teacher. The original visit-based selection score favors `s25-A-policy` (0.85748 versus 0.85847). We selected Quarter for the **teacher-alignment** experiment. The underlying acceptance and promotion rules are unchanged.
+
+`s26-A-quarter` exported FP32 SHA-256 `7abb7907e3fa81a01aebdc2c4b00bf0d383b1c09728aa72a0db80c2559fe0e8f`. Bun FP32 at batches one and eight had maximum absolute error 0.000003815 and 255/256 identical top choices. On row 237, a PyTorch gap of 0.000000238 reversed by 0.000000119 in ONNX. The same row was a near-tie in Session 2.5. We used FP32 for every arena cell.
+
+### Quarter against the same 48 pairs
+
+We retained the two development schedules, seed 78133, rollout openings, 32 Greedy control pairs per searched cell, two mirror pairs per cell and the unchanged `ef22785e` opponent. Raw has no search budget and plays Greedy directly. The other cells give both players the indicated time. The 300 ms run used six pinned workers. The 1,000 ms run used four throughout to limit contention on the large fixed-work mirrors. The previous timed matches used six. The paired differences include wall-clock variation.
+
+| Search | Split | W-D-L | Quarter | Visits | Paired difference in points (95% interval) | Greedy wins | Depth | Controls |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Raw | Seen | 67-0-29 | 69.79% | 68.75% | +1.04 (-6.25 to +8.33) | 67/96 | — | Fail |
+| Raw | Unseen | 62-0-34 | 64.58% | 62.50% | +2.08 (-4.17 to +8.33) | 62/96 | — | Fail |
+| 300 ms, α 0 | Seen | 46-0-50 | 47.92% | 52.60% | -4.69 (-16.67 to +6.77) | 60/64 | 3.95 | Pass |
+| 300 ms, α 0 | Unseen | 49-0-47 | 51.04% | 45.83% | +5.21 (-1.04 to +11.46) | 59/64 | 3.91 | Pass |
+| 300 ms, α 0.5 | Seen | 43-0-53 | 44.79% | 45.83% | -1.04 (-11.46 to +9.38) | 60/64 | 3.58 | Pass |
+| 300 ms, α 0.5 | Unseen | 43-0-53 | 44.79% | 43.75% | +1.04 (-8.33 to +10.42) | 58/64 | 3.61 | Pass |
+| 300 ms, α 1 | Seen | 28-0-68 | 29.17% | 26.04% | +3.13 (-6.25 to +12.50) | 52/64 | 3.95 | Fail |
+| 300 ms, α 1 | Unseen | 38-0-58 | 39.58% | 36.46% | +3.13 (-5.21 to +11.46) | 56/64 | 3.99 | Fail |
+| 1,000 ms, α 0.5 | Seen | 42-0-54 | 43.75% | 44.79% | -1.04 (-11.46 to +10.42) | 63/64 | 5.57 | Pass |
+| 1,000 ms, α 0.5 | Unseen | 38-0-58 | 39.58% | 41.67% | -2.08 (-10.42 to +6.25) | 63/64 | 5.36 | Pass |
+
+The two 50% blend budgets averaged -1.04 (-9.38 to +6.77) / -0.52 (-6.25 to +5.21) points versus visits. Across all four searched settings the mean difference was -0.91 (-6.38 to +4.69) / +1.82 (-2.34 to +6.25) points. These descriptive intervals resample all settings for each seed pair together. Raw is excluded.
+
+All 1,512 games finished in 137,409 commands. The 101,953 hidden checks and another 1,247 in ten loss replays passed. Every mirror scored 50% with matching digests. There were no cutoffs, timeouts, illegal commands or errors. All searched cells passed invariance, 128/128 One-HP pairs and all six chains. Pure neural value failed Greedy on both splits. Raw failed Greedy and solved only 1/128 pairs and 5/6 chains.
+
+**Decision.** Original visits led by one and two games in the 1,000 ms blend. At 300 ms the blend lost one on seen and gained one on unseen with Quarter. All ten paired intervals for the change include zero. Neither training objective established stronger play. Pure visits fit their own distribution better, while Quarter improved imitation on both splits, including strict conflicts. Keep the optional Quarter adjustment for legacy labels. Remove the other objectives and retain the existing default, acceptance checks and league. Carry the alignment rule into a bounded generation test. No model was promoted.
+
+**Reproduction.** The session ledger's `commit` is the starting commit for each working diff. The reproduction record includes the original experiment digests and both retired formulas. The following record pins the rechecked audit, calibration, shard and trainer sources after splitting ties from strict conflicts. For searched conflicts and ties, let `extra = max(other π) − π_teacher + 1/N` with total visits `N`. Mix the stored distribution with the teacher one-hot at weight `extra/(1+extra)` for Lead, 0.5 for Half and `max(0.25, extra/(1+extra))` for Quarter. A separate forward check found the retained Quarter calculation identical to the trial on all three partitions. It changed 110,217 training rows including joint maxima where the teacher was first. All 271,672 searched labels had a unique teacher maximum. None was one-hot. Mean entropy moved from 1.3962 to 1.3495 nats. The original bytes remained unchanged.
+
+Temporary read-only scripts inspected the encoded menus and computed the bootstrap intervals. The committed validation report reproduces the per-kind counts and accuracy slices. For each validation split we sorted game indices numerically and drew 5,000 vectors with `numpy.random.default_rng(42).multinomial(128, [1/128]*128, size=5000)`. Each draw divides the weighted sum of per-game hit differences by the weighted eligible row count. Bounds are the 2.5th and 97.5th percentiles. Arena resampling uses `paired.ts` with seed 7177. We averaged settings within seat and seed before computing the two summary intervals.
+
+**Checks.** All 192 focused bot tests passed. `cloud.sh check` passed 45 Python and 41 Bun tests. The independent Claude Code reviews found reproducibility gaps in the records. After documenting the analysis and adding per-kind reporting, we reran the read-only audit and remeasured the control, Lead and Quarter with the final sources. The audit was byte-identical. Counts matched the independent extraction and both policy CE measurements agreed within 0.000001.

@@ -46,6 +46,38 @@ class Selection(unittest.TestCase):
     def setUp(self):
         torch.set_num_threads(1)
 
+    def test_alignment_preserves_runner_ratios_shortcuts_and_padding(self):
+        rows = [row(teacher=1, visits=10), row(teacher=0, visits=4),
+                row(teacher=0), row(teacher=1, visits=0, q=None),
+                row(teacher=0, visits=0, q=None)]
+        pi = torch.tensor([[.6,.1,.3,0], [.5,.5,0,0], [.6,.4,0,0],
+                           [.7,.3,0,0], [1,0,0,0]])
+        original = pi.clone()
+        result = train.align_policy(rows, pi)
+        torch.testing.assert_close(result[0], torch.tensor([6,7,3,0])/16)
+        torch.testing.assert_close(result[1], torch.tensor([.625,.375,0.,0.]))
+        torch.testing.assert_close(result.sum(1), torch.ones(5))
+        torch.testing.assert_close(result[2:], pi[2:], rtol=0, atol=0)
+        self.assertTrue((result[pi == 0] == 0).all())
+        self.assertTrue(torch.equal(pi, original))
+
+    def test_alignment_pins_resume_and_cannot_override_expert_targets(self):
+        with (TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()),
+              patch.object(train, "STORE", Path(tmp)), patch.object(train, "Dataset", Small)):
+            args = Namespace(variant="A", run="unit", validation_run="unit", name="first",
+                             threads=1, batch=2, seed=13, lr=.001, epochs=1, minutes=1, device="cpu",
+                             stop_after=None, resume=False, allow_partial=False, policy_target="teacher-quarter")
+            train.train(args)
+            data,_ = snapshot(Path(tmp)/"models/first/latest.pt")
+            self.assertIn("teacher-quarter", restore(CardNet("A"),data,None)["loss"])
+            args.resume = True
+            args.policy_target = "stored"
+            with self.assertRaisesRegex(ValueError, "objective"):
+                train.train(args)
+            args.policy_target, args.replay = "teacher-quarter", ["unit"]
+            with self.assertRaisesRegex(ValueError, "stored search policy"):
+                train.train(args)
+
     def test_setup_prior_preserves_draws_and_all_post_setup_logits(self):
         x = torch.zeros(4, 1, 7)
         x[:, 0, 5] = torch.tensor([.1, .2, .4, .7])
@@ -187,6 +219,27 @@ class Selection(unittest.TestCase):
             criterion({data.part: result})
         with self.assertRaises(ValueError):
             measure(model, Small("run", "A"), torch.device("cpu"))
+
+    def test_visit_slices_use_first_max_and_exclude_shortcuts(self):
+        model = CardNet("A")
+        for p in model.parameters():
+            p.detach().zero_()
+        data = Small("run", "A", VALIDATION[0])
+        rows = [row(), row(1, kind="action", teacher=1), row(2, teacher=1, pi=[.5, .5], visits=2),
+                row(3, teacher=0, q=None, visits=0, pi=[1., 0.])]
+        with patch.object(data, "batches", return_value=[rows]):
+            metrics = measure(model, data, torch.device("cpu"))
+        self.assertEqual(metrics["all"]["rows"], 4)
+        self.assertEqual(metrics["agree"]["correct"], 1)
+        self.assertEqual(metrics["disagree"]["rows"], 2)
+        self.assertEqual(metrics["disagree"]["correct"], 0)
+        self.assertEqual(metrics["strict"]["rows"], 1)
+        self.assertEqual(metrics["tiedDisagree"]["rows"], 1)
+        self.assertEqual(metrics["action/strict"], metrics["action/disagree"])
+        self.assertEqual(metrics["setup-resource/tiedDisagree"]["rows"], 1)
+        self.assertEqual(metrics["setup-resource/agree"]["correct"], 1)
+        self.assertNotIn("setup-resource/strict", metrics)
+        self.assertAlmostEqual(metrics["disagree"]["teacherCe"], .69314718)
 
     def test_resume_keeps_selected_model_and_patience(self):
         def metrics(loss):
