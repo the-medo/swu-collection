@@ -1,6 +1,6 @@
 # SWUBot neural search
 
-These offline tools run from the repository root. Bun owns game decisions and CPU inference. Python handles training, export, verification and the optional GPU inference server. **Use AST-only A for Session 3.** Start with [expert iteration](#stage-42-expert-iteration) for the CPU smoke or the GPU handoff. The older paired text experiment is documented for reproducibility.
+These offline tools run from the repository root. Bun owns game decisions and CPU inference. Python handles training, export, verification and the optional GPU inference server. **Use AST-only A for Session 3.** For Session 3A, start with [host preparation](#session-3-host-preparation) and stop at [Human Checkpoint 3A](#human-checkpoint-3a). The [CPU smoke](#bounded-cpu-smoke) and [Session 3B launch](#session-3-expert-launch-and-recovery) are separate workflows. The older paired text experiment is documented for reproducibility.
 
 ## Prepare a CPU environment
 
@@ -69,11 +69,30 @@ The plan checks the training prior, rejects any overlap with the 50 held-out car
 
 The independent audit reads the finished chunks and matches the played deck IDs, chance seeds and deck origins against the planned schedule digest for a complete cohort. It also checks policy mass, integer visit counts, terminal labels, auxiliary fields, tensor finiteness and per-decision counters. An active writer or an outstanding `STOP` marker blocks learning. Resume the writer to finish the cohort first.
 
-The teacher is the Step 0 heuristic PUCT at 100 ms, including the inherited 250 ms budget for setup pairs. It records the legal completion set before search pruning. An unvisited candidate gets zero mass. A search row stores the visit distribution, visit count, and selected root Q after the resource correction. A proof, forced input or scripted opening has a one-hot policy, zero visits and null Q. Both the teacher and executed indices are recorded. For diversity, 10% of searched training decisions through round three sample from squared visit probabilities. Evaluation never samples this way. The terminal label is relative to the chooser. Auxiliary targets are base HP changes for both seats by the first decision of the next round or game end, and remaining action plies including the current action.
+The Stage 4.1 teacher uses the Step 0 heuristic PUCT at 100 ms, including 250 ms for setup pairs. It records the legal completion set before search pruning. Version 2 separates observed integer root counts (`counts`, summing to `visits`) from the exported probabilities (`pi`). The teacher index and selected Q still come from the original final ranking. The policy calculation runs after selection and uses only information already available to that search.
+
+1. Keep the chosen root. Remove probability from unvisited moves, alternatives exposed to immediate lethal in any sampled world, speculative attacks rejected by the defensive check and other proven unsafe alternatives. This also applies when the winner is risky. If no safe alternative remains, the label is one-hot. This includes positions where every move loses immediately.
+2. Start from the remaining counts. If the teacher ties or trails the largest runner, increase its target weight to `max(runner + 1, teacher + N/3)`, where `N` is the remaining total. This mixes in at least 25% teacher mass on a conflict, with a one-visit minimum lead.
+3. Multiply each retained runner by `exp((score − bestScore) / 0.25)` and normalize all weights. Close scores keep soft probabilities among safe alternatives. The writer and learner check for a unique teacher maximum at FP32 precision. The audit checks the original integer counts independently.
+
+Proofs, forced inputs and scripted openings have zero visits, null Q and no count vector. The actual played index is stored separately. For diversity, 10% of searched training decisions through round three sample from squared target probabilities. Validation always uses the teacher. The terminal label is relative to the chooser. Auxiliary targets are base HP changes for both seats by the first decision of the next round or game end, and remaining action plies including the current action.
+
+Version 1 cohorts such as `s2-smoke` still use normalized integer visits. Keep old runs immutable. For version 1 distillation only, `train A --policy-target teacher-quarter` applies step 2 to stored visits, without the unavailable risk and score information. The default `--policy-target stored` consumes stored probabilities directly. Version 2 and expert replay require this default. The learner pins the loss on resume. Replay training windows require a single trajectory version. An older frozen validation set can still evaluate a new replay window.
 
 Each worker retains up to one chunk of compressed **completed** games. A `.swg` file contains repeated little-endian uint32 byte lengths and gzip members. Each decompressed member contains a uint32 JSON length, the UTF-8 game and target metadata, then one SWU1 record per input. The worker syncs and renames the shard before publishing its SHA-256 commit marker. Resume verifies the plan, complete bot and engine source hash, and every committed shard. It fills only missing indices and refuses an expired deadline. Failure markers identify the original seed and index. An outstanding failure blocks training even if the run has since expired. An interrupted, uncommitted chunk can be replayed. A timed run can complete with a shorter final chunk. Compare actual counts with targets in each split's final `manifest.json`. A `STOP` file in the run directory asks workers to flush after their current game. The generator reserves room for all simultaneous writers under the 40 GB quota.
 
 Processing stops on a failed game. Resume with identical inputs before the deadline. The writer closes the affected chunk at the last completed game, retains the error marker and retries that exact index. A successful retry resolves the marker. Never delete failure markers to admit a run.
+
+To count policy conflicts after admission, run `"$runner" audit --run <name> --policy-only` with the original cohort option (`--allow-partial` for `s2-smoke`, `--expert` for an expert generation). This reads the selected rows without rewriting the audit or selection. It reports each decision kind separately.
+
+- On searched rows, `disagree` compares the teacher to the first maximum of `pi` in legal menu order. `strict` counts teachers below the maximum. Their difference counts disagreements due to ties. Mean entropy is in nats.
+- `visitDisagree` uses the first maximum of the original counts. It can remain positive after score adjustment. Version 2 requires zero `disagree` and zero `tiedMax` on searched rows.
+- `unsearchedDisagree` covers rows with zero recorded visits. In expert games the pinned opponent keeps its historical probabilities and records no visit label. Its choices may disagree with those probabilities. Verify the source of any such rows. The learner excludes the opponent's rows from both policy losses.
+
+The AST-only validation report gives teacher top-1 and hard teacher CE alongside CE against the stored distribution. The overall metric includes all non-forced decisions with at least two legal candidates. Agreement slices cover only actual searches and omit empty groups.
+
+- `agree` and `disagree` use the stored distribution. `strict` and `tiedDisagree` partition disagreements. All version 2 searches fall in `agree`.
+- `visitAgree` and `visitDisagree` use the first maximum of the original counts, including on version 2. They coincide with the stored-distribution groups for version 1. Each slice also appears by kind for actions, setup and regroup, e.g. `action/visitDisagree`.
 
 The default learner and audit require the full cohort. If the time budget leaves **training** gaps, use `audit --run <name> --allow-partial`. This regenerates the proposed list of deck pairs and seeds, verifies every recorded game by index and writes `train/selection.json`. Pass `--allow-partial` to both learners to retain exactly the same complete ten-game blocks, preserving the planned proportions. Validation cohorts must always be complete. A paused run or unresolved error remains ineligible.
 
@@ -123,6 +142,18 @@ taskset -c 0-7 bun --no-env-file play/bot/training/arena.ts \
 
 The comparison requires the historical Git object `ef22785e`. Six policy files are byte-verified under the ignored artifact directory. Both seats share the current engine and seat adapter. The raw comparison uses Greedy-Script. Pure and 50% blended neural search use identical decision budgets to the original heuristic search at 300 and 1,000 ms. All cells share deck, seat and seed assignments within a partition. Fixed-work mirrors require identical input digests. Diagnostics include the 128 One-HP pairs, all six chains, exact policy invariance, per-decision hidden mutation checks, and Greedy-Script controls. A win rate of 90% or lower against the script fails that control. A full pass requires all 128 pairs and six chains. A completed evaluation can return success while individual cells fail qualification. Errors, missing games, incomplete replays or broken seat mirrors fail the command. Raw results remain visible even if a control fails.
 
+By default the arena includes the raw policy and searches at `--alphas 1,0.5` and `--budgets 300,1000`. Use `--search-only` to omit the raw cell. Alpha controls only the leaf value. The default `--prior-source neural` uses learned priors even at zero. The following two commands reproduce the 48-pair decomposition on the same decks, seeds and seats.
+
+```bash
+runner=play/bot/training/cloud.sh
+screen=(--a s25-A-policy --a-only --seed 78133 --workers 6 --pairs 48 --controls 32
+        --budgets 300 --search-only)
+taskset -c 0-7 "$runner" arena "${screen[@]}" --run demo-prior --alphas 0
+taskset -c 0-7 "$runner" arena "${screen[@]}" --run demo-value --alphas 0.5 --prior-source heuristic
+```
+
+The second command uses the original rank priors at the root and every deeper PUCT node. It still pays for neural value inference. Compare depth as well as score in timed runs. Leave `--learned-openings` off for this diagnostic. It independently enables learned mulligans even with heuristic tree priors. Raw play always uses network logits against Greedy. The anchor flags cannot override a promotion gate.
+
 Results are written one pair at a time under `arena/<run>`. Add `--resume` to complete missing pairs with the same source and settings, or `--report` for a read-only summary of finished games. The runner checks the worst recorded loss per cell against its search boundaries. Intervals use a paired bootstrap over decks and chance seeds, with both seats together. For a matched text comparison, replace `--a-only` with `--b <name>`. That summary includes the B-minus-A effect at each budget. If a game fails, the comparison fails. A separate diagnostic interval in that case excludes the whole seed pair in both models and lists the exclusions. These smoke results do not update a production model or start a self-play league.
 
 ## Stage 4.2 expert iteration
@@ -133,7 +164,7 @@ Each generation starts from the last promoted AST model. Every ten games include
 
 Each quartet of actual PUCT searches gets three fast budgets of 16–24 actual root visits and one full budget of 96–160. Full searches mix 20% seeded Dirichlet noise into the root priors. Tactical and single-choice shortcuts record zero visits and leave the reserved budget for the next search. The audit checks the assigned budgets, actual visits, decks, seeds, league, terminal labels, hidden-state comparisons and held-out cards. The rolling buffer interleaves whole training chunks from the last four generations by default. Choose three to five with `--window`. Old files remain available for provenance and resume.
 
-The learner sharpens full visit targets with temperature 0.7. Fast actions, forced inputs and anchor actions carry no policy loss. Setup mulligans and full-search resource choices add an advantage-weighted loss on the move actually played. Its weight is `0.35 × exp(clip(z − V, −1.5, 1.5))`, using the full game result and a detached baseline. All rows retain WDL and auxiliary supervision. The expert WDL target uses 30% selected root Q on searched rows. The frozen validation sets are used only for evaluation and selection.
+The learner sharpens the stored full-search probabilities at temperature 0.7. The full/fast distinction always uses actual visits. Fast actions, forced inputs and anchor actions carry no policy loss. Setup mulligans and full-search resource choices add an advantage-weighted loss on the move actually played. Its weight is `0.35 × exp(clip(z − V, −1.5, 1.5))`, using the full game result and a detached baseline. All rows retain WDL and auxiliary supervision. The expert WDL target uses 30% selected root Q on searched rows. The frozen validation sets are used only for evaluation and selection.
 
 The expert actor samples each two-choice mulligan from a mixture of 65% learned policy, 25% opening rollout and 10% uniform exploration. Both sides of a promotion match use the most probable choice deterministically. This lets a learned opening change future play while keeping the original Stage 4.1 opening rollouts intact.
 
@@ -155,7 +186,11 @@ The smoke uses CPU FP32 and a 25-minute limit. Each worker writes its short tail
 
 ### Session 3 host preparation
 
-**Wait for human approval before renting or launching.** Use a single 32–64 vCPU box with one RTX 4090 or L40S, a working CUDA driver, Linux 5.3+ with `pidfd_open`, Git, Bash, GNU core utilities, `lscpu`, `taskset`, Python 3.13 with venv support and Bun 1.4.4. Use the same reviewed checkout on both machines with the baseline Git object available. Run the long stages inside `tmux`. The example uses 48 actors and a 300 GB artifact ceiling on persistent local storage. Adjust both to the rented machine. Keep disk headroom for the environment, model exports, arena files and all simultaneous writers. The CPU smoke cannot verify the GPU or predict its throughput.
+**Wait for human approval before renting or launching.** Choose one Linux host with **16–64 vCPUs and one BF16-capable CUDA GPU**. Examples include a 16-vCPU L40S, a 28-vCPU RTX A6000 or A100, a 31-vCPU H100, and 48–64 vCPU boxes with an RTX 4090 or L40S. Verify the actual GPU and CPU allocation during preflight. Use Linux 5.3+ with `pidfd_open`, a working CUDA driver, Git, Bash, GNU core utilities, `lscpu`, `taskset`, Python 3.13 with venv support and Bun 1.4.4. Use the same reviewed checkout on both machines with the baseline Git object available. Run long stages inside `tmux`.
+
+- Check `lscpu -p=CPU,CORE,SOCKET`, `taskset -pc $$` and any host quota. Match `--workers` to available CPU capacity. Start near the number of physical cores and increase toward the allowed logical CPU count if games per second improve. Cloud iteration accepts **8–128** actors and defaults to 48. Set the value explicitly in both the generation and iteration arrays on smaller hosts. Local limits are unchanged.
+- Timed cloud arenas use one allowed logical CPU per physical core. The iteration gate requests `min(16, workers)` by default. An explicit `--gate-workers` must be between one and the actor count. Keep other CPU-heavy work off the machine during timed measurements.
+- The examples set `--disk-gb 300` on persistent storage. Allow space for all generations, models, the environment and arena runs. Generation reserves an additional `workers × (256 MiB + 16 KiB)` under the artifact ceiling. At 128 workers that alone is about 34.4 GB. The local ceiling is 40 GB. CPU smoke results cannot verify GPU throughput or durability.
 
 Prepare only the necessary inputs on the source machine. Run from the repository root with a fresh archive name. The AST learner reads only AST columns in the original validation shards. This transfer needs no training trajectories, text cache, virtual environment, secrets or sealed partitions.
 
@@ -186,6 +221,8 @@ git cat-file -e 'ef22785e^{commit}'
 sha256sum -c "$SW/session3-input.tar.sha256"
 tar --keep-old-files -xf "$SW/session3-input.tar"
 nvidia-smi
+lscpu -p=CPU,CORE,SOCKET
+taskset -pc $$
 bun --version
 python3 --version
 "$runner" setup
@@ -230,7 +267,7 @@ PY
 
 ### Session 3 expanded warm start
 
-For the planned full Stage 4.1 run, use a fresh AST-only cohort. The example uses 40,000 training games. The development games live under the same run name. These commands are for an approved cloud host only.
+For the planned full Stage 4.1 run, use a fresh AST-only cohort. The example uses 40,000 training games. The development games live under the same run name. Verify zero searched disagreements and tied maxima in the policy audit. Inspect entropy and the share of one-hot labels by kind. These commands are for an approved cloud host only.
 
 ```bash
 set -euo pipefail
@@ -240,6 +277,7 @@ gen=(--cloud --ast-only --run s3-warm --workers 48 --seed 45233 --train 40000
 "$runner" generate "${gen[@]}" --plan-only
 "$runner" generate "${gen[@]}"
 "$runner" audit --run s3-warm
+"$runner" audit --run s3-warm --policy-only
 learn=(A --cloud --run s3-warm --name s3-gen0 --device cuda --threads 8 --batch 256
        --epochs 8 --blend 0.5 --smoothing 0.02 --weight-decay 0.03 --patience 2
        --minutes 10080 --disk-gb 300)
@@ -252,7 +290,21 @@ match=(--cloud --run s3-vs-anchor --a s3-gen0 --a-only --seed 78133
 "$runner" arena "${match[@]}" --report
 ```
 
-Resume an interrupted generator, learner or arena with the matching array and `--resume`. Review `arena/s3-vs-anchor/summary.json` before starting expert play. Check the planned target of over 55% against the heuristic at the selected budget on **both** splits, alongside all controls. The paired diagnostics and the sample size matter even if a point estimate looks good.
+Resume an interrupted generator, learner or arena with the matching array and `--resume`.
+
+### Human Checkpoint 3A
+
+**Stop for human review before starting expert play.** Read `models/s3-gen0/validation.json` and `arena/s3-vs-anchor/summary.json` in the artifact directory. Apply these diagnostics to **each** development split. Use the overall terminal Brier and teacher top-1, and report paired 95% intervals at each search budget. Review borderline values between bands individually.
+
+| Metric | Excellent | Acceptable | Investigate |
+| --- | ---: | ---: | ---: |
+| Brier | ≤ 0.33 | ≤ 0.36 | > 0.38 |
+| Teacher agreement | ≥ 65% | ≥ 60% | < 57% |
+| 50% blend against `ef22785e` | ≥ 55% | ≥ 50% | < 47% |
+| Cutoffs and hidden-information leaks | 0 | 0 | Any |
+| One-HP pairs with search | 128/128 | 128/128 | Any failure |
+
+Compare teacher top-1 on `visitDisagree` and `visitAgree` for each split, overall and by decision kind. Review one-hot rates alongside entropy, especially on risky positions with no safe alternative. Check all six chains, Greedy, seat mirrors, invariance, completeness and selected loss replays as well. Keep raw and searched cells separate. These bands guide a human decision. They do not change the automatic promotion rules below.
 
 ### Session 3 expert launch and recovery
 
@@ -263,7 +315,7 @@ set -euo pipefail
 runner=play/bot/training/cloud.sh
 league=(--cloud --run s3-expert --initial s3-gen0 --validation-run s3-warm
         --seed 82025 --generations 8 --games 20000 --workers 48 --chunk 64
-        --window 4 --epochs 2 --batch 256 --lr 0.00005 --gate-ms 300 --gate-workers 16
+        --window 4 --epochs 2 --batch 256 --lr 0.00005 --gate-ms 300
         --pairs 146 --controls 32 --disk-gb 300)
 "$runner" iterate "${league[@]}"
 ```
@@ -294,3 +346,18 @@ recovery=("${league[@]}" --restart-from s3-expert --run s3-fixed --generations 5
 ```
 
 The challenger and incumbent play on both development splits with the same 50% neural value blend, chance seeds, deck lists, seat swaps and per-decision limits. A promotion needs a **strictly positive lower 95% Elo bound on each split**, equivalent to a paired score lower bound above 50%. The interval resamples 5,000 sets of whole pairs. Fixed-work mirrors must reproduce their command digests and stay within 45–55%. The challenger must win strictly over 90% against Greedy-Script, solve 128 One-HP pairs and all six chains, pass hidden-information invariance, and complete every game and selected loss replay. Missing evidence, cutoffs, timeouts, illegal commands and errors stop the run. A statistically inconclusive result or failed strength control retains the incumbent. Only a successful gate changes this run's league.
+
+### Periodic Session 3B anchor checks
+
+For example, after every second completed generation, read `iterations/s3-expert/state.json` and select the most recent **promoted** checkpoint. The example assumes generation two was promoted. Replace both names for the actual model and use a fresh arena name. Run on an idle host or a separate identical checkout with the matched export, checkpoint and development inputs. An anchor comparison does not update the league.
+
+```bash
+set -euo pipefail
+runner=play/bot/training/cloud.sh
+anchor=(--cloud --run s3-anchor-g002 --a s3-expert-g002 --seed 78133
+        --workers 12 --pairs 146 --controls 32 --disk-gb 300 --budgets 300)
+"$runner" anchor-check "${anchor[@]}"
+"$runner" anchor-check "${anchor[@]}" --report
+```
+
+For an interrupted comparison use `"$runner" anchor-check "${anchor[@]}" --resume`. The wrapper runs A with learned openings, neural priors and `--alphas 0.5,0.75,1.0` directly against `ef22785e`. Both sides have the same decision budget. For both budgets set `--budgets 300,1000` on the first invocation and keep it unchanged for resume and report. Check every searched cell on both splits, including controls and replays.

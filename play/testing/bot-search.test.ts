@@ -181,6 +181,12 @@ test('visible precheck finds direct damage, lethal Raid, and proven defenses bef
     all = options(doomed, ctx);
   // A ready enemy leader still has a direct ping after the trade.
   expect(tactical(doomed, all, ctx).unsafe.size).toBe(all.length);
+  const reply = puctDecision(doomed, puzzleDeck(p.players[0]));
+  expect(reply.policy.length).toBeGreaterThan(1);
+  for (const root of reply.policy) {
+    expect(root.visits).toBeGreaterThan(0);
+    expect(root.p).toBe(Number(root.move.option === reply.move.option));
+  }
   p.players[1].leader.exhausted = true;
   const defense = scenario(p).state,
     moves = options(defense, ctx);
@@ -296,12 +302,22 @@ test('a trade prevents lethal even when every short sample happens to mill the f
     });
     agent.observe!(view);
     for (const seed of [499, 3]) {
-      const { move } = decide(agent, s, 'alice', view, seed);
+      const { move, policy } = decide(agent, s, 'alice', view, seed);
       const option = view.decision!.options[move.option]!;
       expect(option.kind).toBe('attack');
       expect(option.cards[1]).toBe(
         view.cards.find(c => c.owner === 'bob' && c.zone === 'ground')!.id,
       );
+      if (variant === 'puct') {
+        const face = policy.find(({ move }) => {
+          const i = s.execution.decision!.options[move.option]!.intent;
+          return i.kind === 'attack' && i.defender === s.players.bob!.base;
+        })!;
+        const trade = policy.find(root => root.move.option === move.option)!;
+        expect(face.visits).toBeGreaterThan(trade.visits!);
+        expect(face.p).toBe(0);
+        expect(trade.p).toBeGreaterThan(0);
+      }
     }
     const finish = structuredClone(p);
     finish.players[1].base.damage = 28;
@@ -1401,6 +1417,10 @@ test('defend a lost position instead of healing an enemy unit, grouping identica
   const { state, refs } = scenario(p);
   const answer = puctDecision(state, puzzleDeck(a));
   expect(answer.intent).toMatchObject({ kind: 'attack', attacker: refs.marine! });
+  // Every root concedes an immediate lethal attack on both sampled worlds.
+  expect(answer.policy.length).toBeGreaterThan(1);
+  expect(answer.policy.filter(root => root.p > 0).map(root => root.move)).toEqual([answer.move]);
+  expect(answer.policy.some(root => root.p === 0 && root.visits! > 0)).toBeTrue();
   expect(options(state, context()).filter(c => c.intent.kind === 'attack')).toHaveLength(3);
   // With no friendly units, Recovery can only heal a wounded enemy.
   a.ground = [];

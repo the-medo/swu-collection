@@ -47,12 +47,16 @@ def measure(model, data, device):
             for label in ("setup-resource", "regroup-resource", "mulligan", "action"):
                 if (labels == label).any():
                     groups[label].append(metrics[labels == label])
-            # Compare every objective on the original labels. Only actual
-            # searches contribute to the agreement slices.
+            # Version 2 always aligns pi to the teacher. The original counts
+            # still identify the positions where visits and selection diverge.
             matches = np.asarray([policy_agreement(t) if t["visits"] else "" for _, t in rows])
+            visits = np.asarray([policy_agreement(t, raw_visits=True) if t["visits"] else ""
+                                 for _, t in rows])
             strict, tied = matches == "strict", matches == "tiedDisagree"
             for label, mask in (("agree", matches == "agree"), ("disagree", strict | tied),
-                                ("strict", strict), ("tiedDisagree", tied)):
+                                ("strict", strict), ("tiedDisagree", tied),
+                                ("visitAgree", visits == "agree"),
+                                ("visitDisagree", (visits != "") & (visits != "agree"))):
                 if mask.any():
                     groups[label].append(metrics[mask])
                     for kind in ("action", "setup-resource", "regroup-resource"):

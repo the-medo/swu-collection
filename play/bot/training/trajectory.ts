@@ -26,6 +26,8 @@ import type { FrozenText } from '../nn/text.ts';
 import { pack } from '../nn/wire.ts';
 import type { Pairing, Partition } from './mix.ts';
 
+// Version 2 separates observed integer counts from the target distribution.
+export const trajectoryVersion = 2;
 type Row = {
   seat: number;
   round: number;
@@ -36,6 +38,7 @@ type Row = {
   teacher: number;
   played: number;
   pi: number[];
+  counts?: number[];
   q: number | null;
   visits: number;
   z: number;
@@ -177,14 +180,25 @@ export function trajectory(
     if (!forced && auditHidden(self.agent.sample!, s, seat, self.p, view)) audited++;
     const indices = new Map(legal.map((m, i) => [moveKey(m), i]));
     const pi = Array<number>(legal.length).fill(0);
-    for (const { move, p } of answer.policy) {
+    const visits = self.anchor ? 0 : (answer.search?.visits ?? 0);
+    const counts = visits ? Array<number>(legal.length).fill(0) : undefined;
+    for (const { move, p, visits: n } of answer.policy) {
       const i = indices.get(moveKey(move));
       if (i === undefined) throw new Error('Search result absent from its legal menu');
       pi[i] = pi[i]! + p;
+      if (counts) {
+        if (!n || !Number.isSafeInteger(n) || n < 0) throw new Error('Bad root visits');
+        counts[i] = counts[i]! + n;
+      }
     }
     const teacher = indices.get(moveKey(answer.move))!;
     if (!pi[teacher]) throw new Error('Teacher selected an unvisited action');
-    const visits = self.anchor ? 0 : (answer.search?.visits ?? 0);
+    if (
+      counts &&
+      (counts.reduce((total, n) => total + n, 0) !== visits ||
+        pi.some((p, i) => i !== teacher && Math.fround(p) >= Math.fround(pi[teacher]!)))
+    )
+      throw new Error('Inconsistent PUCT target or visit count');
     if (expert && visits) {
       if (visits !== cap) throw new Error('Search exceeded or missed visit cap');
       nextCap = drawCap();
@@ -223,6 +237,7 @@ export function trajectory(
       teacher,
       played,
       pi,
+      counts,
       q: visits ? answer.value! : null,
       visits,
       z: 0,
@@ -253,7 +268,7 @@ export function trajectory(
   }
   const meta = Buffer.from(
     JSON.stringify({
-      version: 1,
+      version: trajectoryVersion,
       part,
       index: job.index,
       seed,

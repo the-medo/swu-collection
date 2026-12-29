@@ -20,7 +20,8 @@ export type SearchStats = {
 };
 export type Answer = {
   move: Move;
-  policy: { move: Move; p: number }[];
+  // PUCT keeps actual root counts separate from its score-adjusted policy.
+  policy: { move: Move; p: number; visits?: number }[];
   // Selected root Q, or the value prediction for a raw (zero-search) agent.
   value?: number;
   nodes?: number;

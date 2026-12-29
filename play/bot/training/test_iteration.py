@@ -56,6 +56,7 @@ class Expert(unittest.TestCase):
             length, = LENGTH.unpack_from(blob)
             raw, blob = gzip.decompress(blob[4:4+length]), blob[4+length:]
             meta, _ = labels(raw)
+            self.assertEqual(meta["version"], 2)
             self.assertEqual(meta["opponent"]["pool"], pool)
             self.assertGreater(meta["audited"], 0)
             rows = [r.target for r in decode(raw, "train", i, AST)]
@@ -66,6 +67,12 @@ class Expert(unittest.TestCase):
                 self.assertEqual(row["anchor"], i == 1 and row["seat"] == 1)
                 if row["anchor"]:
                     self.assertEqual(row["visits"], 0)
+                if row["visits"]:
+                    self.assertEqual(sum(row["counts"]), row["visits"])
+                    self.assertEqual(row["pi"].index(max(row["pi"])), row["teacher"])
+                    self.assertEqual(row["pi"].count(max(row["pi"])), 1)
+                else:
+                    self.assertNotIn("counts", row)
                 if row["kind"] == "mulligan" and row["played"] != row["teacher"]:
                     sampled = True
         self.assertTrue(sampled)
@@ -224,6 +231,18 @@ signal.pause()
         row = dict(seat=1, kind="action", cap=0, visits=0, forced=False)
         verify_cap(row, dict(pool="anchor", seat="B"))
         self.assertTrue(row["anchor"])
+
+    def test_replay_does_not_mix_score_targets_and_legacy_visits(self):
+        def fake(run, variant):
+            info = dict(teacher="expert-v1", text=None, version=int(run),
+                        league=dict(current="model", generation=int(run)),
+                        audit=dict(trainHash="train", seenHash="seen", unseenHash="other", held=50))
+            return Namespace(info=info, hash=run, plan=run, games=2, target=2, rows=6, quarantine=[])
+        validation = {p: fake("1", "A") for p in VALIDATION}
+        with patch("shards.Dataset", side_effect=fake):
+            with self.assertRaisesRegex(ValueError, "Mixed replay policy versions"):
+                Replay(["1","2"], validation)
+            self.assertEqual(Replay(["2"], validation).current, "model")
 
     def test_window_interleaves_chunks_and_resume_skips_the_same_batches(self):
         def fake(run, variant):

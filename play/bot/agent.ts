@@ -66,6 +66,28 @@ function openingChoice(
   return { ...certain(move(redraw)), nodes, reason: 'opening rollouts' };
 }
 
+// The first root already won. Prune unsafe alternatives, then resolve
+// visit conflicts like the legacy teacher-quarter target. Adding N/3
+// virtual visits mixes in 25% teacher mass. Use more for a one-visit
+// lead if necessary. A gap of 0.25 (the base lethal-risk penalty)
+// discounts a runner by 1/e. None of this feeds back into search.
+export function policyWeights(
+  ranked: readonly { root: { visits: number }; score: number; unsafe: boolean }[],
+) {
+  const best = ranked[0]!;
+  const chosen = best.root.visits;
+  let total = chosen,
+    runner = 0;
+  const weights = ranked.map(({ root, score, unsafe }, i) => {
+    if (!i || unsafe) return 0;
+    total += root.visits;
+    runner = Math.max(runner, root.visits);
+    return root.visits * Math.exp((score - best.score) / 0.25);
+  });
+  weights[0] = chosen > runner ? chosen : Math.max(runner + 1, chosen + total / 3);
+  return weights;
+}
+
 export function searchPolicy(
   variant: Variant,
   budget: Budget,
@@ -239,42 +261,49 @@ export function searchPolicy(
           // only noise. Prefer the strongest completed position before mate.
           const lost = !safe.length && roots.every((r, i) => failures[i] === r.worlds.length);
           const most = Math.max(...roots.map(r => r.visits));
-          const scores = new Map(
-            roots.map((r, i) => {
-              if (lost) return [r, r.values.reduce((a, b) => a + b, 0) / r.values.length];
-              const move = r.choice.intent;
-              const speculative =
-                protectedTrade &&
-                proof.uncertain.has(r.choice) &&
-                move.kind === 'attack' &&
-                first.cards[move.defender]!.zone === 'base' &&
-                !r.worlds.every(w => w.s.result?.winner === seat);
-              const danger = failures[i]!;
-              const risk =
-                (speculative ? 2 : 0) + (danger ? 0.25 + (0.6 * danger) / r.worlds.length : 0);
-              // Each initial world counts once even before a single reply.
-              const shallow =
-                view.decision.kind === 'action' &&
-                r.worlds.every(w => !w.s.result) &&
-                r.visits <= Math.max(2, r.worlds.length) &&
-                most >= 8 * r.visits;
-              const score =
-                (r.finish ? 1 : r.value - risk - loss(r)) +
-                0.003 * Math.min(6, r.choice.rank) +
-                (variant === 'puct' ? 0.025 * Math.log(r.visits) - (shallow ? 0.05 : 0) : 0);
-              return [r, score];
-            }),
-          );
-          roots.sort((a, b) => scores.get(b)! - scores.get(a)!);
-          const mass = roots.map(r => (variant === 'puct' ? r.visits : Math.exp(12 * r.value)));
+          const ranked = roots.map((r, i) => {
+            if (lost)
+              return {
+                root: r,
+                score: r.values.reduce((a, b) => a + b, 0) / r.values.length,
+                unsafe: true,
+              };
+            const move = r.choice.intent;
+            const speculative =
+              protectedTrade &&
+              proof.uncertain.has(r.choice) &&
+              move.kind === 'attack' &&
+              first.cards[move.defender]!.zone === 'base' &&
+              !r.worlds.every(w => w.s.result?.winner === seat);
+            const danger = failures[i]!;
+            const risk =
+              (speculative ? 2 : 0) + (danger ? 0.25 + (0.6 * danger) / r.worlds.length : 0);
+            // Each initial world counts once even before a single reply.
+            const shallow =
+              view.decision.kind === 'action' &&
+              r.worlds.every(w => !w.s.result) &&
+              r.visits <= Math.max(2, r.worlds.length) &&
+              most >= 8 * r.visits;
+            const score =
+              (r.finish ? 1 : r.value - risk - loss(r)) +
+              0.003 * Math.min(6, r.choice.rank) +
+              (variant === 'puct' ? 0.025 * Math.log(r.visits) - (shallow ? 0.05 : 0) : 0);
+            return { root: r, score, unsafe: risk > 0 || proof.unsafe.has(r.choice) };
+          });
+          ranked.sort((a, b) => b.score - a.score);
+          const best = ranked[0]!.root;
+          const puct = variant === 'puct';
+          const mass = puct
+            ? policyWeights(ranked)
+            : ranked.map(({ root }) => Math.exp(12 * root.value));
           const sum = mass.reduce((a, b) => a + b, 0);
-          if (variant === 'puct') search.visits = sum;
+          if (puct) search.visits = roots.reduce((n, r) => n + r.visits, 0);
           search.depth = tree.depth;
           if (budget.timed) search.cutoff = tree.cutoff;
-          search.worlds = roots[0]!.worlds.length;
+          search.worlds = best.worlds.length;
           return {
-            move: roots[0]!.choice.move,
-            value: roots[0]!.value,
+            move: best.choice.move,
+            value: best.value,
             nodes: tree.nodes + proof.nodes,
             search,
             reason:
@@ -282,10 +311,14 @@ export function searchPolicy(
               ' depth ' +
               tree.depth +
               ' worlds ' +
-              roots[0]!.worlds.length +
+              best.worlds.length +
               ' value ' +
-              roots[0]!.value.toFixed(3),
-            policy: roots.map((r, i) => ({ move: r.choice.move, p: mass[i]! / sum })),
+              best.value.toFixed(3),
+            policy: ranked.map(({ root }, i) => ({
+              move: root.choice.move,
+              p: mass[i]! / sum,
+              ...(puct ? { visits: root.visits } : {}),
+            })),
           };
         },
       };

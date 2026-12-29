@@ -118,6 +118,63 @@ class Shards(unittest.TestCase):
             self.assertTrue(torch.isfinite(loss))
         self.assertGreater(learning_rate(4,100,1),learning_rate(99,100,1))
 
+    def test_scored_policy_checks_actual_counts_and_keeps_legacy_integrality(self):
+        original = game()
+
+        def encoded(version=2, **changes):
+            meta, offset = shards.labels(original)
+            meta["version"] = version
+            row = meta["rows"][0]
+            row["pi"] = [.63,.37,0.]
+            if version == 2:
+                row["counts"] = [1,2,0]
+            row.update(changes)
+            data = json.dumps(meta).encode()
+            return shards.LENGTH.pack(len(data)) + data + original[offset:]
+
+        row, = decode(encoded(), "train", 0, FULL, expected_version=2)
+        self.assertEqual(row.target["counts"], [1,2,0])
+        self.assertEqual(row.target["pi"], [.63,.37,0.])
+        data = Namespace(shards=[{}], games=1, rows=1, hash="fixture", selection=None,
+                         load=lambda _: [row])
+        group = audit.policy_counts(data)["kinds"]["action"]
+        self.assertEqual((group["disagree"], group["visitDisagree"]), (0, 1))
+        rows = list(decode(encoded(counts=[1,1,1]), "train", 0, FULL))
+        self.assertEqual(rows[0].target["pi"][-1], 0.)  # Visited, then pruned
+        for bad in (encoded(version=1), encoded(version=3), encoded(counts=None),
+                    encoded(counts=[1,2]), encoded(counts=[1,1,0]), encoded(counts=[1,3,-1]),
+                    encoded(counts=[1.5,1.5,0]), encoded(counts=[0,3,0]), encoded(counts=[3,0,0]),
+                    encoded(visits=0,q=None), encoded(q=None), encoded(q=1.1), encoded(q=True),
+                    encoded(teacher=False), encoded(played=1.0), encoded(visits=True),
+                    encoded(pi=[.5,.5,0]), encoded(pi=[.500000001,.499999999,0]),
+                    encoded(pi=[.2,.8,0])):
+            with self.assertRaises(ValueError):
+                list(decode(bad, "train", 0, FULL))
+        for raw, wrong in ((original, 2), (encoded(), 1)):
+            with self.assertRaisesRegex(ValueError, "Mismatched game"):
+                list(decode(raw, "train", 0, FULL, expected_version=wrong))
+
+    def test_dataset_rejects_legacy_members_in_a_scored_run(self):
+        with self.run_files() as (root, _, _):
+            run = root/"shards"/"synthetic"/"run.json"
+            meta = json.loads(run.read_bytes())
+            meta["info"]["version"] = 2
+            run.write_text(json.dumps(meta))
+            data = Dataset("synthetic", "A")
+            with self.assertRaisesRegex(ValueError, "Mismatched game"):
+                data.load(data.shards[0])
+
+    def test_visit_accuracy_and_cross_entropy_use_separate_labels(self):
+        import numpy as np
+        stats = Metrics()
+        target = dict(teacher=0, pi=[.63,.37], counts=[1,2], z=1)
+        for i in range(2):
+            stats.add(i,1,target,np.log([.8,.2]),np.array([.8,.1,.1]))
+        report = stats.result()["A"]
+        self.assertEqual(report["top1"], 1)
+        self.assertEqual(report["visitTop1"], 0)
+        self.assertAlmostEqual(report["ce"], -.63*np.log(.8)-.37*np.log(.2))
+
     def test_resume_recreates_minibatch_order_and_refuses_corruption(self):
         with self.run_files() as (tmp, file, out):
             data = Dataset("synthetic","A")

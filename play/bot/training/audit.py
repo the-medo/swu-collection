@@ -31,6 +31,7 @@ def policy_counts(data):
             pi = row["pi"]
             top = max(pi)
             c["searched"] += 1
+            c["visitDisagree"] += policy_agreement(row, raw_visits=True) != "agree"
             c["disagree"] += mismatch
             c["strict"] += agreement == "strict"
             c["tiedMax"] += pi.count(top) > 1
@@ -103,7 +104,7 @@ def audit(run, allow_partial=False, excluded=(), *, expert=False):
                 games.append([a, b, meta["seed"], meta["sources"]])
                 origins.update(meta["sources"])
                 outcomes[meta["result"]["winner"] or "draw"] += 1
-                for pos, t in decode(raw, part, index, data.width):
+                for pos, t in decode(raw, part, index, data.width, expected_version=data.info["version"]):
                     if not all(np.isfinite(x).all() for x in (pos.entities, pos.actions, pos.picks)):
                         raise ValueError("Nonfinite training inputs")
                     if not (pos.entities[:, 0] == 1).all() or not (pos.actions[:, 0] == 1).all():

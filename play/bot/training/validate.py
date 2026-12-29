@@ -26,7 +26,8 @@ class Metrics:
         teacher = row["teacher"]
         pi = np.asarray(row["pi"])
         # Use the teacher's own tiebreak among joint visit maxima.
-        visit = teacher if pi[teacher] == pi.max() else pi.argmax()
+        visits = np.asarray(row.get("counts", pi))
+        visit = teacher if visits[teacher] == visits.max() else visits.argmax()
         v = float(wdl[0]-wdl[2])
         z = row["z"]
         target = np.zeros(3)

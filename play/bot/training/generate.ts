@@ -19,7 +19,7 @@ import layout from '../nn/layout.json';
 import { expertSchedule, schedule, splits, type Partition, type Pairing } from './mix.ts';
 import { prepareBaseline } from './baseline.ts';
 import { leagueClient, leagueSchema, opponentFor, type League } from './league.ts';
-import { trajectory } from './trajectory.ts';
+import { trajectory, trajectoryVersion } from './trajectory.ts';
 import { durable, writeJSON } from './artifacts.ts';
 
 const LIMIT = 256 * 1024 * 1024;
@@ -344,7 +344,7 @@ async function run() {
       chunks.push({ part, start, jobs: jobs[part].slice(start, start + chunk) });
   }
   const info = {
-    version: 1,
+    version: trajectoryVersion,
     layout,
     teacher: league ? 'expert-v1' : 'puct-step0',
     budgetMs: league ? null : 100,

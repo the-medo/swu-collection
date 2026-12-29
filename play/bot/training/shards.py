@@ -43,13 +43,14 @@ def kinds(row):
     return row["kind"]
 
 
-def policy_agreement(row):
-    """Use the first maximum in the stored legal menu, including exact ties."""
-    pi, teacher = row["pi"], row["teacher"]
-    top = max(pi)
-    if pi[teacher] < top:
+def policy_agreement(row, *, raw_visits=False):
+    """Compare the teacher to the first maximum in legal menu order."""
+    weights = row.get("counts", row["pi"]) if raw_visits else row["pi"]
+    teacher = row["teacher"]
+    top = max(weights)
+    if weights[teacher] < top:
         return "strict"
-    return "agree" if pi.index(top) == teacher else "tiedDisagree"
+    return "agree" if weights.index(top) == teacher else "tiedDisagree"
 
 
 def labels(raw):
@@ -68,10 +69,38 @@ def verify_cap(row, opponent):
     row["anchor"] = anchor
 
 
-def decode(raw, part, index, width):
+def verify_search(row, version):
+    visits, pi, q = row["visits"], row["pi"], row["q"]
+    if not visits:
+        if q is not None or "counts" in row:
+            raise ValueError("Unexpected search label on shortcut")
+        return
+    if type(q) not in (int, float) or not -1 <= q <= 1:
+        raise ValueError("Bad search label")
+    if version == 1:
+        # Legacy pi is exactly normalized integer visits.
+        if "counts" in row or any(abs(x*visits-round(x*visits)) > 1e-5 for x in pi):
+            raise ValueError("Bad search label")
+        return
+    counts = row.get("counts")
+    if (not isinstance(counts, list) or len(counts) != len(pi)
+            or any(type(n) is not int or n < 0 or (p > 0 and not n) for p, n in zip(pi, counts))
+            or sum(counts) != visits):
+        raise ValueError("Bad root visit counts")
+    # Check uniqueness at the precision actually used by tensors().
+    k = row["teacher"]
+    runner = max((p for i, p in enumerate(pi) if i != k), default=0.)
+    if np.float32(pi[k]) <= np.float32(runner):
+        raise ValueError("Policy maximum differs from teacher or is tied")
+
+
+def decode(raw, part, index, width, *, expected_version=None):
     """Parse one complete game, checking terminal and decision labels before use."""
     meta, at = labels(raw)
-    if (meta["version"] != 1 or meta["part"] != part or meta["index"] != index or
+    version = meta["version"]
+    if (type(version) is not int or version not in (1, 2) or
+            (expected_version is not None and version != expected_version) or
+            meta["part"] != part or meta["index"] != index or
             not meta["rows"] or not 1 <= len(meta["rows"]) <= 1500):
         raise ValueError("Mismatched game")
     allowed = {"tournament", "mutated", "synergy", "random"} if part == "train" else {"validation"}
@@ -86,15 +115,13 @@ def decode(raw, part, index, width):
         pi = row["pi"]
         if part == "train" and row["unseen"]:
             raise ValueError("Held-out exposure in training")
-        if (row["seat"] not in (0,1) or not isinstance(row["visits"],int) or row["visits"] < 0 or
+        if (row["seat"] not in (0,1) or type(row["visits"]) is not int or row["visits"] < 0 or
                 p.entities.shape[1] != width or len(pi) != len(p.actions) or min(pi) < 0 or
                 not abs(sum(pi)-1) < 1e-6 or
-                any(not 0 <= row[key] < len(pi) or not pi[row[key]] for key in ["teacher", "played"])):
+                any(type(row[key]) is not int or not 0 <= row[key] < len(pi) or not pi[row[key]]
+                    for key in ("teacher", "played"))):
             raise ValueError("Bad policy or layout")
-        if ((row["q"] is None) != (row["visits"] == 0) or
-                (row["visits"] and (not -1 <= row["q"] <= 1 or
-                 any(abs(x*row["visits"]-round(x*row["visits"])) > 1e-5 for x in pi)))):
-            raise ValueError("Bad search label")
+        verify_search(row, version)
         if "opponent" in meta:
             if part != "train":
                 raise ValueError("Expert trajectories are training-only")
@@ -141,7 +168,8 @@ class Dataset:
         pin = json.loads((HERE.parent/"beliefs/pin.json").read_bytes())
         if (manifest["part"] != part or manifest["plan"] != run_meta["plan"] or
                 manifest["layout"] != LAYOUT or info["layout"] != LAYOUT or
-                info["version"] != 1 or manifest["text"] != info["text"] or
+                type(info["version"]) is not int or info["version"] not in (1, 2) or
+                manifest["text"] != info["text"] or
                 info["audit"]["trainHash"] != pin["trainingHash"] or info["audit"]["held"] != 50):
             raise ValueError("Manifest pin mismatch")
         if variant == "B" and not manifest["text"]:
@@ -231,7 +259,7 @@ class Dataset:
 
     def load(self, f):
         rows = [r for i, raw in self.members(f) if self.admit is None or i in self.admit
-                for r in decode(raw, self.part, i, self.width)]
+                for r in decode(raw, self.part, i, self.width, expected_version=self.info["version"])]
         if len(rows) != self.lengths[f["start"]]:
             raise ValueError("Chunk row count mismatch")
         return rows
@@ -289,6 +317,8 @@ class Replay:
         if any(d.info["teacher"] != "expert-v1" or d.info["text"] is not None
                or d.quarantine or d.games != d.target for d in self.datasets):
             raise ValueError("Only complete AST-only expert runs are allowed")
+        if len({d.info.get("version") for d in self.datasets}) != 1:
+            raise ValueError("Mixed replay policy versions")
         generations = [d.info["league"]["generation"] for d in self.datasets]
         if generations != list(range(generations[-1]-len(runs)+1, generations[-1]+1)):
             raise ValueError("Nonconsecutive replay window")

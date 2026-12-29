@@ -94,7 +94,7 @@ def align_policy(rows, pi):
 
 
 def expert_targets(rows, pi, hard):
-    """Only full PUCT visits supervise the search policy. Fast rows train V and aux."""
+    """Sharpen the stored policy on full searches. Actual visits determine eligibility."""
     full, opening, played = [], [], []
     for r in rows:
         t = r.target
@@ -196,6 +196,8 @@ def train(args):
         dataset = Dataset(args.run, args.variant, allow_partial=args.allow_partial)
         if getattr(args, "initial", None) or getattr(dataset, "info", {}).get("teacher") == "expert-v1":
             raise ValueError("Expert learning requires --replay and --initial")
+        if policy_target != "stored" and dataset.info["version"] != 1:
+            raise ValueError("Teacher-quarter requires version 1 visit targets")
         if any(data.plan != dataset.plan for data in validation.values()):
             raise ValueError("Wrong validation cohort")
     out = STORE/"models"/name(args.name)
@@ -371,7 +373,7 @@ def main():
     parser.add_argument("--validation-run")
     parser.add_argument("--policy-from", help="AST checkpoint with the same cohorts. Freeze every non-policy weight")
     parser.add_argument("--policy-target", choices=("stored", "teacher-quarter"), default="stored",
-                        help="Optionally align ambiguous visit labels during distillation")
+                        help="Use stored targets or align ambiguous version 1 visit labels during distillation")
     parser.add_argument("--allow-partial", action="store_true", help="use audited complete ten-game blocks from a timed cut")
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)

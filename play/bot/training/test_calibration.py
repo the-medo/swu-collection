@@ -31,6 +31,7 @@ def row(i=0, **extra):
 
 class Small:
     games, rows, text, plan, selection = 1, 2, None, "unit", None
+    info = {"version": 1}
 
     def __init__(self, run, variant, part="train", **kwargs):
         self.part, self.variant, self.hash = part, variant, part
@@ -74,7 +75,11 @@ class Selection(unittest.TestCase):
             args.policy_target = "stored"
             with self.assertRaisesRegex(ValueError, "objective"):
                 train.train(args)
-            args.policy_target, args.replay = "teacher-quarter", ["unit"]
+            args.policy_target = "teacher-quarter"
+            with patch.object(Small, "info", {"version": 2}):
+                with self.assertRaisesRegex(ValueError, "version 1 visit targets"):
+                    train.train(args)
+            args.replay = ["unit"]
             with self.assertRaisesRegex(ValueError, "stored search policy"):
                 train.train(args)
 
@@ -240,6 +245,27 @@ class Selection(unittest.TestCase):
         self.assertEqual(metrics["setup-resource/agree"]["correct"], 1)
         self.assertNotIn("setup-resource/strict", metrics)
         self.assertAlmostEqual(metrics["disagree"]["teacherCe"], .69314718)
+        self.assertEqual(metrics["agree"], metrics["visitAgree"])
+        self.assertEqual(metrics["disagree"], metrics["visitDisagree"])
+
+    def test_scored_labels_still_report_accuracy_on_raw_visit_conflicts(self):
+        model = CardNet("A")
+        for p in model.parameters():
+            p.detach().zero_()
+        data = Small("run", "A", VALIDATION[0])
+        rows = [row(counts=[2, 3]), row(1, kind="action", teacher=1, pi=[.4, .6],
+                                      visits=4, counts=[2, 2]),
+                row(2, phase="regroup", counts=[3, 2]), row(3, q=None, visits=0)]
+        with patch.object(data, "batches", return_value=[rows]):
+            metrics = measure(model, data, torch.device("cpu"))
+        self.assertEqual(metrics["agree"]["rows"], 3)
+        self.assertNotIn("disagree", metrics)
+        self.assertEqual(metrics["visitDisagree"]["rows"], 2)
+        self.assertEqual(metrics["visitDisagree"]["correct"], 1)
+        self.assertEqual(metrics["action/visitDisagree"]["top1"], 0.)
+        self.assertEqual(metrics["setup-resource/visitDisagree"]["top1"], 1.)
+        self.assertEqual(metrics["regroup-resource/visitAgree"], metrics["visitAgree"])
+        self.assertEqual(metrics["visitAgree"]["rows"], 1)
 
     def test_resume_keeps_selected_model_and_patience(self):
         def metrics(loss):
