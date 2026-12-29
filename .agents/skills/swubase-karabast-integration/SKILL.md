@@ -18,11 +18,12 @@ refresh payloads use snake_case fields.
 
 ## Security and data invariants
 
-- User approval creates a single-use-intended link token; the normal
-  confirmation path clears it after issuing access/refresh tokens. Current
-  confirmation and refresh rotation are check-then-update operations, so
-  concurrent requests can both pass. Use a conditional/transactional claim
-  before promising strict single-use behavior.
+- Approval invalidates the previous grant and issues a ten-minute link token.
+  Preserve the transactional row lock through confirmation and refresh rotation.
+  Access tokens last one hour and each new refresh token lasts 365 days.
+- Keep owner disconnect scoped to the signed-in user and server unlink scoped
+  to the authenticated Karabast integration. Both remove pending and active
+  credentials while preserving imported results.
 - Store only encrypted tokens. Keep `TOKEN_ENCRYPTION_KEY` stable and in the
   environment; changing it invalidates existing integrations.
 - Validate the Karabast client ID/secret on every server-to-server route. Do not
@@ -30,12 +31,10 @@ refresh payloads use snake_case fields.
 - Strip player access tokens before saving `integration_game_data`.
 - Scopes are stored but are not universally enforced today. Any new
   integration-accessible resource must define and enforce its required scope.
-- Do not claim link-token expiration, revocation semantics, or rate limiting
-  unless the implementation actually enforces them; the improvements document
-  tracks known gaps.
-- Game ingestion currently matches the access token without enforcing
-  `accessTokenExpiresAt`, `revokedAt`, or scopes, and the link flow does not
-  allowlist `redirect_uri`. Treat these as known security gaps, not guarantees.
+- Ingestion checks both expirations and linked/revoked state per player.
+  Preserve valid opponent results when the other credential fails.
+- Validate the exact Karabast callback before creating an approval. Keep the
+  loopback callback limited to development builds. Rate limiting remains open.
 
 Game ingestion resolves official card UIDs first, active preview inbound IDs
 second, and a trimmed raw ID last. Basic bases may require their special key.
@@ -54,6 +53,7 @@ Run:
 
 ```bash
 bun test server/lib/game-results/resolveKarabastCardId.test.ts
+KARABAST_DB_TEST=1 bun --env-file=.env --env-file=.env.worktree test server/lib/karabast/tokens.db.test.ts
 ```
 
 Then exercise link create/confirm,

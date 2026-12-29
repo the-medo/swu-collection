@@ -4,6 +4,7 @@ import { linkCreatePostRoute } from './integration/link-create/post.ts';
 import { linkConfirmPostRoute } from './integration/link-confirm/post.ts';
 import { refreshTokenPostRoute } from './integration/refresh-token/post.ts';
 import { unlinkPostRoute } from './integration/unlink/post.ts';
+import { karabastConnectionRoute } from './integration/karabast/connection.ts';
 import { karabastGameResultPostRoute } from './integration/karabast/game-result/post.ts';
 import { karabastGameResultGetRoute } from './integration/karabast/game-result/get.ts';
 import { karabastMockGameResultPostRoute } from './integration/karabast/mock/post.ts';
@@ -20,6 +21,7 @@ export const integrationRoute = new Hono<AuthExtension>()
   .route('/link-confirm', linkConfirmPostRoute)
   .route('/refresh-token', refreshTokenPostRoute)
   .route('/unlink', unlinkPostRoute)
+  .route('/karabast/connection', karabastConnectionRoute)
   .route('/karabast/game-result', karabastGameResultPostRoute)
   .route('/karabast/game-result', karabastGameResultGetRoute)
   .route('/karabast/mock', karabastMockGameResultPostRoute);

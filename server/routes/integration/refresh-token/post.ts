@@ -2,17 +2,8 @@ import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
 import type { AuthExtension } from '../../../auth/auth.ts';
-import {
-  validateCliendIdSecretCredentials,
-  generateIntegrationTokens,
-  decrypt,
-} from '../../../lib/utils/tokenUtils.ts';
-import { db } from '../../../db';
-import {
-  userIntegration,
-  integration as integrationTable,
-} from '../../../db/schema/integration.ts';
-import { eq, and } from 'drizzle-orm';
+import { validateCliendIdSecretCredentials } from '../../../lib/utils/tokenUtils.ts';
+import { exchangeKarabastToken } from '../../../lib/karabast/tokens.ts';
 import { isIntegrationType } from '../../../../shared/types/integration.ts';
 
 const schema = z.object({
@@ -27,6 +18,7 @@ export const refreshTokenPostRoute = new Hono<AuthExtension>().post(
   '/',
   zValidator('json', schema),
   async c => {
+    c.header('Cache-Control', 'no-store');
     const {
       integration,
       client_id: clientId,
@@ -43,72 +35,8 @@ export const refreshTokenPostRoute = new Hono<AuthExtension>().post(
       return c.json({ error: 'Invalid client credentials' }, 400);
     }
 
-    // Get integration ID
-    const [integrationRecord] = await db
-      .select()
-      .from(integrationTable)
-      .where(eq(integrationTable.name, integration));
-
-    if (!integrationRecord) {
-      return c.json({ error: 'Integration not found' }, 400);
-    }
-
-    // Find the link records by external user ID
-    const userIntegrations = await db
-      .select()
-      .from(userIntegration)
-      .where(
-        and(
-          eq(userIntegration.integrationId, integrationRecord.id),
-          eq(userIntegration.externalUserId, externalUserId),
-        ),
-      );
-
-    const link = userIntegrations.find(li => {
-      // console.log({
-      //   li,
-      //   refreshToken,
-      //   refreshToken2: li.refreshTokenEnc && decrypt(li.refreshTokenEnc),
-      // });
-      return li.refreshTokenEnc && decrypt(li.refreshTokenEnc) === refreshToken;
-    });
-
-    if (!link) {
-      return c.json({ error: 'Invalid refresh token or user ID' }, 400);
-    }
-
-    // Check if refresh token is expired
-    if (link.refreshTokenExpiresAt && link.refreshTokenExpiresAt < new Date()) {
-      return c.json({ error: 'Refresh token expired' }, 400);
-    }
-
-    // Generate new tokens
-    const {
-      accessToken,
-      accessTokenEnc,
-      refreshToken: newRefreshToken,
-      refreshTokenEnc: newRefreshTokenEnc,
-      expiresIn,
-      accessExpiresAt,
-      refreshExpiresAt,
-      now,
-    } = generateIntegrationTokens();
-
-    await db
-      .update(userIntegration)
-      .set({
-        accessTokenEnc,
-        refreshTokenEnc: newRefreshTokenEnc,
-        accessTokenExpiresAt: accessExpiresAt,
-        refreshTokenExpiresAt: refreshExpiresAt,
-        updatedAt: now,
-      })
-      .where(eq(userIntegration.id, link.id));
-
-    return c.json({
-      access_token: accessToken,
-      refresh_token: newRefreshToken,
-      expires_in: expiresIn,
-    });
+    const result = await exchangeKarabastToken(externalUserId, 'refresh', refreshToken);
+    if ('error' in result) return c.json(result, 400);
+    return c.json(result);
   },
 );

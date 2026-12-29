@@ -9,46 +9,41 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
-import { useState } from 'react';
+import { karabastLinkSearch } from '@/api/integration/karabastLinkSearch.ts';
 import { Loader2 } from 'lucide-react';
 
 export const Route = createFileRoute('/_authenticated/settings/link/karabast/')({
   component: RouteComponent,
-  validateSearch: (search: Record<string, unknown>) => {
-    return {
-      client_id: search.client_id as string,
-      redirect_uri: search.redirect_uri as string,
-      scope: search.scope as string,
-      karabast_user_id: search.karabast_user_id as string,
-    };
-  },
+  validateSearch: karabastLinkSearch(import.meta.env.DEV),
+  errorComponent: () => (
+    <p role="alert" className="p-6">
+      Invalid Karabast connection request. Start again from Karabast Preferences.
+    </p>
+  ),
 });
 
 function RouteComponent() {
   const { client_id, redirect_uri, scope, karabast_user_id } = Route.useSearch();
   const linkCreate = useLinkCreate();
-  const [error, setError] = useState<string | null>(null);
 
-  const handleApprove = async () => {
-    try {
-      const result = await linkCreate.mutateAsync({
+  const handleApprove = () => {
+    linkCreate.mutate(
+      {
         clientId: client_id,
         externalUserId: karabast_user_id,
         scopes: scope ? scope.split(' ') : [],
         integration: 'karabast',
         metadata: {},
-      });
-
-      if (result.linkToken) {
-        const url = new URL(redirect_uri);
-        url.searchParams.append('link_token', result.linkToken);
-        url.searchParams.append('karabast_user_id', karabast_user_id);
-        window.location.href = url.toString();
-      }
-    } catch (e) {
-      setError('Failed to approve link. Please try again.');
-      console.error(e);
-    }
+      },
+      {
+        onSuccess: result => {
+          const url = new URL(redirect_uri);
+          url.searchParams.set('link_token', result.linkToken);
+          url.searchParams.set('karabast_user_id', karabast_user_id);
+          window.location.assign(url.toString());
+        },
+      },
+    );
   };
 
   return (
@@ -71,7 +66,11 @@ function RouteComponent() {
               <span>{scope?.replace(/\+/g, ', ')}</span>
             </div>
           </div>
-          {error && <p className="mt-4 text-sm text-destructive">{error}</p>}
+          {linkCreate.isError && (
+            <p role="alert" className="mt-4 text-sm text-destructive">
+              {linkCreate.error.message}
+            </p>
+          )}
         </CardContent>
         <CardFooter className="flex justify-end gap-4">
           <Button variant="outline" onClick={() => window.history.back()}>

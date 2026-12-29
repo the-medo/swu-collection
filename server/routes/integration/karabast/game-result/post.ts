@@ -3,14 +3,15 @@ import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
 import type { AuthExtension } from '../../../../auth/auth.ts';
-import { validateCliendIdSecretCredentials, decrypt } from '../../../../lib/utils/tokenUtils.ts';
+import { validateCliendIdSecretCredentials } from '../../../../lib/utils/tokenUtils.ts';
 import { db } from '../../../../db';
 import {
   integration,
   userIntegration,
   integrationGameData,
 } from '../../../../db/schema/integration.ts';
-import { eq, and } from 'drizzle-orm';
+import { and, eq, gt, inArray, sql } from 'drizzle-orm';
+import { activeKarabastLink, matchesKarabastToken } from '../../../../lib/karabast/tokens.ts';
 import { IntegrationType } from '../../../../../shared/types/integration.ts';
 
 const playerDataSchema = z.object({
@@ -65,56 +66,60 @@ export const karabastGameResultPostRoute = new Hono<AuthExtension>().post(
       return c.json({ error: 'Integration not found' }, 400);
     }
 
-    // Identify users from access tokens
-    const playerUserIds: (string | null)[] = [null, null];
+    const seats = data.players.slice(0, 2).map(({ data }) => ({
+      id: data.id,
+      token: data.accessToken,
+    }));
+    for (const player of data.players) delete player.data.accessToken;
 
-    for (let i = 0; i < data.players.length && i < 2; i++) {
-      const player = data.players[i].data;
-      if (player.accessToken) {
-        const [userRecord] = await db
-          .select()
-          .from(userIntegration)
-          .where(
-            and(
-              eq(userIntegration.integrationId, integrationRecord.id),
-              eq(userIntegration.externalUserId, player.id),
+    const insertedRecord = await db.transaction(async tx => {
+      // Hold the authorized links until receipt so a concurrent disconnect or
+      // token rotation cannot invalidate a player between lookup and insert.
+      const links = await tx
+        .select({
+          userId: userIntegration.userId,
+          externalUserId: userIntegration.externalUserId,
+          accessTokenEnc: userIntegration.accessTokenEnc,
+        })
+        .from(userIntegration)
+        .where(
+          and(
+            eq(userIntegration.integrationId, integrationRecord.id),
+            inArray(
+              userIntegration.externalUserId,
+              seats.map(seat => seat.id),
             ),
-          );
+            activeKarabastLink,
+            gt(userIntegration.accessTokenExpiresAt, sql`clock_timestamp() AT TIME ZONE 'UTC'`),
+          ),
+        )
+        .for('share');
 
-        if (userRecord && userRecord.accessTokenEnc) {
-          try {
-            const decryptedToken = decrypt(userRecord.accessTokenEnc);
-            if (decryptedToken === player.accessToken) {
-              playerUserIds[i] = userRecord.userId;
-            }
-          } catch (e) {
-            // Ignore decryption errors
-          }
-        }
-      }
-    }
+      const [userId1, userId2] = seats.map(({ id, token }) =>
+        token
+          ? links.find(
+              link =>
+                link.externalUserId === id && matchesKarabastToken(link.accessTokenEnc, token),
+            )?.userId
+          : null,
+      );
+      if (!userId1 && !userId2) return null;
 
-    // Remove access tokens from the object - do not save them in the database!
-    data.players.forEach(p => {
-      if (p.data) {
-        delete p.data.accessToken;
-      }
+      const [record] = await tx
+        .insert(integrationGameData)
+        .values({
+          integrationId: integrationRecord.id,
+          gameId: data.gameId,
+          lobbyId: data.lobbyId,
+          userId1,
+          userId2,
+          data,
+        })
+        .returning();
+      return record;
     });
-
-    // Save to integration_game_data
-    const [insertedRecord] = await db
-      .insert(integrationGameData)
-      .values({
-        integrationId: integrationRecord.id,
-        gameId: data.gameId,
-        lobbyId: data.lobbyId,
-        userId1: playerUserIds[0],
-        userId2: playerUserIds[1],
-        data: data,
-      })
-      .returning();
-
-    if (insertedRecord) await processKarabastGame(insertedRecord);
+    if (!insertedRecord) return c.json({ error: 'No valid Karabast connection' }, 401);
+    await processKarabastGame(insertedRecord);
 
     return c.json({ success: true });
   },

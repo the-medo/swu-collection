@@ -1,4 +1,5 @@
 import { useMutation } from '@tanstack/react-query';
+import { createApiError } from '@/api/errors.ts';
 import { api } from '@/lib/api';
 
 export const useLinkCreate = () => {
@@ -8,11 +9,11 @@ export const useLinkCreate = () => {
       externalUserId: string;
       scopes: string[];
       integration: 'karabast';
-      metadata?: Record<string, any>;
+      metadata?: Record<string, string>;
     }) => {
       const res = await api.integration['link-create'].$post({ json });
       if (!res.ok) {
-        throw new Error('Failed to create link');
+        throw await createApiError(res, 'Failed to approve link. Please try again.');
       }
       return res.json();
     },

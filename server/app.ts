@@ -103,6 +103,13 @@ Sentry.init({
       };
     }
     if (isSensitiveAuthUrl(event.request?.url)) return null;
+    // Keep game import error stacks while dropping the token-bearing request.
+    if (event.request?.url?.includes('/api/integration/karabast/game-result')) {
+      delete event.request;
+      delete event.user;
+      delete event.breadcrumbs;
+      return event;
+    }
     if (
       isCanvasUrl(event.request?.url) ||
       event.request?.url?.includes('/api/karabast-recordings') ||
@@ -128,6 +135,7 @@ Sentry.init({
   },
   beforeSendTransaction(event) {
     return isSensitiveAuthUrl(event.request?.url) ||
+      event.request?.url?.includes('/api/integration/karabast/game-result') ||
       isCanvasUrl(event.request?.url) ||
       event.request?.url?.includes('/api/karabast-recordings') ||
       event.request?.url?.includes('/api/creator-hub') ||
