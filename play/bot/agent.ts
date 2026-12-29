@@ -12,6 +12,7 @@ import { coversAttacker, exposed, tactical } from './tactical.ts';
 import { Search, type Budget, type Variant } from './search.ts';
 import { guideForSeat, rawDecision, type Neural } from './nn/guide.ts';
 import { seeded } from './random.ts';
+import { FailedPlays } from './retries.ts';
 
 export function setupBudget(budget: Budget): Budget {
   const ms = Math.min(1500, budget.ms * 2.5);
@@ -85,11 +86,18 @@ export function searchPolicy(
     create(setup) {
       const plan = profile(setup.own);
       const knowledge = new Knowledge(setup, prior, uniform);
+      const retries = new FailedPlays(setup.seat);
       const guide = neural && guideForSeat(knowledge, prior, neural, uniform);
       let replayIndex = 0;
       return {
-        observe: view => knowledge.observe(view),
-        acted: (view, move) => knowledge.acted(view, move),
+        observe(view) {
+          knowledge.observe(view);
+          retries.observe(view);
+        },
+        acted(view, move) {
+          knowledge.acted(view, move);
+          retries.acted(view, move);
+        },
         sample: seatReader(knowledge, neural?.network.text),
         decide(turn: Turn): Answer {
           const start = performance.now();
@@ -97,19 +105,13 @@ export function searchPolicy(
           const { seat, view, seed } = turn;
           const rng = seeded(seed);
           const first = turn.sample(rng);
-          const avoid = new Set<string>();
-          for (let i = view.events.length - 1; i >= 0; i--) {
-            const e = view.events[i]!;
-            if (e.type === 'round' || e.type === 'played' || e.type === 'attacked') break;
-            if (e.type === 'play-cancelled' && e.actor === seat && e.cards[0])
-              avoid.add(e.cards[0].cardId);
-          }
           const foe = view.players.find(p => p.id !== seat)!.id;
           let names: string[] | undefined;
           const ctx: Context = {
             profile: plan,
             seat,
-            avoid,
+            avoid: retries.avoid,
+            continuations: retries.continuations(first.revision),
             knownTop: knowledge.for(seat).top[0],
             rootRevision: first.revision,
             regroup: first.phase === 'regroup' && view.decision.kind === 'resource',
@@ -128,6 +130,7 @@ export function searchPolicy(
             return openingChoice(first, ctx, rng, budget);
           }
           const all = options(first, ctx);
+          if (retries.pending) retries.offer(all.map(c => c.move));
           // Optional offline recorder. Only positions in the chooser's
           // legal offer cross this boundary, never host state or IDs.
           onOffer?.(all.map(c => c.move));
@@ -153,20 +156,28 @@ export function searchPolicy(
               nodes: proof.nodes,
               reason: 'visible win',
             };
-          const safe = all.filter(c => !proof.unsafe.has(c));
-          const pool = safe.length ? safe : all;
-          const filtered = pool.filter(c => c.rank > -9);
-          const candidates = rootChoices(
-            first,
-            filtered.length ? filtered : pool,
-            budget.ms >= 300 ? 14 : 10,
-          );
+          const available = all.filter(c => !proof.cancelled.has(c));
+          // An unavoidable rollback is recorded and closes the exhausted
+          // branch when the engine returns the declaration to the seat.
+          if (!available.length)
+            return {
+              ...certain(all[0]!.move),
+              search,
+              nodes: proof.nodes,
+              reason: 'cancel payment',
+            };
+          const safe = available.filter(c => !proof.unsafe.has(c));
+          const pool = safe.some(c => !proof.pending.has(c)) ? safe : available;
+          const candidates = rootChoices(first, pool, budget.ms >= 300 ? 14 : 10);
           if (candidates.length === 1)
             return {
               ...certain(candidates[0]!.move),
               search,
               nodes: proof.nodes,
-              reason: 'prevent visible loss',
+              reason:
+                proof.pending.has(candidates[0]!) || !safe.length || !proof.unsafe.size
+                  ? 'legal continuation'
+                  : 'prevent visible loss',
             };
           const worlds = [first];
           const n = budget.ms < 80 ? 1 : budget.ms < 300 ? 2 : budget.ms < 700 ? 3 : 4;

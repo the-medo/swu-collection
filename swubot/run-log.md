@@ -286,3 +286,23 @@ A reproducible branch starts with the retry's first 24 decisions. A resources Se
 The 1.6 engine now settles after the whole removal instruction, including Shield removal before Saboteur combat and Piercing Shot damage. The 35-input branch replays with Axe defeated. All five new 1.6 cases failed on the old code. The independent read-only review requested explicit 1.5 Shield coverage. Both added cases preserve the prior damage ordering, and the follow-up review had no actionable findings.
 
 `bun run play:check` passed **4,071/4,071** tests and 94,608 assertions including type, boundary and retained-history checks. The demo replay, coverage, schema check, both frozen traces and 100-game LocalGame comparison passed. All 10,986 decisions, 825 forced choices and 428 random requests matched. The catalog pin and all 2,559 card definitions are unchanged.
+
+## Session 2.5 · Repeated cancellations
+
+The previous policy ranked down an entire card title after a cancellation. Raw inference bypassed that ranking. Under visible lethal the tactical pass could reject every alternative and keep an unpaid declaration as its only defense. The seat now records the actual command, including a sampled training choice, and follows the declaration, target, modes and selected payments through rollback. The same failed completion disappears from the offer before raw inference, proof or search. Exhausting every completion closes its parent. A real visible change resets the exclusions. A declined discard has the same effect with either dummy selection.
+
+The six `ef22785e` modules still match the pinned commit. A host-side adapter restricts only a retry in its sampled menu and translates the answer back to host positions. In particular, increasing Exploit's minimum can introduce a previously unlisted selection, so the adapter enumerates again before excluding individual failed sets. When a selection hole cannot be expressed as a range, it offers the highest ranked remaining payment from the pin. This is a shared rule against repeated cancellations and changes how a historical game can continue after a failure.
+
+The five reduced tests recreate the acting leader, base, card, relevant prompt and visible threat. They exercise a rejected payment followed by a successful payment even if a different move was recommended. The first four exposed the false defensive claim. The separate developer-only rematches use the original lists, chance seeds, neural seat and search budgets. They use the Session 2 A export in every neural seat, including schedules originally assigned B. They are fresh games, with no attempt to recreate the unobserved decisions of a different network.
+
+| Seed | Case | Commands to base defeat |
+| --- | --- | ---: |
+| 2835677752 | Swarming Vulture Droid via Count Dooku | 42 |
+| 1952485611 | Bamboozle replacement discard | 104 |
+| 3196685171 | Infiltrating Demolisher | 64 |
+| 3460392006 | Squadron of Vultures, historical opponent | 85 |
+| 3240828328 | Raw Malevolence | 72 |
+
+All 22 previously unfinished schedules completed in 1,842 commands with **zero cutoffs, zero errors and zero hidden-state failures in 1,053 checks**. Seventeen cancellations remained legal. The longest game took 104 commands. The earlier engine archive also matched all 61 replay inputs and 371 suspended continuations in fresh processes.
+
+`bun run play:check` passed **4,078/4,078** tests. The final focused run passed 178 bot tests and 6,874 assertions, including the added distinction between a renumbered scheduled effect and a changed scheduled round. The demo, type check and independent read-only review with follow-up passed.

@@ -32,7 +32,7 @@ const mean = (values: number[]) => values.reduce((sum, n) => sum + n, 0) / value
 const settled = (s: GameState) => s.result || s.execution.decision?.kind === 'action';
 
 // Exploit rollback can return to the same nested declaration. Exclude
-// that card only along the line where its payment failed.
+// that exact declaration along this line. Other targets remain available.
 const cancelled = (a: GameState, b: GameState) => {
   const p = a.playPayment;
   return p &&
@@ -41,7 +41,7 @@ const cancelled = (a: GameState, b: GameState) => {
     b.execution.decision?.options.some(
       o => o.intent.kind === 'play' && o.intent.card === p.intent.card,
     )
-    ? p.intent.card
+    ? JSON.stringify(p.intent)
     : undefined;
 };
 
@@ -100,6 +100,7 @@ export class Search {
   private next(s: GameState, c: Choice, ply: number, world: number): Node {
     const rng = seeded(this.seed ^ Math.imul(world + 1, 17431) ^ Math.imul(ply, 119313));
     const state = simulate(s, input(s, c.move), rng);
+    this.profile.continuations?.follow(s, c.move, state);
     this.nodes++;
     const result = settled(state) ? state : this.resolve(state, cancelled(s, state), rng);
     this.depth = Math.max(this.depth, ply);
@@ -129,11 +130,17 @@ export class Search {
         const choices = alternative
           ? [alternative]
           : options(state, this.profile)
-              .filter(x => x.intent.kind !== 'play' || !rejected.has(x.intent.card))
+              .filter(
+                x =>
+                  !rejected.size ||
+                  x.intent.kind !== 'play' ||
+                  !rejected.has(JSON.stringify(x.intent)),
+              )
               .slice(0, 4);
         if (!choices.length) throw new Error('No progress after payment cancellation');
         const stream = (streams[step] ??= rng(2 ** 32));
         const child = simulate(state, input(state, choices[0]!.move), seeded(stream));
+        this.profile.continuations?.follow(state, choices[0]!.move, child);
         this.nodes++;
         if (from) extra--;
         const retry = cancelled(state, child);

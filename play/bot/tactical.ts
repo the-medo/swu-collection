@@ -4,10 +4,17 @@ import { isUnit } from '../engine/attachments.ts';
 import { simulate } from './sim.ts';
 import { seeded } from './random.ts';
 import { describe } from './profile.ts';
-import { input, options, type Choice, type Context } from './moves.ts';
+import { excluded, input, options, type Choice, type Context } from './moves.ts';
 import { combat, life } from './evaluate.ts';
 
-export type Proof = { win?: Choice; unsafe: Set<Choice>; uncertain: Set<Choice>; nodes: number };
+export type Proof = {
+  win?: Choice;
+  unsafe: Set<Choice>;
+  uncertain: Set<Choice>;
+  cancelled: Set<Choice>;
+  pending: Set<Choice>;
+  nodes: number;
+};
 
 function live(s: GameState, actor: string, choice: Choice, visibleOnly: boolean) {
   const i = choice.intent,
@@ -85,8 +92,19 @@ function threshold(s: GameState, actor: string) {
 // is impossible. A chance request, unknown draw, inspection or intervening
 // enemy choice disqualifies the proof. Only the search models those replies.
 export function tactical(s: GameState, choices: Choice[], ctx: Context, budget = 28): Proof {
-  const out: Proof = { unsafe: new Set(), uncertain: new Set(), nodes: 0 };
+  const out: Proof = {
+    unsafe: new Set(),
+    uncertain: new Set(),
+    cancelled: new Set(),
+    pending: new Set(choices.filter(c => s.playPayment || c.intent.kind === 'play')),
+    nodes: 0,
+  };
   const d = s.execution.decision!;
+  if (ctx.avoid.size || ctx.continuations) {
+    for (const c of choices) if (excluded(s, ctx, c)) out.cancelled.add(c);
+    choices = choices.filter(c => !out.cancelled.has(c));
+    if (!choices.length) return out;
+  }
   if (s.phase !== 'action' || d.playerId !== ctx.seat) return out;
   const foe = opponent(s, ctx.seat);
   const ownLife = life(s, ctx.seat),
@@ -107,6 +125,7 @@ export function tactical(s: GameState, choices: Choice[], ctx: Context, budget =
     const hidden = opponent(pos, who);
     let chance = false;
     let replacement = false;
+    let cancelled = false;
     const after = simulate(
       pos,
       input(pos, c.move),
@@ -115,6 +134,7 @@ export function tactical(s: GameState, choices: Choice[], ctx: Context, budget =
         if (i.type === 'random') chance = true;
       },
       facts => {
+        if (facts.some(f => f.type === 'play-cancelled' && f.actor === who)) cancelled = true;
         if (facts.some(f => f.type === 'resourced' && f.actor === ctx.seat && f.amount === 1))
           replacement = true;
         if (
@@ -138,6 +158,14 @@ export function tactical(s: GameState, choices: Choice[], ctx: Context, budget =
       },
     );
     out.nodes++;
+    // A rollback gives the same player another turn at the same decision.
+    // Neither that turn nor an unpaid declaration proves a defense.
+    if (cancelled) {
+      if (pos === s) out.cancelled.add(c);
+      return;
+    }
+    ctx.continuations?.follow(pos, c.move, after);
+    if (pos === s && !after.playPayment) out.pending.delete(c);
     if (
       chance ||
       pos.round !== after.round ||

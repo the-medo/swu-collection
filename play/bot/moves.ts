@@ -14,17 +14,29 @@ import type { Move } from './eval/policy.ts';
 import type { DecisionInput } from './sim.ts';
 import { describe, mulligan, plan, resourceOrder, type Profile } from './profile.ts';
 import { combat, life, material } from './evaluate.ts';
+import { paymentKey, type FailedPlays } from './retries.ts';
 
 export type Context = {
   seat: string;
   profile: Profile;
   names: string[];
-  avoid: Set<string>;
+  // Failed completions of the current menu, never a blacklist of card titles.
+  avoid: ReadonlySet<string>;
+  continuations?: ReturnType<FailedPlays['continuations']>;
   knownTop?: string;
   rootRevision?: number;
   regroup?: boolean;
 };
 export type Choice = { move: Move; intent: Intent; rank: number };
+
+export function excluded(s: GameState, ctx: Context, { move, intent }: Choice) {
+  const mask = ctx.rootRevision === s.revision ? ctx.avoid : ctx.continuations?.avoid(s);
+  return (
+    !!mask?.size &&
+    s.execution.decision?.playerId === ctx.seat &&
+    mask.has(paymentKey(intent.kind, move))
+  );
+}
 
 // Group equally ranked attacks by copies and alternative payments
 // for the same leader action. Keep different combat matchups separate
@@ -380,7 +392,6 @@ function rank(s: GameState, i: Intent, d: Decision, frame: Frame, ctx: Context):
     case 'play': {
       const c = s.cards[i.card]!,
         f = describe(c.cardId);
-      if (actor === ctx.seat && ctx.avoid.has(c.cardId)) return -10;
       const unit = !!f.arena && !i.piloting;
       if (f.blast >= life(s, foe)) return 8;
       // Explore an attack with a boost before the unboosted swing
@@ -567,8 +578,10 @@ export function options(s: GameState, ctx: Context, cap = Infinity): Choice[] {
       const decline =
         intent.kind === 'decline-effect' && (d.selection?.allocation || d.selection?.disclose);
       for (const [v, picks] of (decline ? [[]] : variants).entries()) {
-        const push = (move: Move, cost = 0) =>
-          choices.push({ intent, rank: r - 0.34 * v - cost, move });
+        const push = (move: Move, cost = 0) => {
+          const c = { intent, rank: r - 0.34 * v - cost, move };
+          if (!excluded(s, ctx, c)) choices.push(c);
+        };
         if (naming) {
           for (const [j, namedCardId] of naming.entries())
             push({ option, picks, namedCardId }, j * 0.14);
