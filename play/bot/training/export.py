@@ -1,6 +1,7 @@
 """Export a checkpoint or a reproducible architecture check. No validation games required."""
 import argparse
 import hashlib
+from io import BytesIO
 import json
 from pathlib import Path
 import time
@@ -24,15 +25,29 @@ def digest(file):
     return hashlib.sha256(file.read_bytes()).hexdigest()
 
 
+def snapshot(path):
+    # latest.pt can be atomically replaced by a concurrent learner. Bind
+    # the digest and loaded tensors to the same immutable byte sequence.
+    if path.resolve() != path.absolute():
+        raise ValueError("Unexpected linked checkpoint")
+    data = path.read_bytes()
+    return torch.load(BytesIO(data), weights_only=True, map_location="cpu"), hashlib.sha256(data).hexdigest()
+
+
 def load_weights(model, path, text_hash):
-    data = torch.load(path, weights_only=True, map_location="cpu")
+    return restore(model, snapshot(path)[0], text_hash)
+
+
+def restore(model, data, text_hash):
     if (data.get("layout") != LAYOUT or data.get("arch") != ARCH or
             data.get("variant") != model.variant or data.get("text") != text_hash):
         raise ValueError("Incompatible checkpoint")
     model.load_state_dict(data["model"])
+    keys = ("dataset", "plan", "selection", "seed", "batch", "lr", "epochs", "step", "steps", "loss")
+    return {k: data[k] for k in keys} if all(k in data for k in keys) else None
 
 
-def export(model, out, rows, text_hash, checkpoint=None):
+def export(model, out, rows, text_hash, checkpoint_hash=None, training=None):
     model.eval()
     variant = model.variant
     out.mkdir(exist_ok=True, parents=True)
@@ -74,7 +89,7 @@ def export(model, out, rows, text_hash, checkpoint=None):
         raise ValueError(f"FP32 parity failed {errors}")
     (out/"reference.json").write_text(json.dumps(reference, allow_nan=False))
     result = {"arch": ARCH, "variant": variant, "layout": LAYOUT, "text": text_hash,
-              "checkpoint": digest(checkpoint) if checkpoint else None,
+              "checkpoint": checkpoint_hash, "training": training,
               "weights": {p.stem: digest(p) for p in (fp, quant)},
               "parameters": sum(p.numel() for p in model.parameters()), "positions": len(rows),
               "maxAbs": errors, "top1": {k: n/len(rows) for k,n in matches.items()}}
@@ -94,14 +109,16 @@ def main():
     check = STORE/"check"
     text_hash = json.loads((STORE/"text/text.json").read_bytes())["hash"] if variant=="B" else None
     out = check/variant
+    training = checkpoint_hash = None
     if args.checkpoint:
-        load_weights(model, args.checkpoint, text_hash)
+        data, checkpoint_hash = snapshot(args.checkpoint)
+        training = restore(model, data, text_hash)
         out = args.checkpoint.parent/"export"
     rows = list(positions((check/f"{variant}.swu").read_bytes()))
     if len(rows) < 128:
         raise ValueError("Make a real search corpus first")
     start = time.monotonic()
-    report = export(model, out, rows, text_hash, args.checkpoint)
+    report = export(model, out, rows, text_hash, checkpoint_hash, training)
     print(json.dumps({**report, "exportSec": time.monotonic()-start}))
 
 

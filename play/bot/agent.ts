@@ -1,4 +1,4 @@
-import type { Policy, Turn, Answer, SearchStats } from './eval/policy.ts';
+import type { Policy, Turn, Answer, SearchStats, Move } from './eval/policy.ts';
 import { certain } from './eval/policy.ts';
 import type { GameState } from '../engine/model.ts';
 import { mulligan, mulliganDraws, profile } from './profile.ts';
@@ -70,6 +70,7 @@ export function searchPolicy(
   prior: Prior = trainingPrior(),
   uniform = false,
   neural?: Neural,
+  onOffer?: (moves: Move[]) => void,
 ): Policy {
   if (neural && variant !== 'puct') throw new Error('Neural guidance requires PUCT');
   const name = variant === 'puct' ? 'PUCT ISMCTS' : 'Beam Expectimax';
@@ -118,10 +119,19 @@ export function searchPolicy(
               ]);
             },
           };
-          if (neural?.raw) return rawDecision(guide!([first]), first, options(first, ctx));
-          if (view.decision.kind === 'mulligan' && view.decision.options.length === 2)
+          if (
+            !neural?.raw &&
+            view.decision.kind === 'mulligan' &&
+            view.decision.options.length === 2
+          ) {
+            onOffer?.(options(first, ctx).map(c => c.move));
             return openingChoice(first, ctx, rng, budget);
+          }
           const all = options(first, ctx);
+          // Optional offline recorder. Only positions in the chooser's
+          // legal offer cross this boundary, never host state or IDs.
+          onOffer?.(all.map(c => c.move));
+          if (neural?.raw) return rawDecision(guide!([first]), first, all);
           if (all.length === 1 || ['initiative', 'mulligan'].includes(view.decision.kind))
             return { ...certain(all[0]!.move), reason: 'profile' };
           const proofStart = performance.now();
@@ -228,6 +238,7 @@ export function searchPolicy(
           roots.sort((a, b) => scores.get(b)! - scores.get(a)!);
           const mass = roots.map(r => (variant === 'puct' ? r.visits : Math.exp(12 * r.value)));
           const sum = mass.reduce((a, b) => a + b, 0);
+          if (variant === 'puct') search.visits = sum;
           search.depth = tree.depth;
           if (budget.timed) search.cutoff = tree.cutoff;
           search.worlds = roots[0]!.worlds.length;

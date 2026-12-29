@@ -7,21 +7,21 @@ export const storage = join(root, '.swubase/swubot');
 export const sha = (bytes: string | Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 export const canonicalOrder = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
-// One writer per run. Reserve space before starting a batch as well as
-// before committing artifacts. Workers return bounded results to this writer.
-export function capacity(bytes: number) {
-  mkdirSync(storage, { recursive: true });
-  if (realpathSync(storage) !== storage) throw new Error('Artifact root must stay in the worktree');
-  const usage = Bun.spawnSync(['du', '-sk', '--', storage], { stdout: 'pipe' });
-  const used = Number(usage.stdout.toString().split(/\s/)[0]) * 1024;
-  if (
-    !usage.success ||
-    !Number.isSafeInteger(used) ||
-    !Number.isSafeInteger(bytes) ||
-    bytes < 0 ||
-    used + bytes >= 40_000_000_000
-  )
-    throw new Error('SWUBot artifact quota exceeded or unavailable');
+// A worker can rename a temporary file between du reading its name and
+// statting it. Never trust a partial count. Only repeat failed measurements.
+export function capacity(bytes: number, dir = storage) {
+  mkdirSync(dir, { recursive: true });
+  if (realpathSync(dir) !== dir) throw new Error('Artifact root must stay in the worktree');
+  if (Number.isSafeInteger(bytes) && bytes >= 0) {
+    for (let i = 0; i < 3; i++) {
+      const usage = Bun.spawnSync(['du', '-sk', '--', dir], { stdout: 'pipe', stderr: 'pipe' });
+      if (!usage.success) continue;
+      const used = Number(usage.stdout.toString().match(/^(\d+)\s/)?.[1]) * 1024;
+      if (Number.isSafeInteger(used) && used + bytes < 40_000_000_000) return;
+      break;
+    }
+  }
+  throw new Error('SWUBot artifact quota exceeded or unavailable');
 }
 export function storeFile(dir: string, name: string, data: string) {
   if (

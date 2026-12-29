@@ -13,6 +13,7 @@ import { sha } from './storage.ts';
 export type Move = { option: number; picks: number[]; namedCardId?: string; chosenNumber?: number };
 export type SearchStats = {
   depth: number;
+  visits?: number;
   worlds: number;
   proofMs: number;
   cutoff?: number | null;

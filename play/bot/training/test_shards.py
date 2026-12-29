@@ -1,0 +1,206 @@
+"""Small synthetic data checks, independent of any tournament or local weight files."""
+from argparse import Namespace
+from contextlib import contextmanager, redirect_stdout
+from hashlib import sha256
+import io
+import json
+from pathlib import Path
+import struct
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import torch
+
+from model import CardNet
+import shards
+import train
+from shards import Dataset, decode, tensors
+from positions import AST, FULL, LAYOUT, HEADER, HERE
+from test_model import example
+from train import learning_rate, loss_for
+from validate import Metrics
+
+
+def game(part="train", unseen=False, index=0):
+    p = example(7, 3)
+    meta = {"version":1,"index":index,"part":part,"sources":["mutated","tournament"],
+            "result":{"winner":"A"},"plies":1,
+            "rows":[dict(seat=0,kind="action",teacher=0,played=0,visits=3,pi=[2/3,1/3,0],q=.4,
+                         unseen=unseen,z=1,remaining=1,delta=[0,-3])]}
+    header = json.dumps(meta).encode()
+    return (struct.pack("<I", len(header)) + header + HEADER.pack(b"SWU1",7,3,p.entities.shape[1])
+            + p.entities.tobytes()+p.actions.tobytes()+p.links.tobytes()+p.picks.tobytes()
+            + p.relations.tobytes()+bytes(3))
+
+
+class Shards(unittest.TestCase):
+    def setUp(self):
+        torch.set_num_threads(1)
+
+    @contextmanager
+    def run_files(self, count=6, target=6):
+        import gzip
+        with (tempfile.TemporaryDirectory() as tmp, patch.object(shards, "STORE", Path(tmp)),
+              patch.object(train, "STORE", Path(tmp))):
+            root = Path(tmp)/"shards"/"synthetic"
+            directory = root/"train"
+            directory.mkdir(parents=True)
+            out = bytearray()
+            for i in range(count):
+                raw = game(index=i)
+                data = gzip.compress(raw)
+                out += struct.pack("<I", len(data)) + data
+            file = directory/"chunk-0000000.swg"
+            file.write_bytes(out)
+            pin = json.loads((HERE.parent/"beliefs/pin.json").read_bytes())["trainingHash"]
+            info = dict(version=1,layout=LAYOUT,text="synthetic",audit=dict(held=50,trainHash=pin,scheduleHash="example"))
+            (root/"run.json").write_text(json.dumps(dict(plan="synthetic",info=info,deadline=0)))
+            chunk = dict(start=0,games=count,rows=count,part="train",plan="synthetic",bytes=len(out),
+                         sha256=sha256(out).hexdigest(),file=file.name)
+            manifest = dict(games=count,rows=count,target=target,timeLimited=True,part="train",plan="synthetic",text="synthetic",
+                            layout=LAYOUT,shards=[chunk],counts={})
+            (directory/"manifest.json").write_text(json.dumps(manifest))
+            yield Path(tmp), file, out
+
+    def test_isolation_and_framing(self):
+        for raw in [game(part="val-seen-leaders"), game(unseen=True), game()[:-1], game()+bytes(1)]:
+            with self.assertRaises((ValueError, struct.error)):
+                list(decode(raw, "train", 0, FULL))
+        with self.assertRaises(ValueError):
+            Dataset("no-run", "B", "unknown")
+
+    def test_distillation_both_variants_and_targets(self):
+        rows = list(decode(game(),"train",0,FULL))
+        for v in ("A","B"):
+            inputs, targets = tensors(rows,v)
+            self.assertEqual(inputs[0].shape[-1],FULL if v=="B" else AST)
+            self.assertEqual(targets[1].item(),0)
+            self.assertAlmostEqual(targets[2][0, 1].item(),-.3)
+            loss, terms = loss_for(CardNet(v)(*inputs), targets)
+            loss.backward()
+            self.assertTrue(torch.isfinite(terms).all())
+            self.assertTrue(torch.isfinite(loss))
+        self.assertGreater(learning_rate(4,100,1),learning_rate(99,100,1))
+
+    def test_resume_recreates_minibatch_order_and_refuses_corruption(self):
+        with self.run_files() as (tmp, file, out):
+            data = Dataset("synthetic","A")
+            def order(skip):
+                return [[r.target["game"] for r in rows] for rows in data.batches(2,1,77,skip)]
+            self.assertEqual(order(0)[1:],order(1))
+            self.assertEqual(sorted(x for b in order(0) for x in b),list(range(6)))
+            file.write_bytes(out[:-1])
+            with self.assertRaises(ValueError):
+                order(0)
+
+    def test_resume_matches_uninterrupted_optimizer_and_rng(self):
+        with self.run_files() as (root, _, _), redirect_stdout(io.StringIO()):
+            args = Namespace(variant="A", run="synthetic", name="reference", device="cpu",
+                             threads=1, batch=2, seed=3, lr=.001, epochs=2, minutes=1,
+                             stop_after=None, resume=False, allow_partial=False)
+            train.train(args)
+            args.name, args.stop_after = "continued", 2
+            train.train(args)
+            args.resume, args.stop_after = True, None
+            args.seed += 1
+            with self.assertRaises(ValueError):
+                train.train(args)
+            args.seed -= 1
+            train.train(args)
+            def weights(name):
+                return torch.load(root/"models"/name/"latest.pt", weights_only=True)
+            a, b = weights("reference"), weights("continued")
+            self.assertEqual(a["step"], 6)
+            self.assertEqual(b["step"], 6)
+            for key in ("model", "optimizer", "rng", "totals"):
+                torch.testing.assert_close(a[key], b[key], rtol=0, atol=0)
+
+    def test_interrupted_or_active_sources_are_not_consumable(self):
+        with self.run_files() as (root, _, _):
+            for flag in ["actor.lock", "STOP"]:
+                marker = root/"shards"/"synthetic"/flag
+                marker.touch()
+                with self.assertRaises(ValueError):
+                    Dataset("synthetic", "A")
+                marker.unlink()
+
+    def test_singleton_padding_does_not_dilute_bf16_policy_loss(self):
+        y = torch.tensor([[.5, .5], [1, 0]]), torch.zeros(2,dtype=torch.long), torch.zeros(2,3)
+        p = torch.tensor([[0, 0], [1, -10000]], dtype=torch.bfloat16)
+        loss, terms = loss_for((p, torch.zeros(2,3), torch.zeros(2,3)), y)
+        self.assertAlmostEqual(terms[0].item(), .69314718)
+        self.assertTrue(torch.isfinite(loss))
+
+    def test_audited_timeout_keeps_only_complete_ten_game_blocks(self):
+        with self.run_files(14, 20) as (root, _, _):
+            dest = root/"shards"/"synthetic"/"train"
+            with self.assertRaises(ValueError):
+                Dataset("synthetic", "A")
+            with self.assertRaises(FileNotFoundError):
+                Dataset("synthetic", "A", allow_partial=True)
+            data = Dataset("synthetic", "B", allow_partial=True, audit=True)
+            selection = dict(manifest=data.hash, plan=data.plan, schedule="example",
+                             lengths={i: 1 for i in range(14)})
+            (dest/"selection.json").write_text(json.dumps(selection))
+            learner = Dataset("synthetic", "A", allow_partial=True)
+            self.assertEqual((learner.games, learner.rows, learner.steps(4)), (10,10,3))
+            self.assertEqual(sorted(r.target["game"] for b in learner.batches(4) for r in b), list(range(10)))
+            for key, value in (("pending",[{"index":14}]),("failed",True),("timeLimited",False)):
+                path=dest/"manifest.json"
+                original=path.read_text()
+                path.write_text(json.dumps({**json.loads(original),key:value}))
+                with self.assertRaises(ValueError):
+                    Dataset("synthetic","A",allow_partial=True,audit=True)
+                path.write_text(original)
+
+    def test_explicit_quarantine_is_train_only_and_cannot_mask_unrelated_gaps(self):
+        with self.run_files(14, 20) as (root, _, _):
+            dest = root/"shards"/"synthetic"/"train"
+            path = dest/"manifest.json"
+            meta = json.loads(path.read_bytes())
+            failed = dict(index=14, seed=3, error="time", part="train", plan="synthetic")
+            meta.update(quarantine=[failed], timeLimited=False)
+            path.write_text(json.dumps(meta))
+            with self.assertRaises(ValueError):
+                Dataset("synthetic", "A")
+            audited = Dataset("synthetic","A",allow_partial=True,audit=True)
+            self.assertEqual(audited.quarantine, [14])
+            for new in ({"target":30}, {"quarantine":[dict(failed,index=13)]},
+                        {"quarantine":[dict(failed,part="val-seen-leaders")]}):
+                path.write_text(json.dumps({**meta, **new}))
+                with self.assertRaises(ValueError):
+                    Dataset("synthetic","A",allow_partial=True,audit=True)
+
+    def test_quota_discards_partial_scans_and_never_waives_a_real_limit(self):
+        failed = subprocess.CompletedProcess("du", 1, b"1 partial")
+        ok = subprocess.CompletedProcess("du", 0, b"12 store")
+        with patch("train.subprocess.run", side_effect=[failed, failed, ok]):
+            self.assertEqual(train.usage(), 12*1024)
+        with patch("train.subprocess.run", return_value=failed) as measure:
+            with self.assertRaises(RuntimeError):
+                train.usage()
+            self.assertEqual(measure.call_count, 3)
+        with patch("train.usage", return_value=train.LIMIT):
+            with self.assertRaises(ValueError):
+                train.atomic_checkpoint(None, {})
+
+    def test_matched_estimates(self):
+        import numpy as np
+        stats=Metrics()
+        target=dict(teacher=0, pi=[.25,.75],z=1)
+        for i in range(2):
+            stats.add(i,1,target,np.log([.8,.2]),np.array([.8,.1,.1]))
+        r=stats.result()
+        self.assertEqual(r["A"]["top1"],1)
+        self.assertEqual(r["A"]["visitTop1"],0)
+        self.assertAlmostEqual(r["B"]["mse"],.09)
+        self.assertAlmostEqual(r["B"]["brier"],.06)
+        self.assertAlmostEqual(r["A"]["ece"],.15)
+        self.assertEqual(r["B-A"]["ce"],[0,0,0])
+
+
+if __name__ == "__main__":
+    torch.set_num_interop_threads(1)
+    unittest.main()
