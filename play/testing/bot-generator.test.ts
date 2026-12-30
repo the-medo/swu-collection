@@ -144,6 +144,40 @@ test('a seeded schedule is train-only with exact source quotas and no held-out t
   expect(make).toThrow('share a cluster');
 });
 
+test('tournament draws skip long capped leader tails without exceeding the 5% cap', () => {
+  const cards = bundledCatalog.data.cards;
+  const leaders = cards.filter(c => c.kind === 'leader').slice(0, 26);
+  const pool = cards.filter(c => c.kind === 'unit' && !c.token).map(c => c.cardId);
+  const entry = (leaderIndex: number, offset: number, cluster: string) => {
+    const deck = pool.slice(offset, offset + 20).map(cardId => ({ cardId, quantity: 3 }));
+    return { ...listOf({ leader: leaders[leaderIndex]!.cardId, base: ids.base, deck }), cluster };
+  };
+  // Put 50 copies of one dominant leader alongside 21 smaller leaders so the
+  // round-robin roster ends in a tail of >32 consecutive capped entries.
+  const entries = [
+    ...Array.from({ length: 50 }, (_, k) => entry(0, (k % 15) * 3, 'dom-' + k)),
+    ...Array.from({ length: 21 }, (_, i) => entry(i + 1, i * 4, 'rare-' + i)),
+  ];
+  const training: Manifest = { split: 'train', hash: 'skewed', cards: [], entries };
+  const seen: Manifest = {
+    split: 'val-seen-leaders',
+    hash: 'seen',
+    cards: [],
+    entries: [entry(22, 120, 'v1'), entry(23, 130, 'v2')],
+  };
+  const held = pool.slice(160, 210);
+  const unseen: Manifest = {
+    split: 'val-unseen-cards',
+    hash: 'unseen',
+    cards: held,
+    entries: [entry(24, 160, 'u1'), entry(25, 180, 'u2')],
+  };
+  const run = scheduleFrom(73, 100, 1, training, seen, unseen, compress(training));
+  expect(run.audit.counts.tournament).toBe(100);
+  expect(run.audit.largestLeaderShare).toBeLessThanOrEqual(0.05);
+  expect(run.audit.leaders).toBe(22);
+});
+
 test('partition a failed training slot without dropping later jobs or touching validation', () => {
   const jobs: Pairing[] = Array.from({ length: 6 }, (_, index) => ({
     index: index + 4,

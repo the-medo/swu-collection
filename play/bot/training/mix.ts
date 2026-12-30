@@ -183,14 +183,17 @@ export function scheduleFrom(
   let tournament = 0,
     alternates = 0;
   const draw = (source: Origin) => {
-    for (let attempt = 0; attempt < 32; attempt++) {
-      if (source === 'tournament') {
+    if (source === 'tournament') {
+      for (let attempt = 0; attempt < lists.length; attempt++) {
         const anchor = lists[tournament++ % lists.length]!;
         const count = 1 + (leaders.get(anchor.leader) ?? 0);
         if (count > games * 0.05) continue;
         leaders.set(anchor.leader, count);
         return anchor;
       }
+      throw new Error('Unable to build a disjoint list');
+    }
+    for (let attempt = 0; attempt < 32; attempt++) {
       const anchor = nonTournament[alternates++ % nonTournament.length]!;
       const list = generated(anchor, source, pool, rng);
       if ((byLeader.get(list.leader) ?? []).some(e => overlaps(list, e))) continue;
