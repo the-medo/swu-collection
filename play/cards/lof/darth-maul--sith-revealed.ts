@@ -5,6 +5,7 @@ export const darthMaulSithRevealed = {
   cardId: 'darth-maul--sith-revealed',
   name: 'Darth Maul, Sith Revealed',
   kind: 'leader',
+  unique: true,
   aspects: ['Aggression', 'Villainy'],
   traits: ['Force', 'Sith'],
   printedCost: 6,

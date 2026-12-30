@@ -49,9 +49,10 @@ export function modifyUnit(
     ...(operation.loseTraits ? { loseTraits: [...operation.loseTraits] } : {}),
     ...(operation.cannotReady ? { cannotReady: true } : {}),
     ...(operation.cannotAttackBases ? { cannotAttackBases: true } : {}),
+    ...(operation.cannotAttackController ? { cannotAttackController: true } : {}),
     ...(operation.cannotBeAttacked ? { cannotBeAttacked: true } : {}),
     ...(operation.cannotDealCombatDamage ? { cannotDealCombatDamage: true } : {}),
-    ...(operation.preventCombatDamage ? { preventCombatDamage: true } : {}),
+    ...(operation.preventCombatDamage ? { preventCombatDamage: operation.preventCombatDamage } : {}),
     ...(operation.defendingAttackerPower !== undefined
       ? { defendingAttackerPower: operation.defendingAttackerPower }
       : {}),

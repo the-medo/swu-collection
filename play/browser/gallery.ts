@@ -20,6 +20,10 @@ import {
   type ServerMessage,
 } from '../view/types.ts';
 import { continuationCases } from '../testing/continuations.ts';
+import { skyContinuations } from '../testing/sky-continuations.ts';
+import { attack, play, resources as readyResources, step, use } from '../testing/ic27-helpers.ts';
+import { sky } from '../testing/sky-helpers.ts';
+import { checkLayout } from './board-layout.ts';
 
 const database = new URL(process.env.CROSSFIRE_TEST_DATABASE_URL ?? 'http://invalid');
 if (
@@ -78,14 +82,17 @@ try {
   }
   const policy = { allowSpectators: true, handsToPlayers: false, handsToSpectators: false };
   const created = await contexts[0]!.request.post(origin + '/api/crossfire/lobbies', {
-    data: { deckId: users[0]!.deck, policy },
+    data: { deckId: users[0]!.deck, policy, bestOf: 1 },
     headers: { Origin: origin },
   });
   assert(created.ok(), `Create: ${created.status()} ${await created.text()}`);
   const lobbyId = (await created.json()).data.id;
   const joined = await contexts[1]!.request.post(
     origin + `/api/crossfire/lobbies/${lobbyId}/join`,
-    { data: { deckId: users[1]!.deck, acceptedPolicy: policy }, headers: { Origin: origin } },
+    {
+      data: { deckId: users[1]!.deck, acceptedPolicy: policy, acceptedBestOf: 1 },
+      headers: { Origin: origin },
+    },
   );
   assert(joined.ok(), `Join: ${joined.status()} ${await joined.text()}`);
   const gameId = (await joined.json()).data.gameId;
@@ -169,6 +176,16 @@ try {
     entries.push({ file: `${file}.png`, caption });
     console.log('Captured', file);
   }
+  async function checkPilePortraits() {
+    const cards = page.locator('.cf-pile-dialog .cf-pile-cards .cf-card');
+    await cards.first().waitFor();
+    assert(
+      await cards.evaluateAll(items =>
+        items.every(card => Math.abs(card.clientWidth / card.clientHeight - 5 / 7) < 0.02),
+      ),
+      'Inspection must keep each pile card in portrait format',
+    );
+  }
   async function position(next: typeof state, player = 'p1') {
     state = next;
     seat = player;
@@ -180,6 +197,13 @@ try {
   }
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await ready();
+  await page.getByRole('button', { name: 'Report a problem' }).click();
+  const draft = page.getByLabel('Short title');
+  await draft.fill('Report in progress');
+  await position(state);
+  assert((await draft.inputValue()) === 'Report in progress', 'New snapshot lost report draft');
+  await page.keyboard.press('Escape');
+  await draft.waitFor({ state: 'hidden' });
   assert(
     await page
       .locator('.cf-header [data-crossfire-logo] img')
@@ -295,10 +319,28 @@ try {
     await position(sample);
     for (const viewport of [
       { width: 390, height: 844 },
+      { width: 667, height: 375 },
       { width: 844, height: 390 },
     ]) {
       await page.setViewportSize(viewport);
       await ready();
+      await checkLayout(page, 'player', true);
+      if (viewport.width === 667 && sample === initialPosition) {
+        assert(
+          await page
+            .locator('.cf-own.cf-ground .cf-attached-stack:has(.cf-upgrade-underlay)')
+            .evaluate(stack => {
+              const arena = stack.closest('.cf-arena-cards')!.getBoundingClientRect();
+              const box = stack.getBoundingClientRect();
+              return box.top >= arena.top && box.bottom <= arena.bottom + 1;
+            }),
+          'A single upgrade with two token groups must fit in the short arena',
+        );
+        await capture(
+          '01e-short',
+          'Short landscape view with attached upgrades and grouped tokens.',
+        );
+      }
       const collisions = await page
         .locator('.cf-host-card > .cf-card:has(.cf-damage)')
         .evaluateAll(cards =>
@@ -334,7 +376,7 @@ try {
   await detail(
     '.cf-header',
     '01d-toolbar',
-    'Undo leads in yellow; Bookmark is blue. Compact utility controls and the red problem report sit at the right.',
+    'The live toolbar sits above match activity. Undo is yellow, Bookmark is blue and Report is red.',
   );
   await detail(
     '.cf-own.cf-command',
@@ -344,7 +386,7 @@ try {
   await detail(
     '.cf-own.cf-ground',
     '01b-upgrade-tokens',
-    'Full-size upgrade strips sit beneath the host. Grouped Shield and Experience buttons overlay it; HP shows remaining health.',
+    'Upgrades peek below the unit. Grouped Shields and Experience sit above its art. HP shows remaining health.',
   );
   await detail(
     '.cf-own.cf-space',
@@ -381,6 +423,7 @@ try {
     (await page.locator('.cf-pile-dialog .cf-card-art > img').count()) === 12,
     'Resource inspection missing permitted faces',
   );
+  await checkPilePortraits();
   await capture(
     '01f-resource-inspection',
     'Click a resource or its counter to inspect all your resources together.',
@@ -608,7 +651,7 @@ try {
   );
   await capture(
     '05-name-picker',
-    'Search official titles, then select an exact name. Typed spelling is never submitted as the card name.',
+    'Search titles from this game’s card bundle, then select an exact name. Typing alone never submits a name.',
   );
   await page.getByRole('option', { name: 'Consular Security Force', exact: true }).click();
   await page.getByRole('button', { name: 'Confirm name', exact: true }).click();
@@ -619,6 +662,19 @@ try {
   await capture(
     '06-private-choice',
     'The ability reveals only its authorized hand selection in a compact tray; ordinary opponent resources remain hidden.',
+  );
+  await position(galleryPlay(gameId, 'garindan--information-broker'));
+  await page.getByRole('combobox', { name: 'Name a card', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Search card titles', exact: true }).fill('Bash');
+  const bash = page.getByRole('option', { name: 'Bash', exact: true });
+  await bash.waitFor();
+  await capture('sky-name', 'The naming player can choose Bash from the pinned SKY previews.');
+  await bash.click();
+  await page.getByRole('button', { name: 'Confirm name', exact: true }).click();
+  await ready();
+  assert(
+    view.events.some(e => e.type === 'card-named' && e.namedCard === 'Bash'),
+    'Choosing a SKY title did not reach the engine',
   );
   await position(galleryPlay(gameId, 'sense-through-the-force'));
   const numberInput = page.getByRole('spinbutton', { name: 'Choose a number', exact: true });
@@ -719,8 +775,271 @@ try {
     '08a-epic-detail',
     'Grey crossed stars mark the spent base Epic Action and spent leader deployment. Unused actions have no star; legality still comes from the current decision.',
   );
-  const continuations = continuationCases();
+  // Fortify cards need independent inspection strips, even below a damaged
+  // base sharing the column with a deployed leader's placeholder.
+  {
+    const input = galleryBoard(gameId);
+    input.players[0].leader.deployedAs = 'unit';
+    input.attachments!.push(
+      { card: 'landing-pad', unit: 'own-base' },
+      { card: 'alliance-shield-generator', unit: 'own-base' },
+      { card: 'landing-pad', unit: 'enemy-base' },
+    );
+    await position(scenario(input).state);
+    const commands = sentCommands;
+    const upgrades = page.locator('.cf-base-upgrades .cf-upgrade-underlay .cf-card');
+    for (const [width, height] of [
+      [1600, 1000],
+      [901, 650],
+      [390, 844],
+      [667, 375],
+      [568, 320],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await ready();
+      await checkLayout(page, 'player', true);
+      const strips = await upgrades.evaluateAll(cards =>
+        cards.map(card => {
+          const slot = card.closest('.cf-base-slot')!;
+          const base = slot.querySelector('.cf-host-card .cf-card')!.getBoundingClientRect();
+          const previous = card.parentElement!.previousElementSibling?.querySelector('.cf-card');
+          const top = previous?.getBoundingClientRect().bottom ?? base.bottom;
+          const box = card.getBoundingClientRect();
+          const x = box.left + box.width / 2;
+          const y = (top + box.bottom) / 2;
+          return {
+            x,
+            y,
+            id: card.getAttribute('data-card-handle'),
+            visible:
+              Math.abs(box.width - base.width) < 1 &&
+              Math.abs(box.height - base.height) < 1 &&
+              box.bottom <= slot.getBoundingClientRect().bottom + 1 &&
+              box.bottom - top >= 4 &&
+              card.contains(document.elementFromPoint(x, y)),
+          };
+        }),
+      );
+      assert(
+        strips.length === 3 && strips.every(strip => strip.visible),
+        `Fortify overlaps the leader slot or hides an upgrade at ${width}×${height}`,
+      );
+      if (width === 1600 || width === 390)
+        await capture(
+          `fortify-${width}`,
+          'Each Fortify upgrade has a separate strip below its base, clear of the leader slot.',
+        );
+      if (width === 1600 || width === 568) {
+        const touch = width === 568 ? await page.context().newCDPSession(page) : null;
+        for (const { x, y, id } of strips) {
+          const name = view.cards.find(card => card.id === id)!.face!.name;
+          const title = inspecting.getByRole('heading', { name, exact: true });
+          if (touch) {
+            await touch.send('Input.dispatchTouchEvent', {
+              type: 'touchStart',
+              touchPoints: [{ x, y, id: 1 }],
+            });
+            // Hold through the one-second threshold and the opening animation.
+            await page.waitForTimeout(1200);
+            await title.waitFor();
+            await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+            await page.waitForTimeout(200);
+            assert(await title.isVisible(), 'Releasing a hold selected a different card');
+          } else {
+            await page.mouse.click(x, y, { button: 'right' });
+            await title.waitFor();
+          }
+          await page.keyboard.press('Escape');
+          await inspecting.waitFor({ state: 'hidden' });
+        }
+        await touch?.detach();
+        await page.mouse.move(0, 0);
+      }
+    }
+    assert(sentCommands === commands, 'Inspecting a Fortify strip submitted a game action');
+    await page.setViewportSize({ width: 1600, height: 1000 });
+  }
+  // Resolve both public discards through real projected handles. The same
+  // printed card exists on both sides and only the selected copy can move.
+  {
+    const input = galleryBoard(gameId);
+    input.players[0].leader = { card: sky(14), ref: 'rey' };
+    input.players[0].ground!.push({ card: sky(257), ref: 'osha' });
+    input.players[0].discard!.push({ card: sky(165), ref: 'own-mace' });
+    input.players[1].discard!.push({ card: sky(165), ref: 'other-mace' });
+    // Keep a full fan of hidden cards beside both piles after Rose is played.
+    input.players[1].hand = Array.from({ length: 12 }, () => ({ card: 'battlefield-marine' }));
+    input.players[1].hand!.push({ card: sky(115), ref: 'rose' });
+    input.players[1].resources = readyResources(12);
+    const g = scenario(input),
+      r = g.refs;
+    await position(attack(g.state, r.osha!, r['enemy-base']!));
+    const choice = page.locator('.cf-purge-choice');
+    assert(
+      (await choice.filter({ hasText: 'Your discard' }).count()) === 3 &&
+        (await choice.filter({ hasText: 'Their discard' }).count()) === 2,
+      'The purge prompt must distinguish both discard piles',
+    );
+    const card = page
+      .getByRole('group', { name: 'Their discard' })
+      .getByRole('button', { name: /Mace Windu/ });
+    await card.click();
+    await capture(
+      'sky-purge-choice',
+      'Osha chooses an exact card from either public discard pile.',
+    );
+    const confirm = page.getByRole('button', { name: 'Purge 1 card', exact: true });
+    await confirm.click();
+    await page.locator('.cf-opponent .cf-purge').waitFor();
+    await ready();
+    assert(
+      state.players.p2!.purged?.[0] === r['other-mace'] && !state.players.p1!.purged,
+      'Osha removed the wrong physical card',
+    );
+    await page
+      .locator('.cf-log-entries')
+      .getByText(/Osha.* purged Mace Windu/)
+      .waitFor();
+    await position(use(step(state, 'pass'), r.rey!, 'deploy'));
+    await page.getByText('Inherit Jedi', { exact: false }).first().waitFor();
+    const eligible = page.locator('.cf-choice-cards .cf-card');
+    assert((await eligible.count()) === 1, 'Inherit included a card outside the eligible discard');
+    await eligible.click();
+    await confirm.click();
+    await page.locator('.cf-own .cf-purge').waitFor();
+    await ready();
+    assert(state.players.p1!.purged?.[0] === r['own-mace'], 'Rey did not purge the matching Jedi');
+    await position(play(state, r.rose!));
+    await page.getByText('Next event blank', { exact: true }).waitFor();
+    assert(
+      (await page.locator('.cf-opponent .cf-hidden-card').count()) === 12,
+      'Expected a full hidden hand beside the purge pile',
+    );
+    const commands = sentCommands;
+    for (const [width, height, file] of [
+      [1600, 1000, 'sky-purge'],
+      [901, 650, ''],
+      [390, 844, 'sky-purge-mobile'],
+      [320, 568, ''],
+      [667, 375, 'sky-purge-landscape'],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await ready();
+      await checkLayout(page, 'player', true);
+      const measured = await page.locator('.cf-discard-column').evaluateAll(columns =>
+        columns.map(col => {
+          const discardButton = col.querySelector('.cf-discard')!;
+          const purgeButton = col.querySelector('.cf-purge')!;
+          const discard = discardButton.getBoundingClientRect();
+          const front = discardButton.querySelector('.cf-pile-art')!.getBoundingClientRect();
+          const purge = purgeButton.getBoundingClientRect();
+          const face = col.querySelector('.cf-purge-face')!;
+          const box = face.getBoundingClientRect();
+          const rotation = new DOMMatrix(getComputedStyle(face).transform);
+          const edge = box.bottom - front.bottom;
+          const center = box.left + box.width / 2;
+          return (
+            discard.bottom <= purge.top &&
+            purge.height >= 23 &&
+            purge.width >= 24 &&
+            box.left >= front.left - 1 &&
+            box.right <= front.right + 1 &&
+            edge >= 8 &&
+            edge <= box.height / 2 &&
+            discardButton.contains(
+              document.elementFromPoint(center, (box.top + front.bottom) / 2),
+            ) &&
+            purgeButton.contains(document.elementFromPoint(center, front.bottom + edge / 2)) &&
+            box.width > box.height &&
+            Math.abs(rotation.b) === 1 &&
+            Math.abs(rotation.a) < 0.001
+          );
+        }),
+      );
+      assert(
+        measured.length === 2 && measured.every(Boolean),
+        'Discard must cover the sideways purge card except for its clickable bottom edge at ' +
+          width +
+          '×' +
+          height,
+      );
+      if (file)
+        await capture(
+          file,
+          'Permanently removed cards remain inspectable under each discard pile. Rose marks which player has a pending event restriction.',
+        );
+      const stack = page.locator(
+        width === 1600 ? '.cf-opponent .cf-discard-column' : '.cf-own .cf-discard-column',
+      );
+      const dialog = page.locator('.cf-pile-dialog');
+      await stack.locator('.cf-discard').click();
+      await dialog.locator('.cf-card[data-zone="discard"]').first().waitFor();
+      await checkPilePortraits();
+      assert(
+        (await dialog.locator('[data-zone="purged"]').count()) === 0,
+        'Discard includes a purged card',
+      );
+      await dialog.getByRole('button', { name: 'Back to board' }).click();
+      await dialog.waitFor({ state: 'hidden' });
+      const pile = stack.locator('.cf-purge');
+      if (width === 901) await pile.press('Enter');
+      else if (width === 320 || width === 667) await pile.tap({ position: { x: 20, y: 5 } });
+      else await pile.click();
+      const removed = dialog.locator('.cf-card[data-zone="purged"]');
+      await removed.waitFor();
+      await checkPilePortraits();
+      const box = await removed.boundingBox();
+      assert(
+        !!box && Math.abs(box.width / box.height - 5 / 7) < 0.02,
+        'Purged card lost its portrait ratio',
+      );
+      if (width === 1600)
+        await capture(
+          'sky-purge-inspection',
+          'The opponent’s public purge pile opens with full portrait cards.',
+        );
+      if (width === 1600) {
+        await removed.hover();
+        const preview = page.locator('.cf-preview').filter({ hasText: 'Purged' });
+        // This gallery uses a touch-capable context. Hover content mounts for the mouse,
+        // but the (hover: none) media query keeps it visually hidden on touch screens.
+        await preview.waitFor({ state: 'attached' });
+        assert(
+          await preview
+            .locator('img')
+            .evaluate(img => getComputedStyle(img).pointerEvents === 'none'),
+          'A hover preview in the pile must not block other controls',
+        );
+      }
+      await removed.click();
+      await page
+        .locator('.cf-card-inspection')
+        .getByText(/Purged · Permanently removed/)
+        .waitFor();
+      await page.keyboard.press('Escape');
+      await dialog.getByRole('button', { name: 'Back to board' }).click();
+      await dialog.waitFor({ state: 'hidden' });
+    }
+    assert(sentCommands === commands, 'Viewing a purge pile must not issue a game command');
+    await page.setViewportSize({ width: 1600, height: 1000 });
+  }
+  const continuations = [...continuationCases(), ...skyContinuations()];
   for (const [index, match, caption] of [
+    [
+      'sky-bolster',
+      'sky-bolster',
+      'Defeat the Bolster unit to grant Experience to the particular friendly entrant.',
+    ],
+    [
+      'sky-combat-stat',
+      'sky-combat-stat',
+      'A defender chooses power or remaining HP for combat damage.',
+    ],
+    [
+      'sky-inherit',
+      'sky-rey-inherit',
+      'Rey can use an inherited Jedi ability after the first card is purged.',
+    ],
     [
       'ibh-01',
       'ibh-reveal-draw',
@@ -903,7 +1222,9 @@ try {
         await page.setViewportSize({ width: 1600, height: 1000 });
       }
     }
-    await capture(`${index}-${match}`, caption);
+    if (match === 'sky-rey-inherit')
+      await page.getByText(/Inherited from Luke Skywalker/).waitFor();
+    await capture(match.startsWith('sky-') ? index : `${index}-${match}`, caption);
     if (match === 'ibh-two-targets') {
       for (const id of view.decision!.selection!.cards)
         await page.locator(`[data-card-handle="${id}"]`).click();
@@ -1345,7 +1666,7 @@ try {
     'Chat and game events share a single pane, with player-colored borders and distinct chat backgrounds.',
   );
   await detail(
-    '.cf-log-rail',
+    '.cf-log-body',
     '71a-activity-detail',
     'Messages keep their place between game events after refresh.',
   );

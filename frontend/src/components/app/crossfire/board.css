@@ -1,5 +1,6 @@
 /* The game table has its own dark palette in either application theme. */
 .cf-game,
+.cf-review-sheet,
 .cf-mobile-log,
 .cf-card-menu,
 .cf-preview,
@@ -52,10 +53,6 @@
   border-bottom: 1px solid #33465b65;
   background: #0a1220;
   z-index: 5;
-}
-.cf-header > div:first-child > svg {
-  color: #83e1e8;
-  width: 22px;
 }
 .cf-wordmark {
   font-size: 15px;
@@ -132,6 +129,89 @@
   background: #c83b4c;
   color: #fff;
 }
+/* Keep a single set of live controls and dialogs across layout changes. */
+.cf-live-header {
+  --cf-tool-size: clamp(25px, 2.7vw - 13px, 30px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 14px 10px 10px;
+  background: linear-gradient(145deg, #132236, #0b1524);
+}
+.cf-game-identity {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+}
+.cf-live-header .cf-header-logo {
+  width: 38px;
+  height: 24px;
+}
+.cf-live-header .cf-wordmark {
+  font-size: 13px;
+  letter-spacing: 0.16em;
+}
+.cf-live-header .cf-header-phase {
+  grid-area: 2 / 1 / 3 / -1;
+  padding-left: 1px;
+  border: 0;
+  color: #b7cde0;
+  font-size: 12px;
+  max-width: none;
+}
+.cf-live-header .cf-connection {
+  grid-area: 1 / 3;
+  display: flex;
+  color: #afc6db;
+}
+.cf-live-header .cf-header-controls {
+  width: 100%;
+  margin: 0;
+  gap: 2px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.cf-live-header .cf-toolbar-utilities {
+  display: contents;
+}
+.cf-live-header .cf-toolbar-button,
+.cf-live-header .cf-toolbar-icon {
+  height: var(--cf-tool-size);
+  padding-inline: 4px;
+  gap: 3px;
+  font-size: 12px;
+}
+.cf-live-header .cf-toolbar-icon,
+.cf-live-header .cf-toolbar-undo {
+  width: var(--cf-tool-size);
+  padding: 0;
+}
+@media (min-width: 901px) and (min-height: 501px), (min-width: 1001px) {
+  .cf-header-controls > span:has(.cf-log-toggle) {
+    display: none;
+  }
+}
+.cf-live-header .cf-undo-label {
+  display: none;
+}
+.cf-live-header .cf-postgame-trigger {
+  padding: 4px 8px;
+  gap: 4px;
+  font-size: 12px;
+}
+.cf-live-header .cf-reveal-toggle {
+  gap: 4px;
+  max-width: 90px;
+  font-size: 10px;
+}
+.cf-live-header .cf-reveal-toggle > svg {
+  display: none;
+}
+.cf-live-header button[aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: default;
+}
 .cf-match-score {
   display: flex;
   align-items: center;
@@ -193,19 +273,40 @@
   color: #ffe1b3;
   font-size: 12px;
 }
-.cf-match {
+.cf-board {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 270px;
+  grid-template-columns: minmax(0, 1fr) clamp(270px, 19vw, 310px);
   flex: 1;
   min-height: 0;
   min-width: 0;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.cf-board > .cf-log-rail {
+  grid-area: 1 / 2;
+}
+/* Keep the table ahead of the activity links in keyboard and screen reader order. */
+.cf-board > .cf-match {
+  display: contents;
+}
+.cf-table,
+.cf-board-unavailable {
+  grid-area: 1 / 1 / -1 / 2;
+}
+.cf-board-unavailable {
+  overflow: auto;
 }
 .cf-table {
-  --cf-card-width: clamp(74px, 6.3vw, 115px);
+  --cf-card-width: clamp(62px, min(5.3vw, 10.5dvh), 94px);
   --cf-base-width: clamp(96px, 9vw, 146px);
+  --cf-rail-height: clamp(85px, 15%, 154px);
+  --cf-action-band-height: 62px;
   position: relative;
-  display: flex;
-  flex-direction: column;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows:
+    var(--cf-rail-height) minmax(0, 1fr) var(--cf-action-band-height) minmax(0, 1fr)
+    var(--cf-rail-height);
   min-height: 0;
   min-width: 0;
   overflow: hidden;
@@ -241,18 +342,34 @@
   align-items: center;
   gap: 12px;
   padding: 8px 20px;
-  min-height: 108px;
-  height: 17%;
-  max-height: 154px;
-  flex-shrink: 0;
+  min-height: 0;
+  grid-column: 1;
+}
+.cf-rail-label,
+.cf-supplies {
+  position: relative;
+  isolation: isolate;
+  text-shadow: 0 1px 2px #000;
+}
+.cf-rail-label::before,
+.cf-supplies::before {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  z-index: -1;
+  inset: -2px -5px;
+  background: #0511229c;
+  border-radius: 12px;
+  filter: blur(7px);
+}
+.cf-supplies button {
+  text-shadow: inherit;
 }
 .cf-player-rail.cf-opponent {
-  height: 14%;
-  max-height: 116px;
+  grid-row: 1;
 }
 .cf-player-rail.cf-own {
-  border-top: 1px solid #80c6e718;
-  background: linear-gradient(0deg, #142b4160, transparent);
+  grid-row: 5;
 }
 .cf-supplies {
   display: flex;
@@ -270,7 +387,7 @@
   width: 52px;
   height: 100%;
   font-size: 9px;
-  color: #8fabc2;
+  color: #c3d6e8;
   background: transparent;
   border: 0;
 }
@@ -332,7 +449,7 @@ button.cf-pile:hover {
   line-height: 1;
 }
 .cf-resources small {
-  color: #7f99b0;
+  color: #c1d6e8;
   font-size: 13px;
   font-weight: 400;
 }
@@ -342,7 +459,7 @@ button.cf-pile:hover {
   text-transform: uppercase;
   letter-spacing: 0.08em;
   grid-column: 2;
-  color: #8fa7bc;
+  color: #bfd3e4;
   margin-top: 2px;
 }
 .cf-hand {
@@ -354,7 +471,7 @@ button.cf-pile:hover {
   justify-content: center;
   align-items: flex-end;
   padding: 0 14px;
-  --hand-width: clamp(84px, 8vw, 126px);
+  --hand-width: clamp(64px, min(7vw, 10dvh), 111px);
 }
 .cf-hand-fan {
   display: flex;
@@ -369,7 +486,7 @@ button.cf-pile:hover {
   min-width: 0;
   height: calc(var(--hand-width) * 1.4);
   transform-origin: calc(var(--hand-width) / 2) bottom;
-  transform: translateY(calc(22px + var(--fan-drop))) rotate(var(--fan-angle));
+  transform: translateY(calc(var(--fan-drop) - 13px)) rotate(calc(var(--fan-angle) * 0.5));
   transition: transform 180ms ease;
 }
 .cf-hand-slot:last-child {
@@ -382,7 +499,7 @@ button.cf-pile:hover {
 .cf-hand-slot:hover,
 .cf-hand-slot:focus-within {
   z-index: 12;
-  transform: translateY(-32px) rotate(0deg) scale(1.5);
+  transform: scale(1.65);
 }
 .cf-resource-row {
   display: flex;
@@ -466,7 +583,7 @@ button.cf-pile:hover {
 .cf-rail-label {
   flex: 0 0 clamp(100px, 10vw, 150px);
   min-width: 0;
-  color: #96b1c9;
+  color: #d7e8f7;
   text-align: right;
   font-size: 11px;
   line-height: 1.2;
@@ -480,16 +597,19 @@ button.cf-pile:hover {
 .cf-rail-label small {
   display: block;
   font-size: 9px;
-  color: #607d98;
+  color: #b7cde0;
   margin-top: 3px;
 }
 .cf-hidden-hand {
-  display: flex;
-  justify-content: center;
-  align-items: center;
+  /* Narrow the gaps between backs when the piles or names need more room. */
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  place-items: center;
+  min-width: 0;
   height: 100%;
   position: relative;
-  padding: 0 12px 9px;
+  padding: 0 35px 9px;
 }
 .cf-hidden-card {
   display: block;
@@ -503,7 +623,7 @@ button.cf-pile:hover {
   box-shadow: 0 4px 10px #0008;
 }
 .cf-hidden-card {
-  transform: translateY(var(--fan-drop)) rotate(var(--fan-angle));
+  transform: translateY(calc(var(--fan-drop) * 0.6 - 4px)) rotate(var(--fan-angle));
   transform-origin: center bottom;
 }
 .cf-hand-count {
@@ -532,15 +652,14 @@ button.cf-pile:hover {
   object-fit: cover;
 }
 .cf-battlefield {
-  --cf-action-band-height: 62px;
+  grid-column: 1;
+  grid-row: 2 / 5;
   position: relative;
-  isolation: isolate;
   z-index: 1;
   min-height: 0;
-  flex: 1;
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--cf-base-width) minmax(0, 1fr);
-  grid-template-rows: minmax(100px, 1fr) var(--cf-action-band-height) minmax(100px, 1fr);
+  grid-template-rows: minmax(0, 1fr) var(--cf-action-band-height) minmax(0, 1fr);
   gap: 8px 14px;
   padding: 4px 18px;
 }
@@ -551,7 +670,6 @@ button.cf-pile:hover {
   grid-column: 1 / -1;
   inset: 0;
   overflow: hidden;
-  border-radius: 13px;
   pointer-events: none;
 }
 .cf-battlefield-skies,
@@ -568,29 +686,30 @@ button.cf-pile:hover {
 .cf-battlefield-skies > svg {
   position: absolute;
   grid-column: 1 / -1;
-  grid-row: 1 / 3;
+  grid-row: 1 / 4;
   inset: 0;
   width: 100%;
   height: 100%;
 }
 /* Keep the first sky opaque beneath the fade to avoid a dark seam. */
 .cf-battlefield-skies > svg + svg {
-  grid-row: 2 / 4;
+  grid-row: 3 / 6;
   mask-image: linear-gradient(to bottom, transparent, #000 var(--cf-action-band-height));
 }
 .cf-battlefield-shade {
   z-index: -1;
-  background: #050c1840;
+  background:
+    linear-gradient(to bottom, #050c18bb, transparent 22%, transparent 78%, #050c18bb), #050c1838;
 }
 .cf-player-battlefield {
   z-index: -2;
 }
 .cf-battlefield-upper {
-  grid-row: 1 / 2;
+  grid-row: 1 / 3;
   mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
 }
 .cf-battlefield-lower {
-  grid-row: 3 / 4;
+  grid-row: 4 / 6;
   mask-image: linear-gradient(to top, #000 calc(100% - 28px), transparent);
 }
 .cf-player-battlefield > svg {
@@ -604,18 +723,6 @@ button.cf-pile:hover {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  border: 1px solid #5c87a329;
-  border-radius: 13px 4px 13px 4px;
-  background: #12233728;
-  overflow: hidden;
-}
-.cf-arena.cf-opponent {
-  border-top-color: #d3796b45;
-  background: linear-gradient(180deg, #702d2614, #12233718 45%);
-}
-.cf-arena.cf-own {
-  border-bottom-color: #65c9e045;
-  background: linear-gradient(0deg, #176f8c17, #12233718 45%);
 }
 .cf-arena-cards {
   min-height: 0;
@@ -625,19 +732,10 @@ button.cf-pile:hover {
   align-items: center;
   align-content: safe center;
   justify-content: safe center;
-  gap: 22px 16px;
-  padding: 9px 12px 16px;
+  gap: 20px 16px;
+  padding: 15px 14px;
   overflow: auto;
   scrollbar-width: thin;
-}
-.cf-empty-arena {
-  color: #65869e13;
-  margin: auto;
-}
-.cf-empty-arena svg {
-  width: 57px;
-  height: 57px;
-  stroke-width: 0.6;
 }
 .cf-unit-stack {
   position: relative;
@@ -874,33 +972,46 @@ button.cf-pile:hover {
   display: none;
 }
 .cf-command {
+  --cf-command-gap: 5px;
+  container-type: size;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 5px;
+  gap: var(--cf-command-gap);
   padding: 5px 4px;
   min-height: 0;
 }
 .cf-command-slot {
+  /* Reserve the visible Fortify strips before fitting the leader and base. */
+  --cf-upgrade-step: min(23cqw, 24cqh / max(1, var(--upgrade-count)));
+  --cf-command-card-height: calc(
+    (100cqh - var(--cf-command-gap) - var(--upgrade-count) * var(--cf-upgrade-step)) / 2
+  );
   min-height: 0;
   display: flex;
+  align-items: center;
   justify-content: center;
 }
 .cf-command-slot .cf-card {
-  max-height: calc((100dvh - 370px) / 4);
+  max-height: var(--cf-command-card-height);
   width: auto;
   max-width: 100%;
 }
-/* Let the marker straddle the corner without reducing the card area. */
-.cf-ground {
-  overflow: visible;
+/* Fit both cards to the available column. Reserve the same 7:5 rectangle
+   before the art loads so a placeholder cannot collapse during animation. */
+.cf-command-slot .cf-card-landscape {
+  width: min(100%, var(--cf-command-card-height) * 7 / 5);
+  margin-inline: auto;
 }
-.cf-ground > .cf-arena-cards {
-  border-radius: inherit;
+.cf-command-slot .cf-card-landscape .cf-card-art,
+.cf-pile-cards .cf-card-art {
+  position: absolute;
+  inset: 0;
 }
+/* Keep the flag clear of the token row without reserving any arena space. */
 .cf-initiative-slot {
   position: absolute;
-  top: -9px;
+  top: -12px;
   right: -3px;
   max-width: 100%;
   z-index: 5;
@@ -908,22 +1019,18 @@ button.cf-pile:hover {
 }
 .cf-opponent .cf-initiative-slot {
   top: auto;
-  bottom: -9px;
+  bottom: -12px;
 }
 .cf-initiative {
   display: flex;
   gap: 5px;
   align-items: center;
-  padding: 3px 6px;
+  padding: 2px 6px;
   border: 1px solid #536675;
   background: linear-gradient(135deg, #22313df5, #14202cf5);
   border-radius: 6px;
   color: #a6bac8;
   box-shadow: 0 2px 6px #0004;
-  transform-origin: top right;
-}
-.cf-opponent .cf-initiative {
-  transform-origin: bottom right;
 }
 .cf-initiative > svg {
   width: 18px;
@@ -937,7 +1044,6 @@ button.cf-pile:hover {
 .cf-initiative-label {
   display: flex;
   flex-direction: column;
-  gap: 1px;
 }
 .cf-initiative strong {
   font-size: 9px;
@@ -964,13 +1070,9 @@ button.cf-pile:hover {
   background: #422c10;
   color: #ffe69b;
 }
+/* Pulse the glow so the label stays inside the corner throughout the animation. */
 @keyframes cf-initiative-claimed {
-  0%,
-  100% {
-    transform: scale(1);
-  }
   40% {
-    transform: scale(1.06);
     box-shadow:
       0 0 30px #ffd15ac0,
       0 0 0 4px #ffd15a40;
@@ -983,17 +1085,52 @@ button.cf-pile:hover {
   justify-content: center;
   gap: 6px;
   width: 100%;
-  min-height: 48px;
+  min-height: min(48px, var(--cf-command-card-height));
+  max-height: var(--cf-command-card-height);
   aspect-ratio: 7 / 5;
   border: 1px dashed #48667e;
   border-radius: 6px;
   font-size: 10px;
   color: #7094ad;
   text-align: center;
+  line-height: 1.3;
 }
 .cf-deployed small {
   font-size: 8px;
   padding: 0 5px;
+}
+@media (max-width: 600px) {
+  .cf-deployed small {
+    display: none;
+  }
+  .cf-deployed {
+    font-size: 8px;
+    gap: 4px;
+  }
+}
+@container (max-height: 140px) {
+  .cf-deployed {
+    font-size: 8px;
+    gap: 1px;
+  }
+  .cf-deployed small {
+    display: none;
+  }
+}
+@container (max-height: 72px) {
+  .cf-deployed {
+    line-height: 1.05;
+  }
+  .cf-deployed svg {
+    display: none;
+  }
+  .cf-command-slot .cf-card-landscape .cf-damage {
+    min-width: 16px;
+    min-height: 16px;
+    padding: 1px 2px;
+    font-size: 13px;
+    line-height: 1;
+  }
 }
 .cf-action-band {
   position: relative;
@@ -1017,7 +1154,7 @@ button.cf-pile:hover {
   border-color: #54a7b352;
   background: linear-gradient(90deg, #0e2633e6, #0b1727ef);
 }
-.cf-battlefield:has(.cf-battlefield-skies) .cf-action-band {
+.cf-table:has(.cf-battlefield-skies) .cf-action-band {
   justify-self: center;
   align-self: center;
   width: fit-content;
@@ -1026,7 +1163,7 @@ button.cf-pile:hover {
   background: #09132280;
   backdrop-filter: blur(8px);
 }
-.cf-battlefield:has(.cf-battlefield-skies) .cf-action-band.cf-your-choice {
+.cf-table:has(.cf-battlefield-skies) .cf-action-band.cf-your-choice {
   background: linear-gradient(90deg, #0e263380, #0b172780);
 }
 .cf-action-hint,
@@ -1142,19 +1279,70 @@ button.cf-pile:hover {
   font-size: 11px;
   text-decoration: underline;
 }
-.cf-table-help {
-  z-index: 1;
-  flex-shrink: 0;
-  margin: 0;
-  padding: 3px 10px 7px;
-  text-align: center;
-  color: #658299;
-  font-size: 9px;
+/* The art crop is scoped to arena units. The hand, previews, inspection,
+   piles and landscape cards all retain their printed proportions. */
+.cf-arena {
+  --cf-unit-height: calc(var(--cf-card-width) * 1.05);
+  --cf-upgrade-step: max(14px, calc(var(--cf-card-width) * 0.24));
 }
-.cf-table-help span {
-  margin: 0 8px;
-  opacity: 0.4;
+.cf-arena .cf-card-unit {
+  aspect-ratio: 1 / 1.05;
+  height: var(--cf-unit-height);
 }
+.cf-arena .cf-card-unit .cf-card-art img {
+  object-fit: cover;
+  object-position: center top;
+}
+.cf-arena .cf-attached-stack {
+  display: flex;
+  flex-direction: column;
+}
+.cf-arena .cf-upgrade-underlay .cf-card {
+  height: var(--cf-unit-height);
+}
+.cf-arena .cf-captured {
+  top: auto;
+  bottom: calc(var(--upgrade-count) * var(--cf-upgrade-step));
+  height: var(--cf-unit-height);
+}
+.cf-arena .cf-captive-slot {
+  top: calc(var(--captive-index) * 9px - var(--cf-card-width) * 0.18);
+}
+.cf-arena .cf-stat {
+  height: clamp(18px, calc(var(--cf-card-width) * 0.29), 26px);
+  min-width: clamp(17px, calc(var(--cf-card-width) * 0.27), 25px);
+  padding-inline: 2px;
+  font-size: clamp(13px, calc(var(--cf-card-width) * 0.22), 20px);
+}
+.cf-arena .cf-card-unit > .cf-damage {
+  right: -5px;
+  bottom: max(17px, calc(var(--cf-card-width) * 0.29));
+  min-width: 18px;
+  min-height: 18px;
+  padding: 0 3px;
+  font-size: clamp(12px, calc(var(--cf-card-width) * 0.18), 16px);
+}
+.cf-unit-tokens {
+  order: -1;
+  display: flex;
+  gap: 2px;
+  justify-content: center;
+  flex-wrap: wrap;
+  margin-inline: -6px;
+}
+.cf-unit-tokens:not(:empty) {
+  margin-bottom: -4px;
+}
+.cf-attached-stack:has(.cf-sentinel) .cf-unit-tokens:not(:empty) {
+  margin-bottom: 11px;
+}
+.cf-unit-tokens > .cf-token-overlay {
+  position: relative;
+}
+.cf-log-body {
+  grid-area: 2 / 2;
+}
+.cf-log-body,
 .cf-log-rail {
   display: flex;
   flex-direction: column;
@@ -1167,7 +1355,7 @@ button.cf-pile:hover {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 18px 17px;
+  padding: 12px 16px;
   border-bottom: 1px solid #4b6b8333;
 }
 .cf-log-heading > span {
@@ -1236,20 +1424,6 @@ button.cf-pile:hover {
   color: #93d4e3;
   text-decoration-color: #5aa1b3;
 }
-.cf-log-footer {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 15px 16px;
-  border-top: 1px solid #4b6b832e;
-  color: #617e97;
-  font-size: 8px;
-  letter-spacing: 0.13em;
-}
-.cf-log-footer > span:last-child {
-  margin-left: auto;
-  font-size: 7px;
-}
 .cf-scheduled {
   margin: 0 16px 12px;
   color: #90a8bf;
@@ -1286,32 +1460,16 @@ button.cf-pile:hover {
   padding: 14px;
 }
 @media (min-width: 1700px) {
-  .cf-match {
-    grid-template-columns: minmax(0, 1fr) 300px;
-  }
   .cf-arena-cards {
     gap: 25px;
   }
 }
 @media (max-height: 760px) and (min-width: 901px) {
-  .cf-player-rail {
-    min-height: 82px;
-  }
-  .cf-player-rail.cf-own {
-    max-height: 113px;
-  }
   .cf-table {
-    --cf-card-width: 80px;
     --cf-base-width: 105px;
-  }
-  .cf-command-slot .cf-card {
-    max-height: calc((100dvh - 295px) / 4);
   }
 }
 @media (max-width: 1150px) {
-  .cf-match {
-    grid-template-columns: minmax(0, 1fr) 225px;
-  }
   .cf-player-rail {
     gap: 8px;
     padding-inline: 12px;
@@ -1336,63 +1494,104 @@ button.cf-pile:hover {
   .cf-header-phase {
     max-width: 150px;
   }
-  .cf-header .cf-connection {
+}
+@media (max-width: 900px), (max-width: 1000px) and (max-height: 500px) {
+  .cf-board {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cf-board > .cf-log-rail {
+    grid-area: 1 / 1;
+    border-left: 0;
+  }
+  .cf-table,
+  .cf-board-unavailable {
+    grid-area: 2 / 1;
+  }
+  .cf-log-body {
     display: none;
+  }
+  .cf-log-toggle {
+    display: inline-flex;
+  }
+  .cf-live-header {
+    --cf-tool-size: clamp(30px, 9.5vw, 40px);
+    grid-row: 1;
+    grid-template-columns: minmax(0, 1fr);
+    padding: 5px 8px;
+    gap: 5px;
+  }
+  .cf-game-identity {
+    display: flex;
+    gap: 8px;
+  }
+  .cf-live-header .cf-connection {
+    margin-left: auto;
+  }
+  .cf-live-header .cf-header-controls {
+    gap: 2px;
+  }
+  .cf-live-header .cf-header-phase {
+    font-size: 10px;
+  }
+  .cf-live-header .cf-wordmark {
+    font-size: 11px;
+  }
+  .cf-live-header .cf-header-logo {
+    width: 32px;
+    height: 20px;
+  }
+}
+@media (min-width: 640px) and (max-width: 900px),
+  (min-width: 540px) and (max-width: 1000px) and (max-height: 500px) {
+  .cf-live-header {
+    grid-template-columns: 1fr auto;
+    --cf-tool-size: 36px;
+    gap: 9px;
+  }
+  .cf-live-header .cf-header-controls {
+    gap: 3px;
+  }
+  .cf-live-header .cf-connection {
+    margin-left: 0;
+  }
+}
+@media (min-width: 540px) and (max-width: 639px) and (max-height: 500px) {
+  .cf-live-header .cf-game-identity {
+    display: grid;
+    gap: 1px 5px;
+  }
+  .cf-live-header .cf-wordmark small {
+    margin-top: 1px;
+  }
+}
+@media (max-width: 380px) {
+  .cf-live-header {
+    padding-inline: 5px;
+  }
+  .cf-live-header .cf-toolbar-utilities .cf-toolbar-button:not(.cf-toolbar-icon) {
+    padding-inline: 3px;
+  }
+  .cf-live-header .cf-game-identity {
+    gap: 5px;
+  }
+  .cf-live-header .cf-connection {
+    gap: 3px;
+    font-size: 9px;
   }
 }
 @media (max-width: 900px) {
-  .cf-match {
-    grid-template-columns: minmax(0, 1fr);
-    position: relative;
-  }
-  .cf-log-rail {
-    display: none;
-  }
-  .cf-log-open {
-    display: flex;
-    position: absolute;
-    z-index: 20;
-    inset: 0 0 0 auto;
-    width: min(310px, 90vw);
-    box-shadow: -20px 0 60px #000b;
-  }
-  .cf-log-toggle,
-  .cf-log-close {
-    display: inline-flex;
-  }
   .cf-table {
-    --cf-card-width: clamp(62px, 10vw, 100px);
+    --cf-card-width: clamp(53px, 8vw, 74px);
     --cf-base-width: clamp(80px, 14vw, 122px);
-  }
-  .cf-header {
-    padding-inline: 12px;
-    flex-wrap: wrap;
   }
   .cf-header-controls {
     flex-basis: 100%;
     max-width: none;
   }
-  .cf-connection {
-    display: none;
-  }
-  .cf-command-slot .cf-card {
-    max-height: calc((100dvh - 340px) / 4);
-  }
 }
 @media (max-width: 600px) {
   .cf-game {
     min-height: 480px;
-  }
-  .cf-header {
-    min-height: 48px;
-    gap: 5px;
-    padding: 5px 9px;
-  }
-  .cf-header > div:first-child {
-    gap: 8px;
-  }
-  .cf-header > div:first-child > svg {
-    width: 16px;
   }
   .cf-header-logo {
     width: 34px;
@@ -1427,9 +1626,6 @@ button.cf-pile:hover {
   .cf-toolbar-undo {
     padding-inline: 8px;
   }
-  .cf-control-label {
-    display: none;
-  }
   .cf-reveal-toggle {
     font-size: 8px;
     max-width: 93px;
@@ -1439,18 +1635,7 @@ button.cf-pile:hover {
     display: none;
   }
   .cf-table {
-    --cf-card-width: 63px;
-    --cf-base-width: 76px;
-  }
-  .cf-player-rail {
-    height: 116px;
-    min-height: 95px;
-    gap: 5px;
-    padding: 7px;
-  }
-  .cf-player-rail.cf-opponent {
-    height: 90px;
-    min-height: 80px;
+    --cf-rail-height: clamp(70px, 13%, 102px);
   }
   .cf-supplies {
     gap: 6px;
@@ -1495,7 +1680,7 @@ button.cf-pile:hover {
     max-height: 69px;
   }
   .cf-hidden-hand {
-    padding-inline: 17px;
+    padding-inline: 22px;
   }
   .cf-hand-count {
     font-size: 7px;
@@ -1504,23 +1689,7 @@ button.cf-pile:hover {
   .cf-battlefield {
     gap: 5px;
     padding: 2px 5px;
-    grid-template-rows: minmax(100px, 1fr) var(--cf-action-band-height) minmax(100px, 1fr);
-  }
-  .cf-arena {
-    border-radius: 7px;
-  }
-  .cf-arena h2 {
-    padding: 6px;
-    gap: 4px;
-    font-size: 6px;
-    letter-spacing: 0;
-  }
-  .cf-arena h2 svg {
-    width: 9px;
-    height: 9px;
-  }
-  .cf-arena h2 small {
-    display: none;
+    grid-template-rows: minmax(0, 1fr) var(--cf-action-band-height) minmax(0, 1fr);
   }
   .cf-arena-cards {
     padding: 10px 8px;
@@ -1528,9 +1697,6 @@ button.cf-pile:hover {
   }
   .cf-command {
     padding-inline: 2px;
-  }
-  .cf-command-slot .cf-card {
-    max-height: 61px;
   }
   .cf-stat {
     min-width: 19px;
@@ -1611,14 +1777,6 @@ button.cf-pile:hover {
   .cf-waiting small {
     font-size: 8px;
   }
-  .cf-table-help {
-    font-size: 7px;
-    white-space: nowrap;
-    padding-bottom: 4px;
-  }
-  .cf-table-help span {
-    margin: 0 3px;
-  }
   .cf-choice-cards .cf-card {
     width: 53px;
   }
@@ -1649,29 +1807,19 @@ button.cf-pile:hover {
   }
 }
 
-/* The positioning wrapper is also transparent to clicks; a large preview must
-   never cover an adjacent legal target. */
-[data-radix-popper-content-wrapper]:has(> .cf-preview) {
-  pointer-events: none;
+/* Inside a modal, Radix sets inline pointer events on the hover layer.
+   Keep the preview and its positioning wrapper transparent to clicks. */
+[data-radix-popper-content-wrapper]:has(> .cf-preview),
+.cf-preview,
+.cf-preview * {
+  pointer-events: none !important;
 }
 
 .cf-log-entries > p {
   line-height: 1.65;
 }
-.cf-deployed {
-  line-height: 1.3;
-}
 .cf-prompt p {
   line-height: 1.5;
-}
-@media (max-width: 600px) {
-  .cf-deployed small {
-    display: none;
-  }
-  .cf-deployed {
-    font-size: 8px;
-    gap: 4px;
-  }
 }
 
 .cf-mobile-log {
@@ -1701,14 +1849,6 @@ button.cf-pile:hover {
     gap: 6px;
     min-height: 0;
     padding: 4px 8px;
-  }
-  .cf-player-rail.cf-own {
-    height: 110px;
-    max-height: 110px;
-  }
-  .cf-player-rail.cf-opponent {
-    height: 82px;
-    max-height: 82px;
   }
   .cf-supplies {
     display: grid;
@@ -1753,11 +1893,11 @@ button.cf-pile:hover {
   .cf-hand {
     flex-basis: 0;
     height: 100%;
-    --hand-width: 72px;
+    --hand-width: clamp(54px, 7.8dvh, 68px);
     padding-inline: 14px;
   }
   .cf-hand-slot {
-    transform: translateY(calc(8px + var(--fan-drop))) rotate(var(--fan-angle));
+    transform: translateY(calc(var(--fan-drop) - 12px)) rotate(var(--fan-angle));
   }
   .cf-hand-slot:hover,
   .cf-hand-slot:focus-within {
@@ -1766,18 +1906,15 @@ button.cf-pile:hover {
   .cf-hidden-hand {
     margin-inline: auto;
   }
-  .cf-table-help {
-    display: none;
-  }
 }
 @media (max-width: 600px) {
   .cf-table {
-    --cf-card-width: clamp(44px, 12vw, 60px);
+    --cf-card-width: clamp(42px, 11.6vw, 57px);
     --cf-base-width: 60px;
   }
   .cf-arena-cards {
-    padding: 10px 6px;
-    gap: 16px 9px;
+    padding: 12px 8px;
+    gap: 16px 13px;
   }
   .cf-unit-stack {
     padding-right: 0;
@@ -1786,9 +1923,6 @@ button.cf-pile:hover {
     min-width: 16px;
     height: 19px;
     font-size: 14px;
-  }
-  .cf-command-slot .cf-card {
-    max-height: 53px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1895,7 +2029,10 @@ button.cf-pile:hover {
   width: auto;
 }
 .cf-opponent .cf-hand {
-  --hand-width: 68px;
+  --hand-width: min(68px, 9.5dvh);
+}
+.cf-opponent .cf-hand-fan {
+  align-items: flex-start;
 }
 .cf-opponent .cf-hand-slot {
   transform: translateY(var(--fan-drop)) rotate(var(--fan-angle));
@@ -1960,47 +2097,40 @@ button.cf-pile:hover {
 .cf-attached-stack {
   position: relative;
   width: var(--cf-card-width, 100px);
-  padding-bottom: calc(var(--upgrade-count) * var(--cf-card-width, 100px) * 0.23);
+  padding-bottom: calc(var(--upgrade-count) * var(--cf-upgrade-step));
   isolation: isolate;
 }
 .cf-base-upgrades {
-  --cf-card-width: var(--cf-base-width);
+  --cf-card-width: min(100cqw, var(--cf-command-card-height) * 7 / 5);
+  min-width: 0;
+}
+.cf-base-upgrades .cf-upgrade-underlay .cf-card {
+  height: calc(var(--cf-card-width) * 5 / 7);
 }
 .cf-upgrade-underlay {
   position: absolute;
-  inset: calc(var(--upgrade-index) * var(--cf-card-width, 100px) * 0.23) 0 auto;
+  inset: auto 0 calc((var(--upgrade-count) - var(--upgrade-index)) * var(--cf-upgrade-step));
   z-index: calc(0 - var(--upgrade-index));
 }
 .cf-upgrade-underlay .cf-card {
   width: 100%;
+}
+.cf-upgrade-underlay img {
+  object-fit: cover;
+  object-position: center bottom;
 }
 .cf-host-card {
   position: relative;
   z-index: 1;
 }
 .cf-token-overlay {
-  position: absolute;
   z-index: 6;
 }
-.cf-overlay-shield {
-  top: calc(var(--cf-card-width, 100px) * 1.4 - 55px);
-  right: -8px;
-}
-.cf-overlay-advantage {
-  top: calc(var(--cf-card-width, 100px) * 1.4 - 55px);
-  left: -8px;
-}
-.cf-overlay-experience,
-.cf-overlay-weakness {
-  top: calc(var(--cf-card-width, 100px) * 1.4 - 55px);
+.cf-base-upgrades > .cf-token-overlay {
+  position: absolute;
+  bottom: -5px;
   left: 50%;
   translate: -50% 0;
-}
-.cf-overlay-experience:has(+ .cf-overlay-weakness) {
-  translate: -100% 0;
-}
-.cf-overlay-experience + .cf-overlay-weakness {
-  translate: 5% 0;
 }
 .cf-token-overlay .cf-card.cf-token {
   display: flex;
@@ -2088,6 +2218,7 @@ button.cf-pile:hover {
   place-items: center;
   width: 33px;
   height: 33px;
+  max-height: none;
   min-width: 0;
   border-radius: 50%;
   background: #16639c !important;
@@ -2137,12 +2268,15 @@ button.cf-pile:hover {
   }
   .cf-card-landscape .cf-damage {
     min-width: 25px;
+    padding-inline: 3px;
   }
   .cf-damage {
     right: 18px;
   }
+}
+@media (max-width: 900px) {
   .cf-force-over-base {
-    right: -6px;
+    right: -17px;
   }
   .cf-force-over-base .cf-card.cf-token {
     width: 26px;
@@ -2287,9 +2421,6 @@ button.cf-pile:hover {
   }
   .cf-undo-label {
     display: none;
-  }
-  .cf-toolbar-utilities .cf-toolbar-button:not(.cf-toolbar-icon) {
-    padding-inline: 8px;
   }
 }
 @media (max-width: 350px) {
@@ -2728,6 +2859,7 @@ button.cf-pile:hover {
   min-width: 44px;
   min-height: 44px;
 }
+.cf-pile[data-available='true'],
 .cf-resources[data-available='true'] {
   outline: 1px solid #62c8d0;
   background: #174453;
@@ -2750,18 +2882,11 @@ button.cf-pile:hover {
   height: 12px;
 }
 @media (max-width: 600px), (max-width: 1000px) and (max-height: 500px) {
-  /* A separate row above HP keeps damage clear of wide power/HP values. */
-  .cf-card:has(> .cf-power) > .cf-damage {
-    right: -5px;
-    bottom: 17px;
-    min-width: 16px;
-    min-height: 16px;
-    height: auto;
-    padding: 0 2px;
-    font-size: 11px;
+  .cf-arena .cf-sentinel {
+    padding: 1px 3px;
   }
-  .cf-attached-stack:has(.cf-host-card > .cf-card > .cf-damage) > .cf-token-overlay {
-    top: calc(var(--cf-card-width) * 1.4 - 63px);
+  .cf-arena .cf-sentinel > span {
+    display: none;
   }
   .cf-token-overlay .cf-card.cf-token {
     min-width: 19px;
@@ -2772,30 +2897,30 @@ button.cf-pile:hover {
     width: 13px;
     height: 13px;
   }
-  .cf-overlay-shield,
-  .cf-overlay-advantage,
-  .cf-overlay-experience,
-  .cf-overlay-weakness {
-    top: calc(var(--cf-card-width) * 1.4 - 43px);
-  }
   .cf-card-markers > span {
     width: 19px;
     height: 19px;
+  }
+  .cf-initiative {
+    gap: 3px;
+    padding: 1px 4px;
+  }
+  .cf-initiative > svg {
+    width: 16px;
+    height: 16px;
+    padding: 2px;
+  }
+  .cf-initiative strong {
+    line-height: 9px;
+  }
+  .cf-initiative small {
+    line-height: 8px;
   }
 }
 /* Short landscape screens keep both arenas and hands inside the viewport. */
 @media (max-width: 1000px) and (max-height: 500px) {
   .cf-game {
     min-height: 0;
-  }
-  .cf-match {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .cf-log-rail {
-    display: none;
-  }
-  .cf-log-toggle {
-    display: inline-flex;
   }
   .cf-header {
     flex-wrap: nowrap;
@@ -2812,13 +2937,10 @@ button.cf-pile:hover {
     font-size: 9px;
   }
   .cf-table {
-    --cf-card-width: 48px;
+    --cf-card-width: 41px;
+    --cf-action-band-height: 48px;
+    --cf-rail-height: 54px;
     --cf-base-width: 68px;
-  }
-  .cf-player-rail.cf-own,
-  .cf-player-rail.cf-opponent {
-    height: 54px;
-    max-height: 54px;
   }
   .cf-supplies {
     display: flex;
@@ -2828,31 +2950,62 @@ button.cf-pile:hover {
     font-size: 8px;
   }
   .cf-hand {
-    --hand-width: 44px;
+    --hand-width: 34px;
+    padding-block: 0;
+  }
+  .cf-hand-slot {
+    transform: translateY(calc(var(--fan-drop) * 0.4 - 5px)) rotate(var(--fan-angle));
   }
   .cf-hand-fan {
     width: min(100%, calc(var(--fan-count) * 26px + 35px));
   }
+  .cf-hidden-hand {
+    padding-inline: 14px;
+  }
   .cf-hidden-card {
-    width: 33px;
     max-height: 46px;
-    margin-inline: -9px;
+    margin-inline: -6px;
   }
   .cf-battlefield {
-    --cf-action-band-height: 48px;
-    grid-template-rows: minmax(0, 1fr) var(--cf-action-band-height) minmax(0, 1fr);
     gap: 4px 8px;
   }
+  .cf-initiative {
+    padding-block: 0;
+  }
+  .cf-initiative > svg {
+    width: 12px;
+    height: 12px;
+    padding: 1px;
+  }
+  .cf-initiative-label {
+    flex-direction: row;
+    align-items: center;
+    gap: 3px;
+  }
+  .cf-initiative strong {
+    font-size: 10px;
+    letter-spacing: normal;
+    text-transform: none;
+  }
   .cf-arena-cards {
-    padding: 5px 10px 8px;
+    padding: 3px 10px 4px;
     gap: 12px;
+  }
+  .cf-arena {
+    --cf-upgrade-step: 11px;
+  }
+  .cf-unit-stack {
+    padding-bottom: 1px;
+  }
+  .cf-unit-stack:has(.cf-unit-tokens:not(:empty)) {
+    padding-inline: 9px;
+  }
+  .cf-unit-tokens {
+    margin-inline: -13px;
   }
   .cf-command {
     padding: 0;
-    gap: 2px;
-  }
-  .cf-command-slot .cf-card {
-    max-height: 31px;
+    --cf-command-gap: 2px;
   }
   .cf-card-landscape .cf-damage {
     min-width: 20px;
@@ -2861,7 +3014,7 @@ button.cf-pile:hover {
     padding: 1px 3px;
   }
   .cf-force-over-base {
-    right: 0;
+    right: -8px;
   }
   .cf-force-over-base .cf-card.cf-token {
     width: 23px;
@@ -3000,6 +3153,103 @@ button.cf-pile:hover {
   border-color: currentColor;
 }
 
+/* Only the artwork overlaps. The exposed edge and count form a separate
+   button so the whole discard face still opens its own pile. */
+.cf-discard-column {
+  display: contents;
+}
+.cf-supplies[data-purged='true'] .cf-discard-column {
+  --cf-stack-width: clamp(36px, (100cqh - 24px) * 5 / 7, 59px);
+  container-type: size;
+  display: grid;
+  grid-template: minmax(0, 1fr) 24px / minmax(0, 1fr);
+  justify-items: center;
+  width: 52px;
+  height: 100%;
+  max-height: 107px;
+  isolation: isolate;
+}
+.cf-discard-column .cf-pile {
+  border-radius: 5px;
+}
+.cf-supplies[data-purged='true'] .cf-discard-column .cf-pile {
+  position: relative;
+  width: max(100%, var(--cf-stack-width));
+}
+.cf-supplies[data-purged='true'] .cf-discard {
+  z-index: 1;
+}
+.cf-supplies[data-purged='true'] .cf-discard .cf-pile-art {
+  display: flex;
+  width: var(--cf-stack-width);
+  height: 100%;
+  max-height: none;
+  box-shadow: 0 2px 3px #010613;
+}
+.cf-supplies[data-purged='true'] .cf-discard img {
+  object-fit: cover;
+  object-position: top;
+}
+.cf-supplies[data-purged='true'] .cf-discard > span:last-child,
+.cf-purge > span:last-child {
+  position: absolute;
+  bottom: 0;
+  padding: 1px;
+  background: #051122eb;
+  border-radius: 4px;
+  font-size: 9px;
+  line-height: 1.15;
+}
+.cf-purge {
+  color: #efddee;
+}
+.cf-purge-art {
+  position: absolute;
+  bottom: 12px;
+  width: var(--cf-stack-width);
+  aspect-ratio: 7 / 5;
+  pointer-events: none;
+  overflow: hidden;
+  border-radius: 4px;
+  background: #291d33;
+  box-shadow:
+    0 0 0 1px #e8baecaa,
+    2px 2px 0 #38274f;
+}
+.cf-purge-art .cf-purge-face {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: calc(100% * 5 / 7);
+  height: 140%;
+  max-height: none;
+  transform: translate(-50%, -50%) rotate(90deg);
+}
+.cf-purge > span:last-child {
+  background: #241531ee;
+}
+.cf-purge b {
+  margin-left: 1px;
+  color: #fff;
+}
+.cf-purge:hover .cf-purge-art,
+.cf-purge:focus-visible .cf-purge-art {
+  box-shadow: 0 0 0 2px #efbbff;
+}
+.cf-purge-choice {
+  display: grid;
+  gap: 5px;
+  justify-items: center;
+  font-size: 11px;
+  color: #daedfc;
+  white-space: nowrap;
+}
+.cf-event-warning {
+  display: block;
+  color: #ffd99c;
+  font-weight: 600;
+}
+
 @media (max-width: 600px), (max-width: 1000px) and (max-height: 500px) {
   .cf-rail-label {
     flex-basis: 94px;
@@ -3007,6 +3257,23 @@ button.cf-pile:hover {
   }
   .cf-rail-label small {
     font-size: 8px;
+  }
+  .cf-supplies[data-purged='true'] {
+    display: grid;
+    grid-template-columns: auto auto;
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+    height: 100%;
+    min-height: 50px;
+    max-height: 88px;
+    gap: 2px 5px;
+  }
+  .cf-supplies[data-purged='true'] .cf-discard-column {
+    --cf-stack-width: 46px;
+    grid-row: 1 / -1;
+    width: var(--cf-stack-width);
+  }
+  .cf-supplies[data-purged='true'] .cf-resources {
+    grid-column: 2;
   }
   .cf-hand-reveal {
     font-size: 9px;

@@ -5,6 +5,7 @@ export const cadBaneStillFasterThanYou = {
   cardId: 'cad-bane--still-faster-than-you',
   name: 'Cad Bane, Still Faster than You',
   kind: 'leader',
+  unique: true,
   aspects: ['Aggression', 'Villainy'],
   traits: ['Underworld', 'Bounty Hunter'],
   printedCost: 6,

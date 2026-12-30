@@ -1,3 +1,4 @@
+import { currentQueries, inPlayCards } from './queries.ts';
 import { attackDefenders, inCombat } from './combat.ts';
 import { instanceDefinition } from './instance-definition.ts';
 import type { CatalogContext } from '../cards/catalog.ts';
@@ -10,7 +11,7 @@ import { evaluate } from './evaluation.ts';
 import { namedAbilityLoss } from './naming.ts';
 import { canAffectWithAbility } from './protection.ts';
 import { cardTraits } from './attributes.ts';
-import { abilityOrigins } from './effective-abilities.ts';
+import { abilityOrigins, readAbilityOrigins } from './effective-abilities.ts';
 import { abilitySources, collectTriggers } from './triggers.ts';
 import type { AbilityOrigin } from './model.ts';
 import type { Evaluation } from './evaluation.ts';
@@ -32,14 +33,24 @@ export function isUnit(state: CatalogContext, card: CardInstance): boolean {
   );
 }
 export function attachedUpgrades(state: GameState, unit: CardInstance): CardInstance[] {
-  const candidates = isArena(unit.zone)
-    ? state[unit.zone].map(id => instance(state, id))
-    : Object.values(state.cards);
-  return candidates.filter(
-    card =>
+  const cache = currentQueries(state);
+  const known = cache?.attachments?.get(unit);
+  if (known) return known;
+  const upgrades: CardInstance[] = [];
+  function collect(card: CardInstance) {
+    if (
       card.attachedTo?.instanceId === unit.instanceId &&
-      card.attachedTo.incarnation === unit.incarnation,
-  );
+      card.attachedTo.incarnation === unit.incarnation
+    )
+      upgrades.push(card);
+  }
+  if (isArena(unit.zone)) {
+    for (const id of state[unit.zone]) collect(instance(state, id));
+  } else {
+    for (const card of inPlayCards(state)) collect(card);
+  }
+  if (cache) (cache.attachments ??= new Map()).set(unit, upgrades);
+  return upgrades;
 }
 export function unitStats(state: GameState, unit: CardInstance, evaluation?: Evaluation) {
   let { power, hp } = printedUnitStats(state, unit, evaluation);
@@ -54,7 +65,7 @@ export function unitStats(state: GameState, unit: CardInstance, evaluation?: Eva
         `host-modifier:${upgrade.instanceId}:${upgrade.incarnation}:${index}`,
         next => {
           if (
-            !abilityOrigins(state, upgrade, next).some(o => o.id === 'self' && !o.suppressed) ||
+            !readAbilityOrigins(state, upgrade, next).some(o => o.id === 'self' && !o.suppressed) ||
             !conditionMatches(
               state,
               upgrade.controller,

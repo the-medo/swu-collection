@@ -1,4 +1,5 @@
-import { supportsHandReveal } from '../engine/release.ts';
+import { withQueries } from '../engine/queries.ts';
+import { supportsHandReveal, supportsEngine } from '../engine/release.ts';
 import { instanceDefinition } from '../engine/instance-definition.ts';
 import { unitDefeatChoice } from '../engine/unit-defeat.ts';
 import { cardMarkers } from './card-markers.ts';
@@ -25,12 +26,38 @@ import { isUnit, unitStats, unitKeywords } from '../engine/attachments.ts';
 import { decisionForPlayer, resourcePlan } from '../engine/resource-plans.ts';
 import { triggerDefinitions } from '../engine/triggers.ts';
 import { deployCondition, hitPoints, unitProfile } from '../engine/abilities.ts';
-import { cardDefinition } from '../cards/catalog.ts';
+import { cardDefinition, catalogFor } from '../cards/catalog.ts';
 import type { ActionDefinition } from '../cards/definition.ts';
 import { IllegalInput } from '../engine/model.ts';
 import type { CardInstance, CardReference, EngineInput, GameState } from '../engine/model.ts';
 import { instance } from '../engine/state.ts';
 import type { GameView, ViewCommand, VisibleCard } from '../view/types.ts';
+
+// A card name ignores subtitles. Choose one public ID per title in a stable
+// order, independent of both players' decks and of JSONB object key ordering.
+function nameChoices(state: GameState) {
+  const { titles } = catalogFor(state).data;
+  const choices = new Map<string, string>();
+  for (const id of Object.keys(titles).sort()) {
+    const title = titles[id]!;
+    if (!choices.has(title)) choices.set(title, id);
+  }
+  return [...choices];
+}
+
+// Old journal hashes include an unredacted public hand-to-deck fact. A
+// historical view still has to conceal that identity. Detect the effect on
+// the pinned definition so public moves from discard or play remain visible.
+function returnsFromHand(value: unknown): boolean {
+  if (!value || typeof value !== 'object') return false;
+  const effect = value as { kind?: string; from?: string; to?: string };
+  return (
+    (effect.kind === 'move-card' &&
+      effect.from === 'hand' &&
+      (effect.to === 'deck-top' || effect.to === 'deck-bottom')) ||
+    Object.values(value).some(returnsFromHand)
+  );
+}
 
 export type Viewer =
   | { role: 'player'; playerId: string; showRevealedHands?: boolean }
@@ -180,6 +207,10 @@ export class Projector {
   }
 
   project(state: GameState): GameView {
+    return withQueries(state, () => this.projectView(state));
+  }
+
+  private projectView(state: GameState): GameView {
     if (
       state.gameId !== this.#gameId ||
       (this.#viewer.role === 'player' && !state.seats.includes(this.#viewer.playerId))
@@ -196,6 +227,7 @@ export class Projector {
           ...player.hand,
           ...player.resources,
           ...player.discard,
+          ...(player.purged ?? []),
         ];
       })
       .concat(state.ground, state.space, state.captured)
@@ -235,12 +267,26 @@ export class Projector {
         amount: event.amount,
         ...(event.mode ? { mode: event.mode } : {}),
         ...(event.namedCard ? { namedCard: event.namedCard } : {}),
-        cards: event.cards.map(visibleReference),
+        cards: (event.type === 'put-on-deck' &&
+        event.cards.length === 2 &&
+        event.audience === 'public' &&
+        (this.#viewer.role === 'spectator' || this.#viewer.playerId !== event.actor) &&
+        !supportsEngine('1.6.0', state.versions.engine) &&
+        returnsFromHand(instanceDefinition(state, event.cards[0]!))
+          ? event.cards.slice(0, 1)
+          : event.cards
+        ).map(visibleReference),
       }));
     const decision =
       this.#viewer.role === 'player' ? decisionForPlayer(state, this.#viewer.playerId) : null;
     const plan = this.#viewer.role === 'player' ? resourcePlan(state, this.#viewer.playerId) : null;
     const frame = state.execution.frames[0];
+    const inherited =
+      frame?.kind === 'optional-trigger'
+        ? frame.trigger.abilities.find(origin => origin.profile === 'inherited')?.card
+        : frame && 'origin' in frame && frame.origin?.profile === 'inherited'
+          ? frame.origin.card
+          : undefined;
     const damageChoice = frame?.kind === 'damage' ? damagePreventionChoice(state, frame) : null;
     const damageSource = damageChoice
       ? damageChoice.options.length > 0 &&
@@ -267,6 +313,7 @@ export class Projector {
         id,
         deckCount: state.players[id]!.deck.length,
         handCount: state.players[id]!.hand.length,
+        ...(state.players[id]!.blankNextEvent ? { blankNextEvent: true as const } : {}),
         ...(supportsHandReveal(state.versions.engine)
           ? {
               handRevealed: state.disclosure.revealedHands?.[id] ?? state.disclosure.handsToPlayers,
@@ -319,13 +366,17 @@ export class Projector {
         ? {
             id: this.token('decision', decision.id),
             kind: decision.kind,
+            ...(inherited ? { inheritedFrom: visibleReference(inherited) } : {}),
+            ...(frame?.kind === 'effect' && frame.effect.kind === 'name-card'
+              ? { nameChoices: nameChoices(state) }
+              : {}),
             presentation:
               damageChoice && frame?.kind === 'damage'
                 ? {
                     title: 'Prevent damage',
                     text: `${cardName(state, damageChoice.target)} would take ${damageChoice.assignment.amount} damage. ${damageChoice.mandatory ? 'Choose a replacement effect.' : 'Use a replacement effect, or skip it.'}`,
                   }
-                : effectPresentation(frame),
+                : effectPresentation(state, frame),
             resourcePlan: plan
               ? {
                   confirmed: !!plan.queuedResources,
@@ -380,6 +431,7 @@ export class Projector {
                           frame?.kind === 'combat-replacement' ||
                           frame?.kind === 'regroup-ready' ||
                           frame?.kind === 'combat-order' ||
+                          frame?.kind === 'combat-stat' ||
                           frame?.kind === 'arrange-deck' ||
                           frame?.kind === 'effect' ||
                           frame?.kind === 'search' ||
@@ -414,8 +466,8 @@ export class Projector {
                           ? 'replace-upgrade-defeat'
                           : frame?.kind === 'create-tokens'
                             ? 'double-token-creation'
-                            : frame?.kind === 'combat-order'
-                              ? 'combat-order'
+                            : frame?.kind === 'combat-order' || frame?.kind === 'combat-stat'
+                              ? frame.kind
                               : frame?.kind === 'optional-trigger'
                                 ? 'optional-trigger'
                                 : frame?.kind === 'ability-payment'

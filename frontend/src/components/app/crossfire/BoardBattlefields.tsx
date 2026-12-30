@@ -5,7 +5,8 @@ import { defaultBattlefieldScene } from '../../../../../shared/types/battlefield
 
 const neutralSky = defaultBattlefieldScene();
 
-/** Cosmetic layers stay independent of engine revisions and card interactions. */
+/** These layers share the table grid, including the two player rails.
+ * Only the skies overlap behind the action band. Objects stay on their own side. */
 export const BoardBattlefields = memo(function BoardBattlefields({
   battlefields,
   upper,

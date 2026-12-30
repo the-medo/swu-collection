@@ -146,7 +146,7 @@
   "han-solo--scruffy-looking-nerf-herder": {
     "source": "https://admin.starwarsunlimited.com/api/card/details/39040?locale=en",
     "unique": true,
-    "text": "Raid 2 (This unit gets +2/+0 while attacking.)\nOn Attack:The defender gets -2/-0 for this attack.",
+    "text": "Raid 2 (This unit gets +2/+0 while attacking.)\nOn Attack: The defending unit gets –2/–0 for this attack.",
     "rules": null,
     "epicAction": "",
     "keywords": ["Raid"],

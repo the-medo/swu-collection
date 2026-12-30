@@ -1,0 +1,186 @@
+{
+  "gameId": "ic27-preview-15",
+  "versions": {
+    "state": 109,
+    "engine": "1.5.0",
+    "cards": "1.5.0@f36112a927f9b5d2a82bafb3c7cdd5797c801e0c83ac9adf0410cbfc3a62761d",
+    "rules": "swu-8.0",
+    "format": "core-practice"
+  },
+  "sequence": 3,
+  "revision": 3,
+  "stateHash": "33fbe9d588e0773079a61568a7d0d41349aa2dc62fea60b3739a202753a35205",
+  "checkpoint": {
+    "sequence": 0,
+    "revision": 0,
+    "stateHash": "3779f9eb556e213bb61f435e5864f11f96b8b15d5c01df585340a88f5e811658",
+    "checkpoint": "{\"versions\":{\"state\":109,\"engine\":\"1.5.0\",\"cards\":\"1.5.0@f36112a927f9b5d2a82bafb3c7cdd5797c801e0c83ac9adf0410cbfc3a62761d\",\"rules\":\"swu-8.0\",\"format\":\"core-practice\"},\"gameId\":\"ic27-preview-15\",\"revision\":0,\"nextId\":26,\"seats\":[\"alice\",\"bob\"],\"players\":{\"alice\":{\"id\":\"alice\",\"base\":\"c1\",\"leader\":\"c2\",\"tokens\":[],\"deck\":[\"c3\",\"c4\",\"c5\",\"c6\",\"c7\",\"c8\"],\"hand\":[\"c9\",\"c10\",\"c11\"],\"resources\":[\"c12\",\"c13\",\"c14\",\"c15\",\"c16\"],\"discard\":[]},\"bob\":{\"id\":\"bob\",\"base\":\"c17\",\"leader\":\"c18\",\"tokens\":[],\"deck\":[\"c19\",\"c20\",\"c21\",\"c22\",\"c23\",\"c24\"],\"hand\":[],\"resources\":[],\"discard\":[]}},\"cards\":{\"c1\":{\"instanceId\":\"c1\",\"cardId\":\"command-center\",\"owner\":\"alice\",\"controller\":\"alice\",\"zone\":\"base\",\"incarnation\":1,\"visibility\":0,\"damage\":0,\"exhausted\":false,\"deployedAs\":null,\"capturedBy\":null,\"attachedTo\":null,\"abilityUses\":{}},\"c2\":{\"instanceId\":\"c2\",\"cardId\":\"sabine-wren--galvanized-revolutionary\",\"owner\":\"alice\",\"controller\":\"alice\",\"zone\":\"base\",\"incarnation\":1,\"visibility\":0,\"damage\":0,\"exhausted\":false,\"deployedAs\":null,\"capturedBy\":null,\"attachedTo\":null,\"abilityUses\":{}},\"c3\":{\"instanceId\":\"c3\",\"cardId\":\"battlefield-marine\",\"owner\":\"alice\",\"controller\":\"alice\",\"zone\":\"deck\",\"incarnation\":0,\"visibility\":0,\"damage\":0,\"exhausted\":false,\"deployedAs\":null,\"capturedBy\":null,\"attachedTo\":null,\"abilityUses\":{}},\"c4\":{\"instanceId\":\"c4\",\"cardId\":\"battlefield-marine\",\"owner\":\"alice\",\"controller\":\"alice\",\"zone\":\"deck\",\"incarnation\":0,\"visibility\":0,\"damage\":0,\"exhausted\":false,\"deployedAs\":null,\"capturedBy\":null,\"attachedTo\":null,\"abilityUses\":{}},\"c5\":{\"instanceId\":\"c5\",\"cardId\":\"battlefield-marine\",\"owner\":\"alice\",\"controller\":\"alice\",\"zone\":\"deck\",\"incarnation\":0,\"visibility\":0,\"damage\":0,\"exhausted\":false,\"deployedAs\":null,\"capturedBy\":null,\"attachedTo\":null,\"abilityUses\":{}},\"c6\":{\"instanceId\":\"c6\",\"cardId\":\"battlefield-marine\",\"owner\":\"alice\",\"controller\":\"alice\",\"zone\":\"deck\",\"incarnation\":0,\"visibility\":0,\"damage\":0,\"exhausted\":false,\"deployedAs\":null,\"capturedBy\":null,\"attachedTo\":null,\"abilityUses\":{}},\"c7\":{\"instanceId\":\"c7\",\"cardId\":\"battlefield-marine\",\"owner\":\"alice\",\"controller\":\"alice\",\"zone\":\"deck\",\"incarnation\":0,\"visibility\":0,\"damage\":0,\"exhausted\":false,\"deployedAs\":null,\"capturedBy\":null,\"attachedTo\":null,\"abilityUses\":{}},\"c8\":{\"instanceId\":\"c8\",\"cardId\":\"battlefield-marine\",\"owner\":\"alice\",\"controller\":\"alice\",\"zone\":\"deck\",\"incarnation\":0,\"visibility\":0,\"damage\":0,\"exhausted\":false,\"deployedAs\":null,\"capturedBy\":null,\"attachedTo\":null,\"abilityUses\":{}},\"c9\":{\"instanceId\":\"c9\",\"cardId\":\"kreia-s-whispers\",\"owner\":\"alice\",\"controller\":\"alice\",\"zone\":\"hand\",\"incarnation\":0,\"visibility\":0,\"damage\":0,\"exhausted\":false,\"deployedAs\":null,\"capturedBy\":null,\"attachedTo\":null,\"abilityUses\":{}},\"c10\":{\"instanceId\":\"c10\",\"cardId\":\"kaydel-connix--keep-going\",\"owner\":\"alice\",\"controller\":\"alice\",\"zone\":\"hand\",\"incarnation\":0,\"visibility\":0,\"damage\":0,\"exhausted\":false,\"deployedAs\":null,\"capturedBy\":null,\"attachedTo\":null,\"abilityUses\":{}},\"c11\":{\"instanceId\":\"c11\",\"cardId\":\"rose--in-the-fight\",\"owner\":\"alice\",\"controller\":\"alice\",\"zone\":\"hand\",\"incarnation\":0,\"visibility\":0,\"damage\":0,\"exhausted\":false,\"deployedAs\":null,\"capturedBy\":null,\"attachedTo\":null,\"abilityUses\":{}},\"c12\":{\"instanceId\":\"c12\",\"cardId\":\"battlefield-marine\",\"owner\":\"alice\",\"controller\":\"alice\",\"zone\":\"resources\",\"incarnation\":1,\"visibility\":0,\"damage\":0,\"exhausted\":false,\"deployedAs\":null,\"capturedBy\":null,\"attachedTo\":null,\"abilityUses\":{}},\"c13\":{\"instanceId\":\"c13\",\"cardId\":\"battlefield-marine\",\"owner\":\"alice\",\"controller\":\"alice\",\"zone\":\"resources\",\"incarnation\":1,\"visibility\":0,\"damage\":0,\"exhausted\":false,\"deployedAs\":null,\"capturedBy\":null,\"attachedTo\":null,\"abilityUses\":{}},\"c14\":{\"instanceId\":\"c14\",\"cardId\":\"battlefield-marine\",\"owner\":\"alice\",\"controller\":\"alice\",\"zone\":\"resources\",\"incarnation\":1,\"visibility\":0,\"damage\":0,\"exhausted\":false,\"deployedAs\":null,\"capturedBy\":null,\"attachedTo\":null,\"abilityUses\":{}},\"c15\":{\"instanceId\":\"c15\",\"cardId\":\"battlefield-marine\",\"owner\":\"alice\",\"controller\":\"alice\",\"zone\":\"resources\",\"incarnation\":1,\"visibility\":0,\"damage\":0,\"exhausted\":false,\"deployedAs\":null,\"capturedBy\":null,\"attachedTo\":null,\"abilityUses\":{}},\"c16\":{\"instanceId\":\"c16\",\"cardId\":\"battlefield-marine\",\"owner\":\"alice\",\"controller\":\"alice\",\"zone\":\"resources\",\"incarnation\":1,\"visibility\":0,\"damage\":0,\"exhausted\":false,\"deployedAs\":null,\"capturedBy\":null,\"attachedTo\":null,\"abilityUses\":{}},\"c17\":{\"instanceId\":\"c17\",\"cardId\":\"command-center\",\"owner\":\"bob\",\"controller\":\"bob\",\"zone\":\"base\",\"incarnation\":1,\"visibility\":0,\"damage\":0,\"exhausted\":false,\"deployedAs\":null,\"capturedBy\":null,\"attachedTo\":null,\"abilityUses\":{}},\"c18\":{\"instanceId\":\"c18\",\"cardId\":\"sabine-wren--galvanized-revolutionary\",\"owner\":\"bob\",\"controller\":\"bob\",\"zone\":\"base\",\"incarnation\":1,\"visibility\":0,\"damage\":0,\"exhausted\":false,\"deployedAs\":null,\"capturedBy\":null,\"attachedTo\":null,\"abilityUses\":{}},\"c19\":{\"instanceId\":\"c19\",\"cardId\":\"battlefield-marine\",\"owner\":\"bob\",\"controller\":\"bob\",\"zone\":\"deck\",\"incarnation\":0,\"visibility\":0,\"damage\":0,\"exhausted\":false,\"deployedAs\":null,\"capturedBy\":null,\"attachedTo\":null,\"abilityUses\":{}},\"c20\":{\"instanceId\":\"c20\",\"cardId\":\"battlefield-marine\",\"owner\":\"bob\",\"controller\":\"bob\",\"zone\":\"deck\",\"incarnation\":0,\"visibility\":0,\"damage\":0,\"exhausted\":false,\"deployedAs\":null,\"capturedBy\":null,\"attachedTo\":null,\"abilityUses\":{}},\"c21\":{\"instanceId\":\"c21\",\"cardId\":\"battlefield-marine\",\"owner\":\"bob\",\"controller\":\"bob\",\"zone\":\"deck\",\"incarnation\":0,\"visibility\":0,\"damage\":0,\"exhausted\":false,\"deployedAs\":null,\"capturedBy\":null,\"attachedTo\":null,\"abilityUses\":{}},\"c22\":{\"instanceId\":\"c22\",\"cardId\":\"battlefield-marine\",\"owner\":\"bob\",\"controller\":\"bob\",\"zone\":\"deck\",\"incarnation\":0,\"visibility\":0,\"damage\":0,\"exhausted\":false,\"deployedAs\":null,\"capturedBy\":null,\"attachedTo\":null,\"abilityUses\":{}},\"c23\":{\"instanceId\":\"c23\",\"cardId\":\"battlefield-marine\",\"owner\":\"bob\",\"controller\":\"bob\",\"zone\":\"deck\",\"incarnation\":0,\"visibility\":0,\"damage\":0,\"exhausted\":false,\"deployedAs\":null,\"capturedBy\":null,\"attachedTo\":null,\"abilityUses\":{}},\"c24\":{\"instanceId\":\"c24\",\"cardId\":\"battlefield-marine\",\"owner\":\"bob\",\"controller\":\"bob\",\"zone\":\"deck\",\"incarnation\":0,\"visibility\":0,\"damage\":0,\"exhausted\":false,\"deployedAs\":null,\"capturedBy\":null,\"attachedTo\":null,\"abilityUses\":{}}},\"attacks\":[],\"delayedEffects\":[],\"printedStatActivations\":[],\"keywordGrants\":[],\"lastingEffects\":[],\"namedEffects\":[],\"traitLosses\":[],\"phaseHistory\":{\"lastActions\":{},\"defeatedAttacking\":[],\"damageAttempts\":[],\"damagedUnits\":[],\"basesDamaged\":[],\"basesAttacked\":[],\"baseAttackers\":[],\"upgradesDefeated\":[],\"cardsDrawn\":{},\"discarded\":[],\"enemyBaseDamage\":{},\"unitEntries\":[],\"left\":[],\"defeated\":[],\"attacks\":[],\"forceUsed\":{},\"actionsTaken\":{},\"entered\":[],\"baseDamageSources\":[],\"enemyBaseDamaged\":[],\"indirectDamage\":[],\"tokensCreated\":[],\"ownCardsDiscarded\":[],\"played\":[]},\"actionHistory\":null,\"departedUnits\":[],\"departedUpgrades\":[],\"defeatedAbilityBatches\":[],\"usedDefeatedAbilities\":[],\"usedAttackAbilities\":[],\"usedPlayedAbilities\":[],\"phaseTriggers\":[],\"usedBounties\":[],\"captured\":[],\"setAside\":[],\"searching\":[],\"roundHistory\":{\"plays\":[],\"triggerUses\":[],\"actionUses\":[]},\"playPayment\":null,\"playModifiers\":[],\"playRestrictions\":[],\"phaseStatModifiers\":[],\"grantedPlays\":[],\"ground\":[],\"space\":[],\"phase\":\"action\",\"round\":1,\"activePlayer\":\"alice\",\"initiative\":{\"holder\":\"alice\",\"claimed\":false},\"consecutivePasses\":0,\"lastPassPlayer\":null,\"execution\":{\"frames\":[{\"kind\":\"action\"}],\"pendingTriggers\":[],\"decision\":{\"id\":\"d25\",\"playerId\":\"alice\",\"kind\":\"action\",\"selection\":null,\"options\":[{\"id\":\"o0\",\"intent\":{\"kind\":\"play\",\"card\":\"c9\"}},{\"id\":\"o1\",\"intent\":{\"kind\":\"play\",\"card\":\"c10\"}},{\"id\":\"o2\",\"intent\":{\"kind\":\"use-ability\",\"card\":\"c2\",\"abilityId\":\"damage-bases\"}},{\"id\":\"o3\",\"intent\":{\"kind\":\"use-ability\",\"card\":\"c2\",\"abilityId\":\"deploy\"}},{\"id\":\"o4\",\"intent\":{\"kind\":\"take-initiative\"}},{\"id\":\"o5\",\"intent\":{\"kind\":\"pass\"}}]},\"random\":null},\"disclosure\":{\"handsToPlayers\":false,\"handsToSpectators\":false},\"result\":null,\"facts\":[]}"
+  },
+  "journal": [
+    {
+      "actorId": "alice",
+      "commandId": "command-1",
+      "requestHash": "f115b5fb47cc4d2e43d4c1d3c886bfc64a5bf4de6e2212842cac175496a3ca96",
+      "fromRevision": 0,
+      "stateHash": "72c7821dabe5b5c4faded4a6bfd6ab8e479eb81ae6c73510ce88c6c3d937fb5f",
+      "inputs": [
+        {
+          "type": "decision",
+          "gameId": "ic27-preview-15",
+          "expectedRevision": 0,
+          "playerId": "alice",
+          "decisionId": "d25",
+          "optionId": "o0",
+          "selections": []
+        }
+      ],
+      "facts": [
+        {
+          "seq": 0,
+          "type": "played",
+          "actor": "alice",
+          "cards": [
+            {
+              "instanceId": "c9",
+              "cardId": "kreia-s-whispers",
+              "incarnation": 0,
+              "visibility": 0
+            }
+          ],
+          "amount": 4,
+          "audience": "public"
+        },
+        {
+          "seq": 1,
+          "type": "drawn",
+          "actor": "alice",
+          "cards": [],
+          "amount": 3,
+          "audience": "public"
+        },
+        {
+          "seq": 2,
+          "type": "drawn",
+          "actor": "alice",
+          "cards": [
+            {
+              "instanceId": "c3",
+              "cardId": "battlefield-marine",
+              "incarnation": 0,
+              "visibility": 1
+            },
+            {
+              "instanceId": "c4",
+              "cardId": "battlefield-marine",
+              "incarnation": 0,
+              "visibility": 1
+            },
+            {
+              "instanceId": "c5",
+              "cardId": "battlefield-marine",
+              "incarnation": 0,
+              "visibility": 1
+            }
+          ],
+          "amount": 3,
+          "audience": [
+            "alice"
+          ]
+        }
+      ],
+      "sequence": 1,
+      "revision": 1
+    },
+    {
+      "actorId": "alice",
+      "commandId": "command-2",
+      "requestHash": "f6f7254295daa149c6c0f59d24b692c78e4773296ba70f1a2ecb1af432f46cab",
+      "fromRevision": 1,
+      "stateHash": "c6ddc9b0b5450fd8a2934c3ade2a571244f23c55f3919143bee87426b779399b",
+      "inputs": [
+        {
+          "type": "decision",
+          "gameId": "ic27-preview-15",
+          "expectedRevision": 1,
+          "playerId": "alice",
+          "decisionId": "d26",
+          "optionId": "o0",
+          "selections": [
+            "c10"
+          ]
+        }
+      ],
+      "facts": [
+        {
+          "seq": 3,
+          "type": "put-on-deck",
+          "actor": "alice",
+          "cards": [
+            {
+              "instanceId": "c9",
+              "cardId": "kreia-s-whispers",
+              "incarnation": 0,
+              "visibility": 0
+            },
+            {
+              "instanceId": "c10",
+              "cardId": "kaydel-connix--keep-going",
+              "incarnation": 0,
+              "visibility": 1
+            }
+          ],
+          "amount": null,
+          "audience": "public"
+        }
+      ],
+      "sequence": 2,
+      "revision": 2
+    },
+    {
+      "actorId": "alice",
+      "commandId": "command-3",
+      "requestHash": "cb620a2ca0e82936feaf6d46043d3efdaf9b05d24f1ceb2213f89be7f5a7becc",
+      "fromRevision": 2,
+      "stateHash": "33fbe9d588e0773079a61568a7d0d41349aa2dc62fea60b3739a202753a35205",
+      "inputs": [
+        {
+          "type": "decision",
+          "gameId": "ic27-preview-15",
+          "expectedRevision": 2,
+          "playerId": "alice",
+          "decisionId": "d27",
+          "optionId": "o0",
+          "selections": [
+            "c11"
+          ]
+        }
+      ],
+      "facts": [
+        {
+          "seq": 4,
+          "type": "put-on-deck",
+          "actor": "alice",
+          "cards": [
+            {
+              "instanceId": "c9",
+              "cardId": "kreia-s-whispers",
+              "incarnation": 0,
+              "visibility": 0
+            },
+            {
+              "instanceId": "c11",
+              "cardId": "rose--in-the-fight",
+              "incarnation": 0,
+              "visibility": 1
+            }
+          ],
+          "amount": null,
+          "audience": "public"
+        }
+      ],
+      "sequence": 3,
+      "revision": 3
+    }
+  ],
+  "summary": null
+}

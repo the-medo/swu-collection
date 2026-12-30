@@ -101,12 +101,22 @@ export function numericValue(
       numericValue(state, context, value.left, evaluation) -
       numericValue(state, context, value.right, evaluation)
     );
+  if (value.kind === 'distinct-unit-keywords')
+    return new Set(
+      matchingUnits(state, contextController(context), value.filter, context, evaluation).flatMap(
+        unit => keywordNames(state, unit, evaluation),
+      ),
+    ).size;
   if (value.kind === 'unit-sum')
     return (
       (value.multiplier ?? 1) *
       matchingUnits(state, contextController(context), value.filter, context, evaluation).reduce(
         (total, unit) =>
-          total + (value.stat === 'damage' ? unit.damage : attachedUpgrades(state, unit).length),
+          total +
+          (value.stat === 'damage'
+            ? unit.damage
+            : attachedUpgrades(state, unit).filter(c => !value.cardId || c.cardId === value.cardId)
+                .length),
         0,
       )
     );

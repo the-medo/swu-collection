@@ -2,7 +2,7 @@ import { instanceDefinition } from './instance-definition.ts';
 import type { CatalogContext } from '../cards/catalog.ts';
 import { abilityResourcePayment } from './resource-payment.ts';
 import { conditionMatches } from './conditions.ts';
-import { abilityOrigins } from './effective-abilities.ts';
+import { readAbilityOrigins } from './effective-abilities.ts';
 import { reference } from './state.ts';
 import { chosenCardCost, costCardCount, costCards } from './ability-payment.ts';
 import { nestedPlayIntents } from './play-options.ts';
@@ -172,7 +172,7 @@ export function canPayAbilityCosts(
   );
 }
 export function actionUsage(state: GameState, card: CardInstance, ability: ActionDefinition) {
-  const origin = abilityOrigins(state, card).find(
+  const origin = readAbilityOrigins(state, card).find(
     o => o.id !== 'self' && ability.id.startsWith(`${o.id}-`),
   );
   return {

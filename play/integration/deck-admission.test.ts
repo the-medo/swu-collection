@@ -3,8 +3,9 @@ import { randomUUID } from 'node:crypto';
 import postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { readDeckInput } from '../../server/lib/crossfire/readDeckInput.ts';
-import { prepareDeckSnapshot } from '../admission/decks.ts';
+import { decodeDeckSnapshot, prepareDeckSnapshot } from '../admission/decks.ts';
 import type { CardIdentityCatalog } from '../admission/decks.ts';
+import { release15Catalog, versionsFor } from '../cards/catalog.ts';
 import { ids } from '../testing/helpers.ts';
 
 const url = process.env.CROSSFIRE_TEST_DATABASE_URL;
@@ -141,12 +142,19 @@ test('inconsistent limited visibility/ownership and missing physical references 
 test('unknown and unimplemented cards, tokens, two leaders and other formats cannot enter core practice', async () => {
   const id = await normal();
   const input = (await read(id))!;
+  // Every official identity is implemented. A newly revealed event can still
+  // be known to the site before it has a Crossfire definition.
+  const withPreview = { ...catalog, 'unimplemented-event-fixture': { type: 'Event' } };
   for (const [card, code] of [
     ['unknown-card-fixture', 'unknown-card'],
     ['shield', 'wrong-role'],
-    ['overwhelming-barrage', 'unsupported-card'],
+    ['unimplemented-event-fixture', 'unsupported-card'],
   ] as const) {
-    const result = prepare({ ...input, mainboard: [{ cardId: card!, quantity: 12 }] });
+    const result = prepareDeckSnapshot(
+      { ...input, mainboard: [{ cardId: card, quantity: 12 }] },
+      withPreview,
+      'core-practice',
+    );
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.issues).toContainEqual({ code, cardId: card, zone: 'mainboard' });
   }
@@ -158,6 +166,36 @@ test('unknown and unimplemented cards, tokens, two leaders and other formats can
   if (!format.ok) expect(format.issues).toContainEqual({ code: 'unsupported-format' });
   const negative = prepare({ ...input, mainboard: [{ cardId: ids.marine, quantity: -1 }] });
   expect(negative.ok).toBe(false);
+});
+
+test('a stored deck with an active SKY preview requires 1.6 and keeps its admitted identities', async () => {
+  const id = await normal();
+  await sql`INSERT INTO deck_card (deck_id, card_id, board, quantity)
+    VALUES (${id}, 'bash', 1, 1), (${id}, 'overwhelming-barrage', 1, 1)`;
+  const merged = { ...catalog, bash: { type: 'Event' } };
+  const input = await readDeckInput(db, owner, id, merged);
+  const previous = prepareDeckSnapshot(
+    input,
+    merged,
+    'core-practice',
+    versionsFor(release15Catalog),
+  );
+  expect(previous).toMatchObject({
+    ok: false,
+    issues: [{ code: 'unsupported-card', cardId: 'bash', zone: 'mainboard' }],
+  });
+  const current = prepareDeckSnapshot(input, merged, 'core-practice');
+  if (!current.ok) throw new Error(JSON.stringify(current.issues));
+  expect(current.snapshot.mainboard).toContainEqual({ cardId: 'bash', quantity: 1 });
+  expect(current.snapshot.mainboard).toContainEqual({
+    cardId: 'overwhelming-barrage',
+    quantity: 1,
+  });
+  expect(prepare(input)).toMatchObject({
+    ok: false,
+    issues: [{ code: 'unknown-card', cardId: 'bash', zone: 'mainboard' }],
+  });
+  expect(decodeDeckSnapshot(current.snapshot, catalog)).toEqual(current.snapshot);
 });
 
 test('content hashes normalize row order and duplicates while preserving inactive-deck changes', async () => {

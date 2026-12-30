@@ -1,4 +1,5 @@
 import { remainingHpRecord } from './remaining-hp.ts';
+import { withQueries } from './queries.ts';
 import { supportsEngine } from './release.ts';
 import { instanceDefinition } from './instance-definition.ts';
 import { conditionMatches } from './conditions.ts';
@@ -8,11 +9,11 @@ import { upgradeProfile } from './roles.ts';
 import { recordPhasePlayer } from './phase-history.ts';
 import { namedAbilityLoss } from './naming.ts';
 import { cardTraits } from './attributes.ts';
-import { effectiveAbilities, abilityOrigins } from './effective-abilities.ts';
+import { effectiveAbilities, abilityOrigins, readAbilityOrigins } from './effective-abilities.ts';
 import {
   abilitySources,
   collectTriggers,
-  triggerObservers,
+  triggerDefinitions,
   declaredTriggerObservers,
 } from './triggers.ts';
 import { cardDefinition } from '../cards/catalog.ts';
@@ -161,7 +162,7 @@ function damageOptions(
     for (const lasting of [
       ...activeLasting(state, target),
       ...(frame.combatAttackId && assignment.source
-        ? activeLasting(state, assignment.source).filter(e => e.preventCombatDamage)
+        ? activeLasting(state, assignment.source).filter(e => e.preventCombatDamage === true)
         : []),
     ])
       if (
@@ -565,6 +566,27 @@ export function applyDamage(state: GameState, frame: DamageFrame) {
   }
 
   const nonCombatPlayers = new Set<string>();
+  // All five observer timings use the same pre-damage board. Resolve each
+  // source once, preserving seat and registry order. Detach every snapshot
+  // before the first assignment changes a card.
+  const candidates = withQueries(state, () => {
+    const sources = abilitySources(state);
+    return state.seats.flatMap(player =>
+      sources
+        .filter(c => c.controller === player)
+        .map(source => {
+          const origins = readAbilityOrigins(state, source);
+          return { source, origins, triggers: triggerDefinitions(state, source, origins) };
+        }),
+    );
+  });
+  const observing = (timing: import('../cards/definition.ts').TriggerDefinition['timing']) =>
+    candidates
+      .filter(c => c.triggers.some(t => t.timing === timing))
+      .map(({ source, origins }) => ({
+        source: structuredClone(source),
+        origins: structuredClone(origins),
+      }));
   const beforeDamage = frame.combatAttackId
     ? []
     : abilitySources(state).map(source => ({
@@ -574,7 +596,7 @@ export function applyDamage(state: GameState, frame: DamageFrame) {
   const baseObservers = frame.assignments.some(
     a => a.excess || instanceDefinition(state, a.target).kind === 'base',
   )
-    ? state.seats.flatMap(player => triggerObservers(state, 'own-base-damaged', player))
+    ? observing('own-base-damaged')
     : [];
   const enemyBaseObservers = frame.assignments.some(
     a => a.excess || instanceDefinition(state, a.target).kind === 'base',
@@ -587,17 +609,11 @@ export function applyDamage(state: GameState, frame: DamageFrame) {
     amount: number;
     origins: ReturnType<typeof abilityOrigins>;
   }[] = [];
-  const friendlyUnitBaseObservers = state.seats.flatMap(player =>
-    triggerObservers(state, 'friendly-unit-base-damage', player),
-  );
+  const friendlyUnitBaseObservers = observing('friendly-unit-base-damage');
   const friendlyCombatObservers = frame.combatAttackId
-    ? state.seats.flatMap(player =>
-        triggerObservers(state, 'friendly-combat-base-damage-dealt', player),
-      )
+    ? observing('friendly-combat-base-damage-dealt')
     : [];
-  const damageObservers = state.seats.flatMap(player =>
-    triggerObservers(state, 'friendly-damage-dealt', player),
-  );
+  const damageObservers = observing('friendly-damage-dealt');
   const dealtEvents: { target: CardInstance; dealer: string; amount: number }[] = [];
   const dealtBaseEvents: { target: CardInstance; dealer: string; amount: number }[] = [];
   const recordBaseEvent = (target: CardInstance, source: CardInstance | null, amount: number) => {
@@ -635,7 +651,7 @@ export function applyDamage(state: GameState, frame: DamageFrame) {
       target.controller !== assignment.source.controller
     );
   })
-    ? state.seats.flatMap(player => triggerObservers(state, 'friendly-unit-damage', player))
+    ? observing('friendly-unit-damage')
     : [];
   const unitDamage: {
     target: import('./model.ts').CardReference;
@@ -883,6 +899,7 @@ export function applyDamage(state: GameState, frame: DamageFrame) {
         source: structuredClone(attacker),
         abilities: abilityOrigins(state, attacker),
         observers: attack.ending?.observers ?? [],
+        ...(attack.ending?.defenders ? { defenders: attack.ending.defenders } : {}),
       };
   }
   const observers = abilitySources(state);

@@ -8,7 +8,7 @@ import { effectFrames } from './triggers.ts';
 import { matchesCard, printedCost } from './inspection.ts';
 import type { CardFilter } from '../cards/definition.ts';
 import type { Frame, GameState } from './model.ts';
-import { fact, instance, move, reference, opponent } from './state.ts';
+import { fact, instance, move, reference, opponent, resourceCard } from './state.ts';
 
 export type SearchFrame = Extract<Frame, { kind: 'search' | 'search-shuffle' }>;
 export function searchOwner(state: GameState, frame: SearchFrame) {
@@ -190,7 +190,15 @@ export function finishSearch(
     }
     return;
   }
-  if (frame.effect.destination === 'discard') discardCards(state, drawn, owner, frame.source);
+  if (frame.effect.destination === 'resources') {
+    // An unfiltered search can resource a card without disclosing the face.
+    for (const card of drawn) {
+      resourceCard(state, card, owner);
+      fact(state, 'resourced', owner, [frame.source], 1);
+      fact(state, 'resourced', owner, [card], 1, [owner]);
+    }
+  } else if (frame.effect.destination === 'discard')
+    discardCards(state, drawn, owner, frame.source);
   else {
     for (const card of drawn) move(state, card, 'hand');
     if (drawn.length) {

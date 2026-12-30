@@ -94,7 +94,7 @@
     "officialRules": "All damage dealt by Bendu's \"On Attack\" ability is dealt simultaneously.\n"
   },
   "drk-1-probe-droid": {
-    "text": "When Played: You may defeat a non-<uq> (non-unique) upgrade.",
+    "text": "When Played: You may defeat a non-<uq> (non‑unique) upgrade.",
     "keywords": [],
     "rules": null,
     "epicAction": "",
@@ -232,7 +232,7 @@
     "officialRules": "All damage dealt by The Legacy Run's \"When Defeated\" ability is dealt simultaneously.\nYou can choose to assign more damage to a unit than it has remaining HP.\n"
   },
   "cham-syndulla--rallying-ryloth": {
-    "text": "When Played: If an opponent controls more resources than you, you may put the top card of your deck into play as a resource.",
+    "text": "When Played: If you control fewer resources than an opponent, you may resource the top card of your deck.",
     "keywords": [],
     "rules": null,
     "epicAction": "",

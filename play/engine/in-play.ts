@@ -1,7 +1,8 @@
+import { inPlayCards } from './queries.ts';
 import { hasPrintedCost, printedCost } from './inspection.ts';
 import type { InPlayFilter } from '../cards/definition.ts';
 import { cardDefinition } from '../cards/catalog.ts';
-import { cardTraits } from './attributes.ts';
+import { cardTraits, unitIsLeader } from './attributes.ts';
 import { isUnit } from './attachments.ts';
 import { boundReference, type EffectContext } from './bindings.ts';
 import type { Evaluation } from './evaluation.ts';
@@ -17,7 +18,7 @@ export function matchingInPlayCards(
   evaluation?: Evaluation,
 ) {
   const other = filter.otherThan && boundReference(context, filter.otherThan, state);
-  return Object.values(state.cards).filter(
+  return inPlayCards(state).filter(
     card =>
       ['base', 'ground', 'space'].includes(card.zone) &&
       (card.controller === playerId) === (filter.controller === 'friendly') &&
@@ -28,12 +29,14 @@ export function matchingInPlayCards(
       (filter.unique === undefined ||
         !!cardDefinition(state, card.cardId).unique === filter.unique) &&
       (!filter.trait || cardTraits(state, card, evaluation).includes(filter.trait)) &&
+      (!filter.excludeUpgrades || !isUpgrade(state, card)) &&
       filter.roles.some(role =>
         role === 'unit'
           ? isUnit(state, card)
           : role === 'upgrade'
             ? isUpgrade(state, card)
-            : cardDefinition(state, card.cardId).kind === 'leader',
+            : cardDefinition(state, card.cardId).kind === 'leader' ||
+              unitIsLeader(state, card, evaluation),
       ),
   );
 }

@@ -1,3 +1,4 @@
+import { inPlayCards } from './queries.ts';
 import { attackDefenders, inCombat } from './combat.ts';
 import { instanceDefinition } from './instance-definition.ts';
 import { conditionMatches } from './conditions.ts';
@@ -136,7 +137,7 @@ export function matchesUnit(
         evaluation,
       )) &&
     (filter.hasBounty === undefined ||
-      !!effectiveAbilities(state, card).bounties?.length === filter.hasBounty) &&
+      !!effectiveAbilities(state, card, evaluation).bounties?.length === filter.hasBounty) &&
     (!filter.sameNameAs ||
       (!!boundReference(context, filter.sameNameAs, state) &&
         cardPrintedTitle(state, card) ===
@@ -268,7 +269,7 @@ export function matchesUnit(
         return definition.kind === 'upgrade' && definition.token;
       }) === filter.withTokenUpgrade) &&
     (!filter.sharesFriendlyLeaderTrait ||
-      Object.values(state.cards).some(
+      inPlayCards(state).some(
         leader =>
           leader.controller === playerId &&
           ['base', 'ground', 'space'].includes(leader.zone) &&

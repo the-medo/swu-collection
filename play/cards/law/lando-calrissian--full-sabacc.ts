@@ -11,6 +11,7 @@ export const landoCalrissianFullSabacc = {
   cardId: 'lando-calrissian--full-sabacc',
   name: 'Lando Calrissian, Full Sabacc',
   kind: 'leader',
+  unique: true,
   printedCost: 6,
   aspects: ['Cunning', 'Heroism'],
   traits: ['Underworld'],

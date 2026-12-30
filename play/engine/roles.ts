@@ -1,3 +1,4 @@
+import { inPlayCards } from './queries.ts';
 import { instanceDefinition } from './instance-definition.ts';
 import type { CatalogContext } from '../cards/catalog.ts';
 import { unitIsLeader } from './attributes.ts';
@@ -44,7 +45,7 @@ export function exhaustibleLeaders(
   state: import('./model.ts').GameState,
   playerId: string,
 ): CardInstance[] {
-  return Object.values(state.cards).filter(
+  return inPlayCards(state).filter(
     card =>
       card.controller === playerId &&
       !card.exhausted &&

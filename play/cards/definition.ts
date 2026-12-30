@@ -1,6 +1,7 @@
 export type Aspect = 'Vigilance' | 'Command' | 'Aggression' | 'Cunning' | 'Heroism' | 'Villainy';
 export type Arena = 'ground' | 'space';
 export type CardFilter = {
+  sharesFriendlyLeaderName?: boolean;
   anyOf?: readonly CardFilter[];
   withoutAspects?: readonly Aspect[];
   costEquals?: NumericValue;
@@ -40,6 +41,7 @@ export type CardFilter = {
   sharesAspectWith?: string;
 };
 export type InPlayFilter = {
+  excludeUpgrades?: boolean;
   unique?: boolean;
   costParity?: 'odd' | 'even';
   controller: 'friendly' | 'enemy';
@@ -157,7 +159,14 @@ export type NumericValue =
       event: 'defeated' | 'defeated-attacking';
     }
   | { kind: 'difference'; left: NumericValue; right: NumericValue }
-  | { kind: 'unit-sum'; filter: UnitFilter; stat: 'damage' | 'upgrades'; multiplier?: number }
+  | {
+      kind: 'unit-sum';
+      filter: UnitFilter;
+      stat: 'damage' | 'upgrades';
+      cardId?: string;
+      multiplier?: number;
+    }
+  | { kind: 'distinct-unit-keywords'; filter: UnitFilter }
   | { kind: 'keyword-count'; target: string }
   | { kind: 'floor-divide'; value: NumericValue; divisor: number }
   | { kind: 'ceil-divide'; value: NumericValue; divisor: number }
@@ -205,6 +214,7 @@ export type NumericValue =
   | { kind: 'unit-stat'; target: string; stat: 'power' | 'remaining-hp' | 'damage' };
 export type Keyword = NonNullable<Abilities['keywords']>[number];
 export type AuraDefinition = {
+  losesWhenDefeated?: boolean;
   id: string;
   filter: UnitFilter;
   abilities?: Pick<Abilities, 'keywords' | 'raid' | 'restore' | 'triggers' | 'actions'>;
@@ -230,6 +240,7 @@ export type SimpleAbilities = Pick<
   | 'piloting'
   | 'exploit'
   | 'raid'
+  | 'bolster'
   | 'restore'
   | 'firstCombatDamage'
   | 'defenderCombatFirst'
@@ -237,6 +248,7 @@ export type SimpleAbilities = Pick<
   | 'enemyAbilityImmunity'
   | 'cannotReady'
   | 'cannotAttack'
+  | 'cannotAttackBases'
   | 'attackBothArenas'
   | 'attackTwoUnits'
   | 'friendlyUnitsEnterReady'
@@ -259,6 +271,7 @@ export type Condition =
   | { kind: 'discarded-from-hand'; target: string }
   | { kind: 'initiative-unclaimed' }
   | { kind: 'leader-or-base-aspect'; aspect: Aspect }
+  | { kind: 'first-attack-this-phase'; target: string }
   | { kind: 'enemy-last-action-attacked-base' }
   | { kind: 'discarded-this-phase' | 'no-resources-paid'; target: string }
   | { kind: 'numeric-greater' | 'numeric-equal'; left: NumericValue; right: NumericValue }
@@ -367,9 +380,10 @@ export type UnitOperation =
       loseTraits?: readonly string[];
       cannotReady?: boolean;
       cannotAttackBases?: boolean;
+      cannotAttackController?: boolean;
       cannotBeAttacked?: boolean;
       cannotDealCombatDamage?: boolean;
-      preventCombatDamage?: boolean;
+      preventCombatDamage?: boolean | 'incoming';
       defendingAttackerPower?: number;
       cannotHeal?: boolean;
       surviveZeroHp?: boolean;
@@ -383,6 +397,18 @@ export type UnitOperation =
 // The initial effect vocabulary is deliberately small. New mechanics add typed
 // execution frames and conformance cases, never callbacks captured in live state.
 export type CardEffect =
+  | { kind: 'purge'; effects: readonly CardEffect[] }
+  | {
+      kind: 'inherit';
+      trait: string;
+      another?: boolean;
+      repeat?: boolean;
+      effects: readonly CardEffect[];
+    }
+  | { kind: 'use-inherited-abilities'; timing: 'played' | 'attack' }
+  | { kind: 'blank-next-event'; player: 'enemy' }
+  | { kind: 'player-order'; self: readonly CardEffect[]; enemy: readonly CardEffect[] }
+  | { kind: 'heal-bases'; amount: number; except?: string }
   | {
       kind: 'damage-assignments';
       assignments: readonly { target: string; amount: NumericValue; source?: string }[];
@@ -597,6 +623,7 @@ export type CardEffect =
   | { kind: 'plot-play' }
   | {
       kind: 'next-play';
+      copyOf?: string;
       uses?: number;
       discountIfSharesKeyword?: boolean;
       using?: 'plot' | 'smuggle';
@@ -745,6 +772,7 @@ export type CardEffect =
     }
   | {
       kind: 'damage-target';
+      player?: 'enemy';
       target: string;
       amount: NumericValue;
       excessToEnemyBase?: boolean;
@@ -856,6 +884,7 @@ export type CardEffect =
     }
   | {
       kind: 'attack-bound';
+      preventIncomingCombatDamage?: boolean;
       preventDamage?: boolean;
       defenderPowerModifier?: NumericValue;
       gainsAbilitiesOf?: string;
@@ -885,7 +914,12 @@ export type CardEffect =
   | { kind: 'heal-unit'; amount: number; optional: boolean }
   | { kind: 'heal-units'; filter: UnitFilter; amount: number | 'all' }
   | { kind: 'self-resource'; ready?: boolean; optional?: boolean }
-  | { kind: 'draw-cards'; amount: NumericValue; player?: 'self' | 'enemy' }
+  | {
+      kind: 'draw-cards';
+      amount: NumericValue;
+      player?: 'self' | 'enemy' | 'each';
+      ownerOf?: string;
+    }
   | { kind: 'damage-base'; amount: number }
   | { kind: 'damage-own-base'; amount: NumericValue }
   | {
@@ -904,7 +938,12 @@ export type CardEffect =
   | { kind: 'defeat-defender-shields' }
   | { kind: 'ambush' }
   | { kind: 'support' }
-  | { kind: 'heal-own-base'; amount: NumericValue; player?: 'self' | 'enemy' }
+  | {
+      kind: 'heal-own-base';
+      amount: NumericValue;
+      player?: 'self' | 'enemy';
+      ifYouDo?: readonly CardEffect[];
+    }
   | { kind: 'damage-defender'; amount: number; upgradedAmount: number }
   | { kind: 'play-unit'; discount: number; ready: boolean; defeatAtRegroup: boolean }
   | {
@@ -914,7 +953,7 @@ export type CardEffect =
       cardFilter?: CardFilter;
       hasKeyword?: Keyword;
       name?: string;
-      destination?: 'discard' | 'deck-top';
+      destination?: 'discard' | 'deck-top' | 'resources';
       afterEvenIfEmpty?: boolean;
       anyAspect?: readonly Aspect[];
       reveal?: boolean;
@@ -970,7 +1009,7 @@ export type AbilityCost =
   | { kind: 'force' };
 export type ActionDefinition = {
   requiresPlayable?: boolean;
-  anyPlayer?: boolean;
+  anyPlayer?: boolean | 'opponents';
   zone?: 'discard';
   condition?: Condition;
   id: string;
@@ -984,11 +1023,14 @@ export type ActionDefinition = {
   effects: readonly CardEffect[];
 };
 export type Abilities = {
+  bolster?: number;
+  friendlyAttackUsingRemainingHp?: boolean;
+  defendUsingRemainingHp?: boolean;
   enemyEventPlayDamage?: number;
   blankLeadersExceptEpic?: boolean;
   captureReplacement?: readonly CardEffect[];
   blankFirstEnemyEvent?: boolean;
-  enemyPlayCostIncreases?: readonly { filter: CardFilter; amount: number }[];
+  enemyPlayCostIncreases?: readonly { filter: CardFilter; amount: number; condition?: Condition }[];
   ownPlayAspectExceptions?: readonly {
     aspects?: readonly Aspect[];
     host?: UnitFilter;
@@ -1170,6 +1212,8 @@ export type TriggerDefinition = {
     | 'friendly-defeated'
     | 'indirect-unit-damaged'
     | 'initiative-taken'
+    | 'enemy-attack'
+    | 'enemy-readied'
     | 'friendly-attack'
     | 'enemy-card-played'
     | 'friendly-card-played'
@@ -1179,6 +1223,7 @@ export type TriggerDefinition = {
     | 'friendly-created'
     | 'friendly-entered'
     | 'host-combat-ended'
+    | 'combat-ended'
     | 'attached'
     | 'host-readied'
     | 'detached'
@@ -1207,6 +1252,7 @@ type Identity = {
 export type UnitDefinition = Identity &
   Abilities & {
     kind: 'unit';
+    gainPlayedOnEntry?: boolean;
     copyOnEntry?: { filter: UnitFilter; traits: readonly string[]; unique: false };
     discardAbilities?: Pick<Abilities, 'ignoreAspectPenalties'>;
     handCombatReplacement?: { cost: number; aspects: readonly Aspect[]; attacker: UnitFilter };

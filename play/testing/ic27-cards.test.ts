@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { release15Catalog, versionsFor } from '../cards/catalog.ts';
 import { attachedUpgrades, unitStats } from '../engine/attachments.ts';
 import { effectiveAbilities } from '../engine/effective-abilities.ts';
 import { playCost, startingHandSize } from '../engine/state.ts';
@@ -279,13 +280,14 @@ test('Pryde selects among the friendly units tied for most power', () => {
   expect(tokens(s, g.refs.strong!)).toBe(1);
 });
 
-test('Krennic discounts a printed-cost-seven-or-less unit by two', () => {
+test('1.5.0 preview Krennic discounts a printed-cost-seven-or-less unit by two', () => {
   const input = gameWith(57, false);
   input.players[0].hand = [
     { card: ids.marine, ref: 'unit' },
     { card: card(67), ref: 'large' },
   ];
   const g = scenario(input);
+  g.state.versions = { ...versionsFor(release15Catalog), engine: '1.5.0' };
   let s = use(g.state, g.refs.card!);
   expect(
     s.execution.decision!.options.some(

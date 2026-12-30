@@ -29,6 +29,7 @@ export const zoneSchema = z.enum([
   'hand',
   'resources',
   'discard',
+  'purged',
   'set-aside',
   'captured',
 ]);
@@ -88,6 +89,8 @@ export const playerSchema = z.strictObject({
   hand: z.array(idSchema),
   resources: z.array(idSchema),
   discard: z.array(idSchema),
+  purged: z.array(idSchema).nonempty().optional(),
+  blankNextEvent: z.literal(true).optional(),
 });
 
 const playIntentSchema = z.strictObject({
@@ -224,6 +227,7 @@ export const simpleAbilitiesSchema = z.strictObject({
     .optional(),
   cannotReady: z.boolean().optional(),
   cannotAttack: z.boolean().optional(),
+  cannotAttackBases: z.boolean().optional(),
   attackBothArenas: z.boolean().optional(),
   attackTwoUnits: z.boolean().optional(),
   friendlyUnitsEnterReady: z.boolean().optional(),
@@ -247,6 +251,7 @@ export const simpleAbilitiesSchema = z.strictObject({
     )
     .optional(),
   raid: count.optional(),
+  bolster: count.optional(),
   restore: count.optional(),
   exploit: count.optional(),
 });
@@ -261,12 +266,15 @@ export const abilityOriginSchema = z.strictObject({
     'attack-override',
     'attack-grant',
     'discarded-unit',
+    'inherited',
     'scheduled',
   ]),
   scheduledId: idSchema.optional(),
   auraId: idSchema.optional(),
   auraProfile: z.enum(['printed', 'granted']).optional(),
   abilities: simpleAbilitiesSchema.optional(),
+  playedOnly: z.boolean().optional(),
+  lostWhenDefeated: z.boolean().optional(),
   gritOnly: z.boolean().optional(),
   epicOnly: z.boolean().optional(),
   suppressed: z.boolean().optional(),
@@ -319,7 +327,7 @@ export const searchEffectSchema = z.strictObject({
   kind: z.literal('search-deck'),
   cardFilter: z.lazy(() => cardFilterSchema).optional(),
   hasKeyword: simpleAbilitiesSchema.shape.keywords.unwrap().element.optional(),
-  destination: z.enum(['discard', 'deck-top']).optional(),
+  destination: z.enum(['discard', 'deck-top', 'resources']).optional(),
   afterEvenIfEmpty: z.boolean().optional(),
   count: z.lazy(() => numericValueSchema),
   filter: z.enum(['unit', 'upgrade', 'event', 'any']),
@@ -341,6 +349,7 @@ export const resolvedSearchEffectSchema = searchEffectSchema.extend({
   count: z.number().int().min(0).max(120),
 });
 export const cardFilterSchema: z.ZodType<CardFilter> = z.strictObject({
+  sharesFriendlyLeaderName: z.boolean().optional(),
   anyOf: z.lazy(() => z.array(cardFilterSchema)).optional(),
   withoutAspects: z
     .array(z.enum(['Vigilance', 'Command', 'Aggression', 'Cunning', 'Heroism', 'Villainy']))
@@ -403,6 +412,7 @@ export const cardFilterSchema: z.ZodType<CardFilter> = z.strictObject({
   sharesAspectWith: idSchema.optional(),
 });
 export const inPlayFilterSchema: z.ZodType<InPlayFilter> = z.strictObject({
+  excludeUpgrades: z.boolean().optional(),
   unique: z.boolean().optional(),
   costParity: z.enum(['odd', 'even']).optional(),
   controller: z.enum(['friendly', 'enemy']),
@@ -622,6 +632,7 @@ export const conditionSchema: z.ZodType<Condition> = z.lazy(() =>
       kind: z.literal('leader-or-base-aspect'),
       aspect: z.enum(['Vigilance', 'Command', 'Aggression', 'Cunning', 'Heroism', 'Villainy']),
     }),
+    z.strictObject({ kind: z.literal('first-attack-this-phase'), target: idSchema }),
     z.strictObject({ kind: z.literal('enemy-last-action-attacked-base') }),
     z.strictObject({ kind: z.literal('round'), number: count.positive() }),
     z.strictObject({ kind: z.literal('different-costs'), targets: z.tuple([idSchema, idSchema]) }),
@@ -680,10 +691,12 @@ export const numericValueSchema: z.ZodType<NumericValue> = z.union([
   }),
   z.strictObject({
     kind: z.literal('unit-sum'),
+    cardId: cardIdSchema.optional(),
     filter: unitFilterSchema,
     stat: z.enum(['damage', 'upgrades']),
     multiplier: count.optional(),
   }),
+  z.strictObject({ kind: z.literal('distinct-unit-keywords'), filter: unitFilterSchema }),
   z.strictObject({ kind: z.literal('keyword-count'), target: idSchema }),
   z.strictObject({
     kind: z.literal('difference'),
@@ -839,9 +852,10 @@ export const modifyOperationSchema = z.strictObject({
   loseTraits: z.array(z.string().min(1)).optional(),
   cannotReady: z.boolean().optional(),
   cannotAttackBases: z.boolean().optional(),
+  cannotAttackController: z.boolean().optional(),
   cannotBeAttacked: z.boolean().optional(),
   cannotDealCombatDamage: z.boolean().optional(),
-  preventCombatDamage: z.boolean().optional(),
+  preventCombatDamage: z.union([z.boolean(), z.literal('incoming')]).optional(),
   defendingAttackerPower: z.number().int().optional(),
   cannotHeal: z.boolean().optional(),
   surviveZeroHp: z.boolean().optional(),
@@ -938,6 +952,19 @@ export const discloseEffectSchema = z.strictObject({
 });
 export const effectSchema: z.ZodType<CardEffect> = z.lazy(() =>
   z.discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('purge'), effects: z.array(effectSchema) }),
+    z.strictObject({
+      kind: z.literal('inherit'),
+      trait: z.string().min(1),
+      another: z.boolean().optional(),
+      repeat: z.boolean().optional(),
+      effects: z.array(effectSchema),
+    }),
+    z.strictObject({
+      kind: z.literal('use-inherited-abilities'),
+      timing: z.enum(['played', 'attack']),
+    }),
+    z.strictObject({ kind: z.literal('blank-next-event'), player: z.literal('enemy') }),
     z.strictObject({
       kind: z.literal('damage-assignments'),
       assignments: z.array(
@@ -1124,6 +1151,7 @@ export const effectSchema: z.ZodType<CardEffect> = z.lazy(() =>
     }),
     z.strictObject({
       kind: z.literal('next-play'),
+      copyOf: idSchema.optional(),
       uses: count.positive().optional(),
       discountIfSharesKeyword: z.boolean().optional(),
       using: z.enum(['plot', 'smuggle']).optional(),
@@ -1394,6 +1422,7 @@ export const effectSchema: z.ZodType<CardEffect> = z.lazy(() =>
     }),
     z.strictObject({
       kind: z.literal('damage-target'),
+      player: z.literal('enemy').optional(),
       target: idSchema,
       amount: numericValueSchema,
       excessToEnemyBase: z.boolean().optional(),
@@ -1553,6 +1582,7 @@ export const effectSchema: z.ZodType<CardEffect> = z.lazy(() =>
     }),
     z.strictObject({
       kind: z.literal('attack-bound'),
+      preventIncomingCombatDamage: z.boolean().optional(),
       preventDamage: z.boolean().optional(),
       defenderPowerModifier: numericValueSchema.optional(),
       gainsAbilitiesOf: idSchema.optional(),
@@ -1592,7 +1622,8 @@ export const effectSchema: z.ZodType<CardEffect> = z.lazy(() =>
     z.strictObject({
       kind: z.literal('draw-cards'),
       amount: numericValueSchema,
-      player: z.enum(['self', 'enemy']).optional(),
+      player: z.enum(['self', 'enemy', 'each']).optional(),
+      ownerOf: idSchema.optional(),
     }),
     z.strictObject({ kind: z.literal('damage-base'), amount: count }),
     z.strictObject({ kind: z.literal('damage-own-base'), amount: numericValueSchema }),
@@ -1622,7 +1653,18 @@ export const effectSchema: z.ZodType<CardEffect> = z.lazy(() =>
     z.strictObject({ kind: z.literal('ambush') }),
     z.strictObject({ kind: z.literal('support') }),
     z.strictObject({
+      kind: z.literal('player-order'),
+      self: z.array(effectSchema),
+      enemy: z.array(effectSchema),
+    }),
+    z.strictObject({
+      kind: z.literal('heal-bases'),
+      amount: count,
+      except: idSchema.optional(),
+    }),
+    z.strictObject({
       kind: z.literal('heal-own-base'),
+      ifYouDo: z.array(effectSchema).optional(),
       amount: numericValueSchema,
       player: z.enum(['self', 'enemy']).optional(),
     }),
@@ -1683,15 +1725,17 @@ export const lastingSchema = z.strictObject({
   power: z.number().int(),
   hp: z.number().int(),
   abilities: simpleAbilitiesSchema.optional(),
+  playedOrigins: z.array(abilityOriginSchema).optional(),
   loseAbilities: z.boolean(),
   loseKeywords: z.boolean().optional(),
   lostKeywords: z.array(simpleAbilitiesSchema.shape.keywords.unwrap().element).optional(),
   loseTraits: z.array(z.string().min(1)).optional(),
   cannotReady: z.boolean().optional(),
   cannotAttackBases: z.boolean().optional(),
+  cannotAttackController: z.boolean().optional(),
   cannotBeAttacked: z.boolean().optional(),
   cannotDealCombatDamage: z.boolean().optional(),
-  preventCombatDamage: z.boolean().optional(),
+  preventCombatDamage: z.union([z.boolean(), z.literal('incoming')]).optional(),
   defendingAttackerPower: z.number().int().optional(),
   cannotHeal: z.boolean().optional(),
   surviveZeroHp: z.boolean().optional(),
@@ -1721,6 +1765,16 @@ export const attackSchema = z.strictObject({
     .optional(),
   routedExcess: referenceSchema.optional(),
   order: z.enum(['simultaneous', 'attacker-first', 'defender-first']).optional(),
+  damageChoices: z
+    .array(
+      z.strictObject({
+        unit: referenceSchema,
+        stat: z.enum(['power', 'remaining-hp']),
+      }),
+    )
+    .min(1)
+    .max(3)
+    .optional(),
   damageStat: z.literal('remaining-hp').optional(),
   swapRaidRestore: z.boolean().optional(),
   baseDamageSources: z.array(referenceSchema),
@@ -1735,6 +1789,11 @@ export const attackSchema = z.strictObject({
       observers: z.array(
         z.strictObject({ source: cardSchema, origins: z.array(abilityOriginSchema) }),
       ),
+      defenders: z
+        .array(z.strictObject({ source: cardSchema, origins: z.array(abilityOriginSchema) }))
+        .min(1)
+        .max(2)
+        .optional(),
     })
     .optional(),
   combatDamage: z.array(
@@ -2052,11 +2111,13 @@ export const unitEntrySchema = z.strictObject({
   card: referenceSchema,
   ready: z.boolean(),
   choice: cardIdSchema.nullable().optional(),
+  playedFrom: referenceSchema.optional(),
   play: playedEntrySchema.optional(),
   guard: referenceSchema.optional(),
 });
 export type UnitEntry = z.infer<typeof unitEntrySchema>;
 export const attackRulesSchema = z.strictObject({
+  preventIncomingCombatDamage: z.boolean().optional(),
   preventDamage: z.boolean().optional(),
   redirectExcess: z.boolean().optional(),
   blankDefender: z.boolean().optional(),
@@ -2176,6 +2237,12 @@ export const frameSchema = z.discriminatedUnion('kind', [
     host: referenceSchema,
   }),
   tokenCreationSchema,
+  z.strictObject({
+    kind: z.literal('combat-stat'),
+    attackId: idSchema,
+    playerId: idSchema,
+    source: cardSchema,
+  }),
   z.strictObject({
     kind: z.literal('combat-order'),
     attackId: idSchema,
@@ -2438,6 +2505,7 @@ export const factSchema = z.strictObject({
     'damage',
     'defeated',
     'deployed',
+    'purged',
     'leader-flipped',
     'token-creation-replaced',
     'unit-defeat-replaced',
@@ -2699,6 +2767,7 @@ export const stateSchema = z.strictObject({
   playModifiers: z.array(
     z.strictObject({
       optionalFreeCopy: cardIdSchema.optional(),
+      copyOf: cardIdSchema.optional(),
       remainingUses: count.positive().optional(),
       phaseCost: z
         .strictObject({ increase: count, recipient: z.enum(['self', 'enemy']) })

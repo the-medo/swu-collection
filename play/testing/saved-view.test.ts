@@ -26,5 +26,12 @@ test('saved protocol-36 reports render through the optional presentation upgrade
   expect(parseSavedView(null).success).toBe(false);
   expect(parseSavedView({ ...legacy, protocolVersion: 37 }).success).toBe(true);
   expect(parseSavedView({ ...legacy, protocolVersion: 38 }).success).toBe(true);
+  for (const protocolVersion of [39, 40, 41]) {
+    expect(parseSavedView({ ...current, protocolVersion }).success).toBe(true);
+    expect(
+      parseSavedView({ ...current, protocolVersion, cards: [{ zone: 'purged' }] }).success,
+    ).toBe(false);
+  }
+  expect(parseSavedView({ ...current, protocolVersion: PROTOCOL_VERSION + 1 }).success).toBe(false);
   expect(parseSavedView(current).success).toBe(true);
 });

@@ -1,3 +1,37 @@
+import { skyKyloRenForceMajeure } from './sky/kylo-ren--force-majeure.ts';
+import { skyReyAllTheJedi } from './sky/rey--all-the-jedi.ts';
+import { skyTombOfBane } from './sky/tomb-of-bane.ts';
+import { skyCovenEnclave } from './sky/coven-enclave.ts';
+import { skyTheImperialPalace } from './sky/the-imperial-palace.ts';
+import { skyCaretakerVillage } from './sky/caretaker-village.ts';
+import { skyGroguChildOfTwoWorlds } from './sky/grogu--child-of-two-worlds.ts';
+import { skyThrawnSLegionnaire } from './sky/thrawn-s-legionnaire.ts';
+import { skyAlbrekhSithAlchemist } from './sky/albrekh--sith-alchemist.ts';
+import { skySupportingUaTt } from './sky/supporting-ua-tt.ts';
+import { skyKyloRenSLightsaberWatchYourFingers } from './sky/kylo-ren-s-lightsaber--watch-your-fingers.ts';
+import { skyAnakinSkywalkerSmallFry } from './sky/anakin-skywalker--small-fry.ts';
+import { skyLukeSkywalkerLikeMyFatherBeforeMe } from './sky/luke-skywalker--like-my-father-before-me.ts';
+import { skyTrudgenTrophyCollector } from './sky/trudgen--trophy-collector.ts';
+import { skyGeneralHuxMaliciousCompliance } from './sky/general-hux--malicious-compliance.ts';
+import { skyNightBuzzardFloatingDungeon } from './sky/night-buzzard--floating-dungeon.ts';
+import { skyShmiSkywalkerDonTLookBack } from './sky/shmi-skywalker--don-t-look-back.ts';
+import { skyRoseTicoISavedYouDummy } from './sky/rose-tico--i-saved-you--dummy.ts';
+import { skyBash } from './sky/bash.ts';
+import { skyDarthVaderFueledByHate } from './sky/darth-vader--fueled-by-hate.ts';
+import { skyAnakinSkywalkerIMTakingHimNow } from './sky/anakin-skywalker--i-m-taking-him-now.ts';
+import { skyAdiGalliaRise } from './sky/adi-gallia--rise.ts';
+import { skyMaceWinduDoubleWhammy } from './sky/mace-windu--double-whammy.ts';
+import { skyTheSkywalkerLightsaberLegacyIgnited } from './sky/the-skywalker-lightsaber--legacy-ignited.ts';
+import { skyShuMaiCommerceGuildPresidente } from './sky/shu-mai--commerce-guild-presidente.ts';
+import { skyAdmiralOzzelInTheHotSeat } from './sky/admiral-ozzel--in-the-hot-seat.ts';
+import { skyAaylaSecuraLetItGuideYou } from './sky/aayla-secura--let-it-guide-you.ts';
+import { skyEzraBridgerFollowTheLight } from './sky/ezra-bridger--follow-the-light.ts';
+import { skyLukeSkywalkerSeeYouAroundKid } from './sky/luke-skywalker--see-you-around--kid.ts';
+import { skyLeiaOrganaStrongInTheForce } from './sky/leia-organa--strong-in-the-force.ts';
+import { skyLeiaSLightsaberFinishMyJourney } from './sky/leia-s-lightsaber--finish-my-journey.ts';
+import { skyKyloRenSHelmetReforged } from './sky/kylo-ren-s-helmet--reforged.ts';
+import { skyOshaReluctantDetective } from './sky/osha--reluctant-detective.ts';
+import { additions } from './release-1.6.ts';
 import { earlyComplete97ThLegionKeepingThePeaceOnSullust } from './sor/97th-legion--keeping-the-peace-on-sullust.ts';
 import { earlyCompleteAdmiralPiettCaptainOfTheExecutor } from './sor/admiral-piett--captain-of-the-executor.ts';
 import { earlyCompleteAdmiralYularenAdvisingCaution } from './twi/admiral-yularen--advising-caution.ts';
@@ -2435,15 +2469,15 @@ import { ic27GrandAdmiralThrawnListenToMeCarefully } from './ic27/grand-admiral-
 import { ic27DarthSidiousMoveAgainstTheJedi } from './ic27/darth-sidious--move-against-the-jedi.ts';
 import { ic27ChimaeraGrandAdmiralSMight } from './ic27/chimaera--grand-admiral-s-might.ts';
 import { ic27Bb8FrazzledFriend } from './ic27/bb-8--frazzled-friend.ts';
-import { ic27KaydelConnixKeepGoing } from './ic27/kaydel-connix--keep-going.ts';
+import { ic27KaydelConnixKeepGoing } from './ic27/kaydel-connix--keep-going-.ts';
 import { ic27ObiWanSInterceptorNothingTooFancy } from './ic27/obi-wan-s-interceptor--nothing-too-fancy.ts';
 import { ic27YodaADisturbingPuzzle } from './ic27/yoda--a-disturbing-puzzle.ts';
 import { ic27FinnStandAndFight } from './ic27/finn--stand-and-fight.ts';
 import { ic27AhsokaTanoNotOnMyDeathWatch } from './ic27/ahsoka-tano--not-on-my-death-watch.ts';
-import { ic27RoseInTheFight } from './ic27/rose--in-the-fight.ts';
+import { ic27RoseInTheFight } from './ic27/rose-tico--in-the-fight.ts';
 import { ic27QiRaSurvivor } from './ic27/qi-ra--survivor.ts';
 import { ic27VigilantDefense } from './ic27/vigilant-defense.ts';
-import { ic27DexterJettsterObiWannnn } from './ic27/dexter-jettster--obi-wannnn.ts';
+import { ic27DexterJettsterObiWannnn } from './ic27/dexter-jettster--obi-wannnn---.ts';
 import { ic27AllegiantGeneralPrydeHeartlessEfficiency } from './ic27/allegiant-general-pryde--heartless-efficiency.ts';
 import { ic27DirectorKrennicArchitectOfAnnihilation } from './ic27/director-krennic--architect-of-annihilation.ts';
 import { ic27GeneralVeersPrepared } from './ic27/general-veers--prepared.ts';
@@ -2456,18 +2490,18 @@ import { ic27DarthVaderUselessToResist } from './ic27/darth-vader--useless-to-re
 import { ic27DevastatorLordVaderSFlagship } from './ic27/devastator--lord-vader-s-flagship.ts';
 import { ic27C3poImpulseBuy } from './ic27/c-3po--impulse-buy.ts';
 import { ic27AvarKrissForLightAndLife } from './ic27/avar-kriss--for-light-and-life.ts';
-import { ic27RedLeaderWaitForMySignal } from './ic27/red-leader---wait-for-my-signal.ts';
+import { ic27RedLeaderWaitForMySignal } from './ic27/red-leader--wait-for-my-signal.ts';
 import { ic27MonMothmaTruthIsAnAbyss } from './ic27/mon-mothma--truth-is-an-abyss.ts';
 import { ic27AnakinSkywalkerDestinedForDarkness } from './ic27/anakin-skywalker--destined-for-darkness.ts';
 import { ic27QuiGonJinnUnwaveringBelief } from './ic27/qui-gon-jinn--unwavering-belief.ts';
 import { ic27MaceWinduDroppingBy } from './ic27/mace-windu--dropping-by.ts';
 import { ic27NegotiatorPrepareTheTroops } from './ic27/negotiator--prepare-the-troops.ts';
-import { ic27EnfysNestNoMore } from './ic27/enfys-nest--no-more.ts';
+import { ic27EnfysNestNoMore } from './ic27/enfys-nest--no-more-.ts';
 import { ic27IssueACommand } from './ic27/issue-a-command.ts';
 import { ic27MazKanataItCallsToYou } from './ic27/maz-kanata--it-calls-to-you.ts';
 import { ic27CommanderPyreGoldenMenace } from './ic27/commander-pyre--golden-menace.ts';
 import { ic27EighthBrotherIllFatedEscape } from './ic27/eighth-brother--ill-fated-escape.ts';
-import { ic27GeneralHuxFireVentralCannons } from './ic27/general-hux--fire-ventral-cannons.ts';
+import { ic27GeneralHuxFireVentralCannons } from './ic27/general-hux--fire-ventral-cannons-.ts';
 import { ic27TheInquisitorSTieWouldRatherWin } from './ic27/the-inquisitor-s-tie--would-rather-win.ts';
 import { ic27AurraSingGettingEven } from './ic27/aurra-sing--getting-even.ts';
 import { ic27SupremacyDestroyTheResistance } from './ic27/supremacy--destroy-the-resistance.ts';
@@ -2491,7 +2525,7 @@ import { ic27CountDookuSilverTongued } from './ic27/count-dooku--silver-tongued.
 import { ic27TheInvisibleHandConfederateMight } from './ic27/the-invisible-hand--confederate-might.ts';
 import { ic27GreefKargaICelebrateYourSuccess } from './ic27/greef-karga--i-celebrate-your-success.ts';
 import { ic27TheMandalorianFromTheShadows } from './ic27/the-mandalorian--from-the-shadows.ts';
-import { ic27MillenniumFalconYaHoo } from './ic27/millennium-falcon--ya-hoo.ts';
+import { ic27MillenniumFalconYaHoo } from './ic27/millennium-falcon--ya-hoo-.ts';
 import { ic27PrincessLeiaCalculatedDistraction } from './ic27/princess-leia--calculated-distraction.ts';
 import { ic27BoKatanKryzeRightPlaceRightTime } from './ic27/bo-katan-kryze--right-place--right-time.ts';
 import { ic27IVeGotABadFeeling } from './ic27/i-ve-got-a-bad-feeling.ts';
@@ -5023,6 +5057,42 @@ definitions.push(
   ic27CaptainRexStaunchAdvocate,
   ic27GrandInquisitorHowTheMightyWillFall,
   ic27AdmiralHoldoWeAreTheSpark,
+);
+definitions.push(...additions);
+definitions.push(
+  skyKyloRenForceMajeure,
+  skyReyAllTheJedi,
+  skyTombOfBane,
+  skyCovenEnclave,
+  skyTheImperialPalace,
+  skyCaretakerVillage,
+  skyGroguChildOfTwoWorlds,
+  skyThrawnSLegionnaire,
+  skyAlbrekhSithAlchemist,
+  skySupportingUaTt,
+  skyKyloRenSLightsaberWatchYourFingers,
+  skyAnakinSkywalkerSmallFry,
+  skyLukeSkywalkerLikeMyFatherBeforeMe,
+  skyTrudgenTrophyCollector,
+  skyGeneralHuxMaliciousCompliance,
+  skyNightBuzzardFloatingDungeon,
+  skyShmiSkywalkerDonTLookBack,
+  skyRoseTicoISavedYouDummy,
+  skyBash,
+  skyDarthVaderFueledByHate,
+  skyAnakinSkywalkerIMTakingHimNow,
+  skyAdiGalliaRise,
+  skyMaceWinduDoubleWhammy,
+  skyTheSkywalkerLightsaberLegacyIgnited,
+  skyShuMaiCommerceGuildPresidente,
+  skyAdmiralOzzelInTheHotSeat,
+  skyAaylaSecuraLetItGuideYou,
+  skyEzraBridgerFollowTheLight,
+  skyLukeSkywalkerSeeYouAroundKid,
+  skyLeiaOrganaStrongInTheForce,
+  skyLeiaSLightsaberFinishMyJourney,
+  skyKyloRenSHelmetReforged,
+  skyOshaReluctantDetective,
 );
 freeze(definitions);
 const registry = new Map(definitions.map(card => [card.cardId, card]));

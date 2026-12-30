@@ -16,15 +16,18 @@ Homeworlds. The baseline table participates in the 1.0 compatibility checksum:
 do not overwrite it with `refresh-card-names.ts` when importing a new set.
 Extend the current release's titles while preserving historical bundle data.
 A player may name an official card that Crossfire cannot yet play. The name table
-does not register or admit unsupported definitions.
+does not register or admit unsupported definitions. Release 1.6.0 also pins
+[SKY preview titles](sky-cards.md). A 1.5 match keeps its own name table.
 
 A `name-card` effect binds the chosen title in serializable `names` context.
 The player submits `namedCardId` alongside the current decision/option. The
 engine validates it against the pinned catalog, rejects missing or unknown names,
-and rejects this field on unrelated decisions. It is a public catalog identity,
-not a physical-card handle. The browser's official catalog supplies title
-suggestions; no hidden-zone contents influence that list. The command and retry
-receipt retain the same name choice across reconnects.
+and rejects this field on unrelated decisions. The submitted ID refers to
+a public catalog entry. During a naming decision, view protocol 42 supplies
+`nameChoices` only to the chooser. Each distinct title has one representative
+ID, chosen by sorting IDs from the pinned bundle. The list is independent of
+both players' hands, deck lists and the current site preview feed. The command
+and retry receipt retain the same name choice across reconnects.
 
 Garindan suspends for naming before creating an `inspect-zone` frame. Only the
 inspector receives the opponent's hand faces and exact-copy choices. A `named`

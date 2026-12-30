@@ -1,3 +1,4 @@
+import sky from '../cards/sky/catalog.json';
 import earlySetCompletion from './fixtures/early-set-completion.json';
 import earlySetFoundations from './fixtures/early-set-foundations.json';
 import ibh from './fixtures/ibh.json';
@@ -278,9 +279,13 @@ test('each supported card has a dedicated file and agrees with its pinned catalo
   const iconsById = Object.fromEntries(
     icons.map((card: { cardId: string }) => [card.cardId, card]),
   );
-  const catalog = { ...official, ...hmwById, ...iconsById };
+  const skyById = Object.fromEntries(sky.map(card => [card.cardId, card]));
+  const catalog = { ...official, ...hmwById, ...iconsById, ...skyById };
   expect(hmw).toHaveLength(268);
-  expect(supportedCards).toHaveLength(2473);
+  expect(Object.keys(official)).toHaveLength(2559);
+  expect(supportedCards.filter(card => Object.hasOwn(official, card.cardId))).toHaveLength(2559);
+  expect(sky).toHaveLength(33);
+  expect(supportedCards).toHaveLength(2592);
   expect(coverage.map(row => row.cardId)).toEqual(supportedCards.map(card => card.cardId));
   for (const definition of supportedCards) {
     if (definition.cardId === 'beast' || definition.cardId === 'weakness') {
@@ -321,13 +326,15 @@ test('each supported card has a dedicated file and agrees with its pinned catalo
     expect([...card.aspects].sort()).toEqual([...definition.aspects].sort());
     expect([...card.traits].sort()).toEqual([...definition.traits].sort());
     const printings =
-      definition.cardId in iconsById
-        ? [{ set: 'ic27' }]
-        : hmwCard
-          ? [{ set: 'hmw' }]
-          : (Object.values(card.variants) as { baseSet: boolean; set: string }[]).filter(
-              variant => variant.baseSet,
-            );
+      definition.cardId in skyById
+        ? [{ set: 'sky' }]
+        : definition.cardId in iconsById
+          ? [{ set: 'ic27' }]
+          : hmwCard
+            ? [{ set: 'hmw' }]
+            : (Object.values(card.variants) as { baseSet: boolean; set: string }[]).filter(
+                variant => variant.baseSet,
+              );
     expect(
       (
         await Promise.all(
@@ -339,7 +346,7 @@ test('each supported card has a dedicated file and agrees with its pinned catalo
         )
       ).some(Boolean),
     ).toBe(true);
-    if (hmwCard || definition.cardId in iconsById) {
+    if (hmwCard || definition.cardId in iconsById || definition.cardId in skyById) {
       if (definition.kind === 'event') expect(card.cost).toBe(definition.cost);
       if (definition.kind === 'unit') {
         expect(card.cost).toBe(definition.cost);
@@ -492,7 +499,7 @@ test('every official Leader and Base has an implemented canonical definition', a
   const requested = Object.values(catalog).filter(
     (c: any) => c.type === 'Leader' || c.type === 'Base',
   ) as { cardId: string; type: string }[];
-  expect(requested.filter(c => c.type === 'Leader')).toHaveLength(172);
+  expect(requested.filter(c => c.type === 'Leader')).toHaveLength(180);
   for (const card of requested)
     expect(cardDefinition(card.cardId).kind).toBe(card.type === 'Leader' ? 'leader' : 'base');
 });

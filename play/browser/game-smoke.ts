@@ -1,6 +1,7 @@
 // Opt-in browser acceptance against the running, isolated development worktree.
 // Synthetic identities are inserted only into that local DB; production auth has no bypass.
 import { chromium } from 'playwright';
+import { checkLayout } from './board-layout.ts';
 import { BoardDriver } from './board-driver.ts';
 import { disclosureComplete } from '../view/types.ts';
 import postgres from 'postgres';
@@ -219,30 +220,63 @@ try {
     dark => document.documentElement.classList.toggle('dark', dark),
     originalDark,
   );
-  await host!.getByRole('button', { name: 'Game settings', exact: true }).click();
-  await host!.getByRole('checkbox', { name: 'Let spectators reveal both hands' }).check();
-  await host!.getByRole('button', { name: 'Done', exact: true }).click();
-  await host!.getByRole('button', { name: 'Create invitation', exact: true }).click();
-  await host!.getByRole('heading', { name: 'Waiting for your opponent' }).waitFor();
-  console.log('Created invitation');
-  const lobbyId = new URL(host!.url()).pathname.split('/').at(-1)!;
-  lobbyIds.push(lobbyId);
-  await host!.screenshot({ path: '.swubase/crossfire-lobby.png', fullPage: true });
-  await guest!.goto(origin + '/crossfire/' + lobbyId);
-  await guest!.getByRole('combobox', { name: 'Your decks' }).click();
-  await guest!.getByRole('option', { name: 'Crossfire browser fixture' }).click();
-  await guest!.getByText('Ready for Crossfire practice.', { exact: true }).waitFor();
-  assert(
-    await guest!.getByRole('button', { name: 'Join game', exact: true }).isDisabled(),
-    'Join enabled without consent',
-  );
-  await guest!
-    .getByRole('checkbox', {
-      name: 'I agree to these visibility settings. Join and start the game.',
-    })
-    .check();
-  await guest!.getByRole('button', { name: 'Join game', exact: true }).click();
-  await guest!.getByRole('button', { name: 'Resync', exact: true }).waitFor();
+  async function acceptInvitation(showHands: boolean) {
+    await host!.getByText('Best of 1', { exact: true }).click();
+    const disclosure = host!.getByRole('checkbox', {
+      name: 'Let spectators see both hands',
+      exact: true,
+    });
+    if ((await disclosure.isChecked()) !== showHands) await disclosure.click();
+    const created = host!.waitForResponse(
+      r => r.url().endsWith('/api/crossfire/lobbies') && r.request().method() === 'POST',
+    );
+    await host!.getByRole('button', { name: 'Create invitation', exact: true }).click();
+    const response = await created;
+    assert(response.ok(), 'Could not create an invitation');
+    const lobby = (await response.json()).data;
+    lobbyIds.push(lobby.id);
+    await host!.getByRole('heading', { name: 'Waiting for your opponent' }).waitFor();
+    assert(
+      (await host!.getByLabel('Invitation link', { exact: true }).inputValue()) ===
+        origin + '/crossfire/' + lobby.id,
+      'Invitation link does not identify this lobby',
+    );
+    if (showHands) await host!.screenshot({ path: '.swubase/crossfire-lobby.png', fullPage: true });
+    await guest!.goto(origin + '/crossfire/' + lobby.id);
+    const settings = guest!.getByRole('region', { name: 'Invitation settings' });
+    await settings.getByText(showHands ? /They can see both hands/ : /Hands stay hidden/).waitFor();
+    const accept = guest!.getByRole('button', { name: 'Accept invitation and play', exact: true });
+    assert(await accept.isDisabled(), 'Join enabled before the guest chose a deck');
+    if (showHands)
+      await guest!
+        .getByRole('button', { name: 'Select deck: Crossfire browser fixture', exact: true })
+        .click();
+    else
+      await guest!
+        .getByLabel('Search decks or paste a deck link')
+        .fill(origin + '/decks/' + users[1]!.deck);
+    await guest!.getByText('Your deck is ready. Let’s play.', { exact: true }).waitFor();
+    // Choosing a deck must never imply acceptance of the invitation.
+    const [waiting] = await sql`SELECT game_id FROM play.lobbies WHERE id = ${lobby.id}`;
+    assert(waiting?.game_id === null, 'Game started before explicit consent');
+    const accepted = guest!.waitForRequest(
+      r =>
+        r.url().endsWith('/api/crossfire/lobbies/' + lobby.id + '/join') && r.method() === 'POST',
+    );
+    await accept.click();
+    const { acceptedPolicy, acceptedBestOf } = (await accepted).postDataJSON();
+    assert(
+      acceptedBestOf === 1 &&
+        acceptedPolicy.allowSpectators &&
+        !acceptedPolicy.handsToPlayers &&
+        acceptedPolicy.handsToSpectators === showHands,
+      'Guest did not accept the displayed spectator and match settings',
+    );
+    await guest!.getByRole('button', { name: 'Resync', exact: true }).waitFor();
+    await host!.waitForURL(origin + '/crossfire/' + lobby.id);
+    return lobby.id as string;
+  }
+  const lobbyId = await acceptInvitation(true);
   const [lobby] = await sql`SELECT game_id FROM play.lobbies WHERE id = ${lobbyId}`;
   gameIds.push(lobby!.game_id);
   await spectator!.goto(origin + '/crossfire/' + lobbyId);
@@ -253,6 +287,12 @@ try {
   }
   await host!.setViewportSize({ width: 1600, height: 1000 });
   await guest!.setViewportSize({ width: 390, height: 844 });
+  const resync = guest!.getByRole('button', { name: 'Resync', exact: true });
+  const previousBoard = await guest!.locator('.cf-match').elementHandle();
+  await resync.press('Enter');
+  await previousBoard!.waitForElementState('hidden');
+  await guest!.locator('.cf-match').waitFor();
+  assert(await resync.evaluate(button => button === document.activeElement), 'Lost Resync focus');
   let actions = 0,
     checkedPrivacy = false,
     recovered = false,
@@ -344,9 +384,17 @@ try {
         assert(owners.size === 1, 'Player saw opponent hand');
       }
       await spectator!.locator('[data-zone="hand"]').first().waitFor();
-      await spectator!.getByRole('checkbox', { name: 'Show revealed hands' }).uncheck();
-      await spectator!.waitForFunction(() => !document.querySelector('[data-zone="hand"]'));
-      await spectator!.getByRole('checkbox', { name: 'Show revealed hands' }).check();
+      const showHands = spectator!.getByRole('checkbox', { name: 'Show revealed hands' });
+      await showHands.uncheck();
+      await spectator!.waitForFunction(
+        () =>
+          !!document.querySelector('.cf-match') && !document.querySelector('[data-zone="hand"]'),
+      );
+      assert(
+        await showHands.evaluate(input => input === document.activeElement),
+        'Lost spectator preference focus',
+      );
+      await showHands.check();
       await spectator!.locator('[data-zone="hand"]').first().waitFor();
       assert(
         !playerFrames.some(
@@ -604,9 +652,28 @@ try {
       await host!.evaluate(() => document.documentElement.classList.remove('dark'));
       await host!.mouse.move(0, 0);
       await sleep(750);
+      await checkLayout(host!, 'player', true);
+      await checkLayout(guest!, 'player', true);
+      await guest!.getByRole('button', { name: 'Leave game', exact: true }).click();
+      const confirmation = guest!.getByRole('dialog', { name: 'Leave this game?' });
+      await confirmation.waitFor();
+      await guest!.keyboard.press('Escape');
+      await confirmation.waitFor({ state: 'hidden' });
+      const log = guest!.getByRole('button', { name: 'Toggle game log' });
+      await log.press('Enter');
+      await guest!.getByRole('dialog', { name: 'Game log' }).waitFor();
+      assert(
+        (await guest!.locator('.cf-live-header').count()) === 1,
+        'Drawer duplicated the toolbar',
+      );
+      await guest!.keyboard.press('Escape');
+      await guest!.waitForFunction(
+        () => document.activeElement?.getAttribute('aria-label') === 'Toggle game log',
+      );
       await host!.screenshot({ path: '.swubase/crossfire-board-wide.png', fullPage: true });
       await spectator!.setViewportSize({ width: 390, height: 844 });
       await spectator!.evaluate(() => document.documentElement.classList.add('dark'));
+      await checkLayout(spectator!, 'spectator', true);
       await spectator!.screenshot({ path: '.swubase/crossfire-board-mobile.png', fullPage: true });
       assert(
         await spectator!.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
@@ -682,19 +749,9 @@ try {
   // A second invitation exercises server-disabled spectator hands, direct links,
   // back/forward navigation, and clearing the board when a live session expires.
   await host!.goto(origin + '/crossfire?cfDeck=' + users[0]!.deck);
-  await host!.getByRole('button', { name: 'Create invitation', exact: true }).click();
-  await host!.getByRole('heading', { name: 'Waiting for your opponent' }).waitFor();
-  const privateLobbyId = new URL(host!.url()).pathname.split('/').at(-1)!;
-  lobbyIds.push(privateLobbyId);
-  await guest!.goto(origin + '/crossfire/' + privateLobbyId);
-  await guest!.getByLabel('Or paste a deck link / ID').fill(users[1]!.deck);
-  await guest!
-    .getByRole('checkbox', {
-      name: 'I agree to these visibility settings. Join and start the game.',
-    })
-    .check();
-  await guest!.getByRole('button', { name: 'Join game', exact: true }).click();
-  await guest!.getByRole('button', { name: 'Resync', exact: true }).waitFor();
+  const privateLobbyId = await acceptInvitation(false);
+  const [second] = await sql`SELECT game_id FROM play.lobbies WHERE id = ${privateLobbyId}`;
+  gameIds.push(second!.game_id);
   await spectator!.goto(origin + '/crossfire/' + privateLobbyId);
   await spectator!.locator('[data-card-handle]').first().waitFor();
   assert(
@@ -712,7 +769,7 @@ try {
     (await spectator!.locator('[data-zone="hand"]').count()) === 0,
     'Forbidden spectator hands rendered',
   );
-  await spectator!.getByRole('link', { name: 'Leave board' }).click();
+  await spectator!.getByRole('link', { name: 'Back to Crossfire' }).click();
   await spectator!.getByRole('region', { name: 'Start a game', exact: true }).waitFor();
   await spectator!.goBack();
   await spectator!.locator('[data-card-handle]').first().waitFor();

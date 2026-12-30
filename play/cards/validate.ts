@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import currentContract from './contracts/1.5.json';
+import contract15 from './contracts/1.5.json';
+import currentContract from './contracts/1.6.json';
 import { CardCatalog, type CatalogData, checksum } from './catalog.ts';
 import { parseVersion, supportsEngine } from '../engine/release.ts';
 
@@ -14,7 +15,8 @@ type Node = {
   additional?: number | false;
 };
 const contracts: Readonly<Record<string, { root: number; nodes: Node[] }>> = {
-  '1.5': currentContract as { root: number; nodes: Node[] },
+  '1.5': contract15 as { root: number; nodes: Node[] },
+  '1.6': currentContract as { root: number; nodes: Node[] },
 };
 export class UnsupportedCardContractError extends Error {}
 export function supportsCardContract(requiredEngine: string): boolean {

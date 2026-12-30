@@ -57,15 +57,10 @@ export function GamePrompt({
   const [number, setNumber] = useState('');
   const chosenNumber = numbering && number.trim() !== '' ? Number(number) : undefined;
   const validNumber = Number.isSafeInteger(chosenNumber) && chosenNumber! >= 0;
-  const names = useMemo(() => {
-    const titles = new Map<string, string>();
-    if (naming)
-      for (const [id, card] of Object.entries(catalog ?? {}))
-        if (card && !card.preview && !titles.has(card.title)) titles.set(card.title, id);
-    return titles;
-  }, [catalog, naming]);
+  const names = useMemo(() => new Map(decision.nameChoices), [decision.nameChoices]);
   const namedCardId = naming ? names.get(name) : undefined;
   const selection = decision.selection;
+  const purging = decision.effect === 'purge' || decision.effect === 'inherit';
   const triggerChoices = decision.kind === 'trigger' || decision.kind === 'delayed';
   const boardTarget = isBoardTargetChoice(view);
   const tokenChoice = inlineTokenChoice(view);
@@ -193,7 +188,7 @@ export function GamePrompt({
               role="combobox"
               aria-label="Name a card"
               aria-expanded={namesOpen}
-              disabled={pending || !catalog}
+              disabled={pending || !names.size}
               className="cf-name-select"
               variant="outline"
             >
@@ -247,7 +242,7 @@ export function GamePrompt({
       {decision.effect === 'choose-deck-bottom' && (
         <p className="text-sm">Choose which cards to put on the bottom. The rest stay on top.</p>
       )}
-      {decision.effect === 'optional-trigger' && (
+      {decision.effect === 'optional-trigger' && !decision.presentation && (
         <p className="text-sm">Use this optional ability?</p>
       )}
       {decision.effect === 'ability-payment' && (
@@ -390,6 +385,24 @@ export function GamePrompt({
                 'Confirm name'
               ) : numbering ? (
                 'Confirm number'
+              ) : purging ? (
+                selections.length ? (
+                  `Purge ${selections.length} ${selections.length === 1 ? 'card' : 'cards'}`
+                ) : (
+                  'Skip'
+                )
+              ) : decision.effect === 'combat-stat' ? (
+                option.mode === 'remaining-hp' ? (
+                  'Use remaining HP'
+                ) : (
+                  'Use power'
+                )
+              ) : option.ability?.id === 'bolster' ? (
+                option.kind === 'accept-effect' ? (
+                  'Defeat to bolster'
+                ) : (
+                  'Skip'
+                )
               ) : tokenChoice?.option.id === option.id ? (
                 tokenChoiceLabel
               ) : (

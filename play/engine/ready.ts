@@ -2,7 +2,7 @@ import { reference } from './state.ts';
 import { supportsEngine } from './release.ts';
 import { cannotReady } from './lasting.ts';
 import { isUnit, attachedUpgrades } from './attachments.ts';
-import { collectTriggers } from './triggers.ts';
+import { collectTriggers, declaredTriggerObservers } from './triggers.ts';
 import type { CardInstance, GameState } from './model.ts';
 // Readying is a transition in play; entering ready is not a ready event.
 // Commit simultaneous readiness before capturing abilities, so all resources
@@ -40,5 +40,12 @@ export function readyInPlay(
   );
   for (const unit of changed.filter(card => isUnit(state, card)))
     collectTriggers(state, 'host-readied', attachedUpgrades(state, unit), unit);
+  if (state.phase === 'action' && changed.some(card => isUnit(state, card))) {
+    const observers = declaredTriggerObservers(state, 'enemy-readied');
+    for (const unit of changed.filter(card => isUnit(state, card)))
+      for (const { source, origins } of observers)
+        if (unit.controller !== source.controller)
+          collectTriggers(state, 'enemy-readied', [source], unit, { origins });
+  }
   return changed;
 }

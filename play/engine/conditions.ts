@@ -1,3 +1,4 @@
+import { inPlayCards } from './queries.ts';
 import { attackDefenders, inCombat } from './combat.ts';
 import { numericValue } from './values.ts';
 import { matchingInPlayCards } from './in-play.ts';
@@ -23,6 +24,16 @@ export function conditionMatches(
   evaluation?: Evaluation,
 ): boolean {
   switch (condition.kind) {
+    case 'first-attack-this-phase': {
+      const ref = boundReference(context, condition.target, state);
+      // The current declaration is already recorded before On Attack is captured.
+      return (
+        !!ref &&
+        state.phaseHistory.attacks.filter(
+          attack => attack.instanceId === ref.instanceId && attack.incarnation === ref.incarnation,
+        ).length === 1
+      );
+    }
     case 'enemy-last-action-attacked-base':
       return (
         state.phaseHistory.lastActions[opponent(state, playerId)]?.basesAttacked.includes(
@@ -252,7 +263,7 @@ export function conditionMatches(
     case 'phase':
       return state.phase === condition.phase;
     case 'leader-or-base-aspect':
-      return Object.values(state.cards).some(
+      return inPlayCards(state).some(
         card =>
           card.controller === playerId &&
           ['base', 'ground', 'space'].includes(card.zone) &&
@@ -261,7 +272,7 @@ export function conditionMatches(
           cardAspects(state, card).includes(condition.aspect),
       );
     case 'controls-leader-trait':
-      return Object.values(state.cards).some(
+      return inPlayCards(state).some(
         card =>
           card.controller === playerId &&
           ((card.zone === 'base' && cardDefinition(state, card.cardId).kind === 'leader') ||
@@ -349,7 +360,7 @@ export function conditionMatches(
       );
     }
     case 'controls-name':
-      return Object.values(state.cards).some(
+      return inPlayCards(state).some(
         c =>
           c.controller === playerId &&
           ['base', 'ground', 'space'].includes(c.zone) &&

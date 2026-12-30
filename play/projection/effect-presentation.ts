@@ -1,11 +1,41 @@
+import { cardDefinition } from '../cards/catalog.ts';
 import type { CardEffect } from '../cards/definition.ts';
-import type { Frame } from '../engine/model.ts';
+import type { Frame, GameState } from '../engine/model.ts';
+import { isUnit, unitStats } from '../engine/attachments.ts';
+import { abilitiesFrom } from '../engine/effective-abilities.ts';
+import { cardName } from '../engine/identity.ts';
+import { boundUnit } from '../engine/bindings.ts';
 
 // Describe only the current instruction. Never serialize execution frames or
 // private bindings to the browser to explain a target choice.
 export function effectPresentation(
+  state: GameState,
   frame: Frame | undefined,
 ): { title: string; text: string } | undefined {
+  if (frame?.kind === 'combat-stat') {
+    const unit = state.cards[frame.source.instanceId]!;
+    const { power, hp } = unitStats(state, unit);
+    return {
+      title: 'Choose combat damage',
+      text: `Use this unit’s power (${power}) or its remaining HP (${Math.max(0, hp - unit.damage)}) for this attack.`,
+    };
+  }
+  if (
+    frame?.kind === 'optional-trigger' &&
+    frame.trigger.abilityId === 'bolster' &&
+    frame.trigger.subject
+  ) {
+    const { subject, abilities } = frame.trigger;
+    const amount = abilitiesFrom(state, abilities).bolster!;
+    const target = state.cards[subject.instanceId];
+    const present = target && target.incarnation === subject.incarnation && isUnit(state, target);
+    return {
+      title: `Bolster ${amount}`,
+      text: present
+        ? `Defeat this unit to give ${amount} Experience token${amount === 1 ? '' : 's'} to ${cardName(state, subject)}.`
+        : `${cardName(state, subject)} has left play. You may still defeat this unit, but no Experience will be given.`,
+    };
+  }
   if (frame?.kind === 'replacement-play-discard')
     return {
       title: 'Pay the replacement cost',
@@ -31,11 +61,18 @@ export function effectPresentation(
       title: 'Choose a second defender',
       text: 'Attack another eligible unit in the same attack, or attack only the first unit.',
     };
-  if (frame?.kind === 'unit-entry')
+  if (frame?.kind === 'unit-entry') {
+    const unit = cardDefinition(state, frame.card.cardId);
+    if (unit.kind === 'unit' && unit.gainPlayedOnEntry)
+      return {
+        title: 'Choose a unit for its When Played abilities',
+        text: 'Enter play with that unit’s When Played abilities, or decline. Keep your own stats and traits.',
+      };
     return {
       title: 'Choose a unit to copy',
       text: 'Enter play with its printed attributes, the Clone trait, and no uniqueness.',
     };
+  }
   if (frame?.kind === 'group-damage')
     return {
       title: 'Choose a damage target',
@@ -43,6 +80,25 @@ export function effectPresentation(
     };
   if (frame?.kind !== 'effect') return;
   const effect = frame.effect;
+  if (effect.kind === 'purge') {
+    const unit = boundUnit(state, frame, 'source');
+    return {
+      title: 'Purge a card',
+      text:
+        unit && isUnit(state, unit)
+          ? 'Permanently remove a card from either discard pile to give this unit an Experience token.'
+          : 'You may permanently remove a card from either discard pile. The unit has left play and cannot receive Experience.',
+    };
+  }
+  if (effect.kind === 'inherit') {
+    const cards = effect.repeat
+      ? `any number of ${effect.trait} cards`
+      : `${effect.another ? 'another' : 'one'} ${effect.trait} card`;
+    return {
+      title: `Inherit ${effect.trait}`,
+      text: `Permanently remove ${cards} from your discard pile, or skip.`,
+    };
+  }
   const damage = (amount: unknown) => (typeof amount === 'number' ? `${amount} damage` : 'damage');
   const targetEffect = (effects: readonly CardEffect[], bind: string) => {
     // Keep printed text for compound instructions rather than omitting a cost,

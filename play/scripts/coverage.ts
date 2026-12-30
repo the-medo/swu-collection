@@ -9,6 +9,8 @@ console.log(
     {
       versions,
       officialCatalogCards: Object.keys(catalog).length,
+      implementedOfficialCards: coverage.filter(c => Object.hasOwn(catalog, c.cardId)).length,
+      implementedPreviewCards: coverage.filter(c => !Object.hasOwn(catalog, c.cardId)).length,
       implementedCards: coverage.length,
       unsupportedCatalogCards: Object.keys(catalog).filter(
         id => !coverage.some(card => card.cardId === id),

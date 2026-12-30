@@ -1,3 +1,4 @@
+import { boardAndDiscard, inPlayCards, withQueries } from './queries.ts';
 import { supportsEngine } from './release.ts';
 import { attackDefenders } from './combat.ts';
 import { instanceDefinition } from './instance-definition.ts';
@@ -208,6 +209,7 @@ export function membership(state: GameState, card: CardInstance): string[] | nul
   if (card.zone === 'deck' && state.searching.includes(card.instanceId)) return state.searching;
   if (card.zone === 'set-aside') return state.setAside;
   if (card.zone === 'captured') return state.captured;
+  if (card.zone === 'purged') return state.players[card.owner]!.purged ?? null;
   if (isArena(card.zone)) return state[card.zone];
   return state.players[card.owner]![card.zone];
 }
@@ -273,6 +275,12 @@ export function move(
   )
     zone = 'set-aside';
   if (card.zone === zone) return;
+  if (
+    card.zone === 'purged' ||
+    (zone === 'purged' &&
+      (card.zone !== 'discard' || !supportsEngine('1.6.0', state.versions.engine)))
+  )
+    throw new Error('Invalid purge move');
   reconcilePrintedStats(state);
   state.grantedPlays = state.grantedPlays.filter(p => p.target.instanceId !== card.instanceId);
   const attachments = isUnit(state, card) ? attachedUpgrades(state, card) : [];
@@ -340,6 +348,7 @@ export function move(
           f.card.incarnation === card.incarnation,
       )) ||
     zone === 'resources' ||
+    zone === 'purged' ||
     zone === 'base'
   )
     card.incarnation++;
@@ -350,6 +359,7 @@ export function move(
     delete card.remainingHpChange;
   }
   card.zone = zone;
+  if (zone === 'purged') state.players[card.owner]!.purged ??= [];
   membership(state, card)?.push(card.instanceId);
   if (isArena(zone)) for (const upgrade of attachments) move(state, upgrade, zone);
   else if (leaving)
@@ -478,7 +488,10 @@ export function aspectPenalty(required: readonly Aspect[], provided: readonly As
   }, 0);
 }
 export type PlayCostParts = { increased: number; reductions: Record<string, number> };
-export function playCost(
+export function playCost(...args: Parameters<typeof readPlayCost>): number {
+  return withQueries(args[0], () => readPlayCost(...args));
+}
+function readPlayCost(
   state: GameState,
   card: CardInstance,
   discount = 0,
@@ -540,7 +553,8 @@ export function playCost(
           (alternate?.aspects ?? definition.aspects).filter(aspect => !ignoredAspects.has(aspect)),
           provided,
         );
-  for (const source of Object.values(state.cards)) {
+  for (const source of boardAndDiscard(state)) {
+    if (penalty === 0) break;
     if (source.controller !== card.controller) continue;
     const definition = cardDefinition(state, source.cardId);
     const exceptions =
@@ -593,9 +607,8 @@ export function playCost(
           0,
           numericValue(state, { source: card }, reduction.amount),
         );
-  for (const source of Object.values(state.cards)) {
-    if (source.controller !== card.controller || !['base', 'ground', 'space'].includes(source.zone))
-      continue;
+  for (const source of inPlayCards(state)) {
+    if (source.controller !== card.controller) continue;
     for (const reduction of effectiveAbilities(state, source).playReductions ?? []) {
       if (reduction.filter.kind === 'unit' && !asUnit) continue;
       if (reduction.filter.playAs && asUnit) continue;
@@ -683,7 +696,12 @@ export function playCost(
       (sum, source) =>
         sum +
         (effectiveAbilities(state, source).enemyPlayCostIncreases ?? [])
-          .filter(tax => matchesCard(state, card, tax.filter, { source }))
+          .filter(
+            tax =>
+              (!tax.condition ||
+                conditionMatches(state, source.controller, tax.condition, { source })) &&
+              matchesCard(state, card, tax.filter, { source }),
+          )
           .reduce((n, tax) => n + tax.amount, 0),
       0,
     );
@@ -771,6 +789,9 @@ export function assertState(state: GameState): void {
   for (const modifier of state.playModifiers)
     if (
       !state.seats.includes(modifier.playerId) ||
+      (modifier.copyOf !== undefined &&
+        (!supportsEngine('1.6.0', state.versions.engine) ||
+          cardDefinition(state, modifier.copyOf).kind !== 'upgrade')) ||
       (modifier.bounty !== undefined
         ? !validBountyContext(state, modifier.source, modifier.playerId, modifier.bounty)
         : modifier.playerId !==
@@ -830,6 +851,11 @@ export function assertState(state: GameState): void {
       if (card.controller !== id) throw new Error('Incorrect player token controller');
       claim(token, definition.kind === 'player-token' ? definition.zone : 'base');
     }
+    if ((player.purged || player.blankNextEvent) && !supportsEngine('1.6.0', state.versions.engine))
+      throw new Error('Unsupported player state');
+    if (player.blankNextEvent && state.phase !== 'action' && state.phase !== 'regroup')
+      throw new Error('Invalid event suppression');
+    for (const cardId of player.purged ?? []) claim(cardId, 'purged', id);
     for (const zone of ['deck', 'hand', 'resources', 'discard'] as const) {
       for (const cardId of player[zone]) {
         claim(cardId, zone, zone === 'resources' ? undefined : id);
@@ -1083,6 +1109,27 @@ export function assertState(state: GameState): void {
   }
   for (const attack of state.attacks) {
     if (
+      (attack.damageChoices || attack.ending?.defenders) &&
+      !supportsEngine('1.6.0', state.versions.engine)
+    )
+      throw new Error('Unsupported combat continuation');
+    const choices = new Set<string>();
+    for (const { unit } of attack.damageChoices ?? []) {
+      if (
+        choices.has(unit.instanceId) ||
+        (attack.damageStat && unit.instanceId === attack.attacker.instanceId) ||
+        ![attack.attacker, ...attackDefenders(attack)].some(
+          ref =>
+            ref.instanceId === unit.instanceId &&
+            ref.cardId === unit.cardId &&
+            ref.incarnation === unit.incarnation &&
+            cardDefinition(state, ref.cardId).kind !== 'base',
+        )
+      )
+        throw new Error('Invalid combat damage choice');
+      choices.add(unit.instanceId);
+    }
+    if (
       attack.additionalDefender &&
       (attack.additionalDefender.instanceId === attack.defender.instanceId ||
         attackDefenders(attack).some(
@@ -1108,6 +1155,23 @@ export function assertState(state: GameState): void {
     if (attack.ending) {
       const { source, abilities } = attack.ending;
       const observed = new Set<string>();
+      for (const defender of attack.ending.defenders ?? []) {
+        assertAbilityOrigins(state, defender.origins);
+        const unit = defender.source;
+        if (
+          !attackDefenders(attack).some(
+            ref =>
+              ref.instanceId === unit.instanceId &&
+              ref.incarnation === unit.incarnation &&
+              ref.cardId === unit.cardId,
+          ) ||
+          !isUnit(state, unit) ||
+          observed.has(unit.instanceId) ||
+          JSON.stringify(defender.origins.find(o => o.id === 'self')?.card) !== JSON.stringify(unit)
+        )
+          throw new Error('Invalid defense ending source');
+        observed.add(unit.instanceId);
+      }
       for (const observer of attack.ending.observers) {
         const current = state.cards[observer.source.instanceId];
         assertAbilityOrigins(state, observer.origins);
@@ -1409,6 +1473,20 @@ export function assertState(state: GameState): void {
       lastingIds.has(effect.id)
     )
       throw new Error('Invalid lasting effect reference');
+    if (effect.playedOrigins) {
+      const printed = cardDefinition(state, effect.source.cardId);
+      if (
+        printed.kind !== 'unit' ||
+        !printed.gainPlayedOnEntry ||
+        effect.target.instanceId !== effect.source.instanceId ||
+        effect.target.incarnation !== effect.source.incarnation ||
+        effect.expires.kind !== 'source-in-play' ||
+        !effect.playedOrigins.length ||
+        effect.playedOrigins.some(origin => !origin.playedOnly)
+      )
+        throw new Error('Invalid entry ability grant');
+      assertAbilityOrigins(state, effect.playedOrigins);
+    }
     lastingIds.add(effect.id);
     const expiry = effect.expires;
     if (effect.skipRegroupReady && expiry.kind !== 'next-regroup')

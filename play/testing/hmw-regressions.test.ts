@@ -322,6 +322,24 @@ test.each([false, true])(
   },
 );
 
+test('Vernestra creates the X-wing but cannot convert herself with a borrowed When Played', () => {
+  const input = position();
+  input.players[0].leader = { card: 'han-solo--audacious-smuggler' };
+  input.players[0].hand = [
+    { card: 'vernestra-rwoh--we-should-handle-this-ourselves', ref: 'vernestra' },
+  ];
+  input.players[0].discard = [{ card: 'poe-dameron--one-hell-of-a-pilot', ref: 'poe' }];
+  input.players[0].resources = resources(6);
+  const { state, refs } = scenario(input);
+  const paid = step(state, i => i.kind === 'play' && i.card === refs.vernestra);
+  resume(paid, choose(paid, 'accept-effect', [refs.poe!]));
+  const next = step(paid, 'accept-effect', [refs.poe!]);
+  expect(next.players.alice!.deck.at(-1)).toBe(refs.poe!);
+  expect(next.space.map(id => next.cards[id]!.cardId)).toEqual(['x-wing']);
+  expect(next.cards[refs.vernestra!]!).toMatchObject({ zone: 'ground', attachedTo: null });
+  expect(next.execution.decision!.kind).toBe('action');
+});
+
 test('Ty increase ownership survives replacement ordering, decline, and fresh-process recovery', () => {
   const input = position();
   input.players[0].ground = [{ card: 'ty-yorrick--monster-hunter', ref: 'ty' }];

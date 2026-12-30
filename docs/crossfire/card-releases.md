@@ -1,12 +1,36 @@
 # Card releases and replay compatibility
 
 Crossfire loads immutable JSON card catalogs independently of its executable.
-The initial runtime and card release are both 1.0.0. Individual implementations
-remain TypeScript files under `play/cards/<set>/`; publishing exports their
-resulting data, never executable source. All 1,498 initial definitions are covered
-by the strict data contract. SWUBASE's official catalog still owns official
-identities, images and deck metadata; importing a new set follows the existing
-catalog workflow. Card releases update the gameplay implementations.
+Runtime and card release **1.6.0** cover 2,559 official identities and
+[33 SKY previews](sky-cards.md). Individual implementations live under
+`play/cards/<set>/`. Publication exports the validated data. Site catalog
+ingestion remains responsible for identities, images and deck metadata.
+
+## Activating 1.6.0
+
+The reviewed 1.6.0 catalog has checksum
+`2677b44a3fad951f28dd787cc878b38421c6e2412450dff460e11213b29d7257`.
+Use the checksum reported by the export command, which hashes the canonical
+JSON before the file's trailing newline.
+
+1. Deploy the tested commit to the API, Crossfire worker (including its replay
+   thread) and frontend. All must support 1.6.0 before new games use the bundle.
+   Reload older browser tabs for protocol 42.
+2. From the clean deployed revision in the configured release environment,
+   run `bun run play:cards:publish`. Check version and required engine
+   `1.6.0`, source commit and 2,592 cards. The checksum must match the
+   reviewed `bun run play:cards:export` output. Publication alone leaves
+   the active selection unchanged.
+3. Sign in as an administrator at `/admin?page=crossfire-cards`. Choose
+   **Check for updates** and **Review changes** on **1.6.0**. Startup can
+   already have installed it. From an unmodified 1.5.0 expect 126 added,
+   21 changed and seven removed. All seven removals have
+   [canonical replacements](ic27-cards.md). Stop on unexpected differences.
+4. Choose **Activate release**, confirm **Active** and create a fresh invitation
+   with an active SKY preview. If the selection changed during review, refresh
+   and compare again. Existing invitations, matches and replays keep their pins.
+   To switch new invitations back, review and activate the installed 1.5.0
+   release. Keep a compatible runtime and both bundles for ongoing games.
 
 ## Versions and historical behavior
 
@@ -15,9 +39,9 @@ that runtime version. `play/cards/release.json` contains the independently
 published card `version` and `requiredEngine`.
 
 - A card addition or definition fix using existing mechanics increments the card
-  patch, for example `version: 1.0.1`, `requiredEngine: 1.0.0`. No redeploy is needed.
+  patch, for example `version: 1.6.1`, `requiredEngine: 1.6.0`. No redeploy is needed.
 - New compatible engine capabilities increment the runtime minor, for example
-  1.1.0. Card releases using those features require that minor and a redeployed
+  1.6.0. Card releases using those features require that minor and a redeployed
   compatible API and game worker.
 - An engine bug fix requires a new runtime build/deployment even without new
   mechanics. Preserve old behavior for historical games using their recorded
@@ -62,8 +86,8 @@ retain historical bundles referenced by games, invitations and replays.
 Retiring contracts 1.0–1.4 does not delete or rewrite stored bundles or game pins.
 Imports, downloads, publication and cold database loads reject those contracts.
 Games and invitations depending on them can no longer load. If the active
-selection still points to a retired bundle, activate a supported 1.5 release
-before admitting new games; startup does not silently change that selection.
+selection still points to a retired bundle, activate a supported release
+before admitting new games. Startup preserves that selection.
 The admin preview still permits that activation, reports the retired current
 version for the concurrency check, and marks the card comparison unavailable.
 
@@ -129,7 +153,7 @@ Local development can use `.env` plus the generated `.env.worktree`:
 
 ```bash
 bun run play:cards:export
-bun run play:cards:install .swubase/crossfire-releases/1.5.0.json
+bun run play:cards:install .swubase/crossfire-releases/1.6.0.json
 ```
 
 The install command refuses non-local/non-worktree database targets and uses the
@@ -139,20 +163,20 @@ seeds its own compiled catalog.
 
 ## Compatibility checks for engine contributors
 
-The only retained card-data contract is `play/cards/contracts/1.5.json`, generated
-from `definition.ts` by `bun run play:cards:schema`. The validator selects a
-contract using the bundle's `requiredEngine` major/minor; it never falls back to
-1.5 for an older declaration. Patch releases such as card version 1.5.1 requiring
-engine 1.5.0 use the same 1.5 contract.
+The validator selects `play/cards/contracts/1.5.json` or `1.6.json` using
+the bundle's `requiredEngine` major/minor. Patch releases use the contract for
+that feature line. `bun run play:cards:schema` generates the current contract
+from `definition.ts`. Preserve the 1.5 file and use
+`bun run play:cards:schema --check` to detect drift.
 
 Future minor releases add their contract to the validator's contract map. Retain
 supported contracts from the 1.5 baseline onward unless support is explicitly
 retired; do not restore 1.0–1.4 as a compatibility fallback.
 
 `play/testing/fixtures/replay-compatibility/` contains recordings captured before
-this refactor and at release 1.0.0. Do not regenerate expected historical hashes
-with a changed engine. The fixtures verify each recorded transition, facts and an
-undo journal; add representative recordings when a new mechanic is released.
+the refactor and at releases including 1.5.0 and 1.6.0. Do not regenerate expected
+historical hashes with a changed engine. The fixtures verify each transition,
+facts and an undo journal. Add representative recordings when a new mechanic is released.
 Existing recorded random values, decision IDs, trigger order and behavior versions
 must reproduce exactly. Add version-selected behavior paths for fixes that would
 otherwise change history.

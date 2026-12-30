@@ -107,13 +107,16 @@ contain small metadata only and stop polling after start/cancellation.
 The board renders only the server's permitted cards, counts, decisions and logs.
 Base/leader areas, two arenas, hands, resources and discard include current
 attachments, pilot upgrades and tokens supplied by the view. Hidden hands render anonymous card backs from counts; hidden cards have no
-catalog image lookup. The match route uses the full window: space on the left,
-ground on the right, bases and leaders in the middle, hands along the outer
-edges and a separate game-log rail. The log opens in a focus-managed sheet on
-narrow screens. The waiting invitation retains its own back link; leaving the
-match restores the regular application navigation. Player labels appear only on the
-right of the hands: You for the participant's own seat, the opponent's public
-display name for the other seat, and both public display names for spectators.
+catalog image lookup. On desktop the table fills the window height in live games and
+saved reports. Space is on the left, ground on the right and bases and leaders
+in the middle. Each battlefield extends behind its player's hand, deck and
+supplies to the central action band. Arena units
+show the top of the printed art with their current stats, grouped tokens above and
+upgrade strips below. Hands, previews, inspection and pile dialogs retain the full
+card art. The waiting invitation retains its own back link. Leaving the match restores
+regular navigation. The label at the right of each hand shows You for the participant's
+own seat, the opponent's public display name for the other seat, and both public
+display names for spectators.
 Long names truncate with the full name available on hover.
 
 Initiative appears in the holder's ground arena: top-right on the lower player's
@@ -121,14 +124,27 @@ side and bottom-right on the upper player's side. Before it is claimed this roun
 the marker is muted blue-grey without a glow. A claimed marker uses a bright gold
 fill and glow, a Claimed label and a brief pulse when it appears;
 reduced-motion preferences disable the pulse. The compact marker straddles the
-arena corner without reserving any card space, including on narrow screens.
+arena corner without reserving card space. On short landscape screens the
+label fits on one line to clear the token row.
 
-The live toolbar groups its controls at the right, starting with yellow Undo and blue Bookmark.
-Replay and the narrow-screen activity toggle follow; match/rematch, resync, the
-red problem report and leave controls sit at the right. Compact icon buttons keep
-accessible names and tooltips. Narrow screens place the toolbar below the game
-heading. The [match result dialog](matches.md) opens after a game ends and can be
-dismissed without losing access to the finished board.
+The right rail starts with the live heading, connection status and toolbar above
+Match activity. Keyboard focus reaches the toolbar, table and then the log in that
+order. Narrow screens place the toolbar above the table and open activity in a
+focus-managed sheet. The controls retain accessible names and tooltips.
+Crossfire replays, imported recordings and saved reports use the same right rail.
+Replays and imported recordings have one bar above the table for playback and
+the timeline. Navigation, options, practice invitations and report details sit above
+Match activity. On narrow screens the back link and log toggle join the playback
+bar in replays and stay below the table in reports. Options, Practice and Report
+open drawers with the remaining controls. Replay and invitation errors appear in
+the open drawer and stay visible beside the controls when it closes. Playback stays mounted across seeks and
+perspective changes. Bookmarks and bug reports share a save action. The client
+tracks the latest save and practice invitation separately by request ID. A late
+confirmation clears its own warning without completing a newer request.
+The [match result dialog](matches.md) opens after a game ends and can be dismissed
+without losing access to the finished board. Toolbar dialogs and unsent chat stay
+in memory for the current game across projection resets. A new snapshot still
+resets inspection, selections and other state tied to the previous card handles.
 
 The browser-only [interaction controller](../../frontend/src/components/app/crossfire/interaction.ts)
 keeps local selection separate from committed game state. Clicking a card with
@@ -142,10 +158,13 @@ number controls support reducing or redistributing the amount. Naming, modes,
 optional effects, Pass and initiative retain compact non-card controls. Effect
 choices float in a compact, non-modal panel; hiding it exposes the full table
 without declining the choice. The arena rows have fixed proportions independent
-of the panel. Card naming uses a searchable official-title selector: filtering
-alone never submits a typed name. Aspect choices appear directly in the panel.
+of the panel. Card naming searches titles from the pinned bundle, including its
+previews. Filtering alone never submits a typed name. Aspect choices appear
+directly in the panel.
 
-Hands use an overlapping arc. Hover or keyboard focus lifts a complete permitted
+Hands use an overlapping arc. Hidden cards overlap more tightly as space
+narrows so both pile controls and the player name stay clear.
+Hover or keyboard focus lifts a complete permitted
 card face into view. Players drag their hand cards with mouse or touch; Alt + Left/Right remains
 available for keyboard ordering. Pointer cancellation preserves the order, and a
 tap still activates the card. Only opaque handles are
@@ -156,10 +175,12 @@ focus reveals one permitted face; clicking a resource or its counter opens the
 resource pile. A current resource-selection choice can also select directly from
 the row. Opponent resource identities remain absent from the view and dialog.
 The Credit counter is gold, with individual credits appearing only when needed
-for a choice. Force is a blue circle over the base. Full-size ordinary upgrades
-sit under their host, exposing their bottom modifier strips. Shield (blue shield),
-Experience (green plus) and Advantage (black arrow) overlay the host; duplicates
-share an icon and count, with a popover preserving individual token selection.
+for a choice. Force is a blue circle over the base. The base and leader share the
+column height after reserving a visible, inspectable strip for each Fortify
+upgrade. Full-size ordinary upgrades sit under their host, exposing their bottom
+modifier strips. Shield (blue shield), Experience (green plus) and Advantage
+(black arrow) overlay the host. Duplicates share an icon and count, with a
+popover preserving individual token selection.
 Weakness has red-minus presentation prepared, but no engine implementation yet. Exhaustion rotates clockwise without a
 text badge. Bases display central damage; unit power and remaining HP stay visible.
 
@@ -179,10 +200,19 @@ handles remain the command/reference identity. Hovering or focusing a log refere
 that exact current handle. Historical references without a current handle stay
 plain labels and cannot link into hidden zones. Hover previews show permitted artwork.
 Full inspection opens with right-click, a one-second touch hold, or I on a focused
-card or log reference. Ordinary card clicks only select or act; clicking a log
+card or log reference. Ordinary card clicks select or act. Clicking a log
 reference highlights its exact copy. Moving the touch cancels inspection so hand
-dragging remains available; releasing a completed hold cannot also submit a game
-action. Resource/discard pile buttons still open their zone overview on a click.
+dragging remains available. Releasing a completed hold cannot select a related
+card in the inspector or submit a game action. Resource/discard pile buttons
+still open their zone overview on a click.
+Protocol 42 adds a public `purged` zone for [SKY](sky-cards.md). The owner's
+discard pile covers the sideways top card of the purge pile. Its exposed bottom
+edge and count open a read-only portrait view, even when discard is empty.
+The discard face still opens discard. A click on a removed card opens
+its full inspector. Purge choices distinguish the two owners, and Inherit
+offers only the projected eligible cards. A public marker next to the affected
+player's hand shows when their next event will lose its abilities.
+
 The inspector provides related-card thumbnails, previous/next buttons and left/right
 arrow navigation through the host, its attached upgrades and captured cards. It
 follows exact visible handles and includes only faces authorized by the current
@@ -204,7 +234,8 @@ The UI does not invent controls for mechanics absent from the wire contract.
 Validation: focused `interaction.test.ts` tests cover source/target flows, action
 grouping, exact copies, private choices, selection bounds and stale decisions.
 The `connection.test.ts` tests exercise dropped acknowledgments,
-replacement epochs, gap recovery, hand preferences, cleanup during admission,
+late save and practice confirmations, replacement epochs, gap recovery, hand
+preferences, cleanup during admission,
 stale callbacks, fatal messages, send failures and bounded reconnects. The engine
 view suite passes actual snapshots/deltas through the shared browser validator.
 

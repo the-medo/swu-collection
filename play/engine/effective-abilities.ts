@@ -1,3 +1,4 @@
+import { currentQueries, inPlayCards } from './queries.ts';
 import { instanceDefinition } from './instance-definition.ts';
 import type { CatalogContext } from '../cards/catalog.ts';
 import { scheduledDefinition } from './scheduled-definition.ts';
@@ -23,6 +24,21 @@ export function originAbilities(
   state: CatalogContext,
   origin: AbilityOrigin,
 ): Abilities | undefined {
+  if (origin.lostWhenDefeated) {
+    const abilities = originAbilities(state, { ...origin, lostWhenDefeated: undefined });
+    return abilities?.triggers
+      ? {
+          ...abilities,
+          triggers: abilities.triggers.filter(trigger => trigger.timing !== 'defeated'),
+        }
+      : abilities;
+  }
+  if (origin.playedOnly) {
+    // Entry grants copy explicit When Played abilities only. Keywords with the
+    // same timing window (Ambush, Shielded, Support) are separate under v8 §7.6.
+    const abilities = originAbilities(state, { ...origin, playedOnly: undefined });
+    return { triggers: (abilities?.triggers ?? []).filter(trigger => trigger.timing === 'played') };
+  }
   if (origin.epicOnly) {
     const actions = originAbilities(state, { ...origin, epicOnly: undefined })?.actions ?? [];
     return {
@@ -62,6 +78,12 @@ export function originAbilities(
     };
   }
   if (origin.profile === 'lasting') return origin.abilities;
+  if (origin.profile === 'inherited') {
+    const printed = activeAbilities(state, origin.card);
+    return {
+      triggers: printed.triggers?.filter(t => t.timing === 'played' || t.timing === 'attack'),
+    };
+  }
   if (origin.profile === 'printed' || origin.profile === 'discarded-unit')
     return activeAbilities(state, origin.card);
   if (origin.profile === 'aura')
@@ -81,7 +103,7 @@ function baseOrigins(
   evaluation?: Evaluation,
 ): AbilityOrigin[] {
   const origins: AbilityOrigin[] = [
-    { id: 'self', card: structuredClone(card), profile: 'printed', withoutSupport: false },
+    { id: 'self', card, profile: 'printed', withoutSupport: false },
   ];
   if (isUnit(state, card) || instanceDefinition(state, card).kind === 'base') {
     for (const upgrade of attachedUpgrades(state, card)) {
@@ -101,7 +123,7 @@ function baseOrigins(
       )
         origins.push({
           id: `attached-${upgrade.instanceId}`,
-          card: structuredClone(upgrade),
+          card: upgrade,
           profile: 'granted',
           withoutSupport: false,
         });
@@ -122,20 +144,22 @@ function baseOrigins(
     for (const upgrade of overrides)
       origins.push({
         id: `override-${upgrade.instanceId}`,
-        card: structuredClone(upgrade),
+        card: upgrade,
         profile: 'attack-override',
         withoutSupport: false,
       });
   }
   const effects = activeLasting(state, card);
   for (const effect of effects)
+    if (effect.playedOrigins) origins.push(...structuredClone(effect.playedOrigins));
+  for (const effect of effects)
     if (effect.abilities)
       origins.push({
         id: effect.id,
-        card: structuredClone(effect.source),
+        card: effect.source,
         profile: 'lasting',
         withoutSupport: false,
-        abilities: structuredClone(effect.abilities),
+        abilities: effect.abilities,
       });
   if (isUnit(state, card))
     for (const grant of state.keywordGrants) {
@@ -152,16 +176,16 @@ function baseOrigins(
       )
         origins.push({
           id: grant.id,
-          card: structuredClone(grant.source),
+          card: grant.source,
           profile: 'lasting',
           withoutSupport: false,
-          abilities: structuredClone(grant.abilities),
+          abilities: grant.abilities,
         });
     }
   if (losesOwnAbilities(state, card)) for (const origin of origins) origin.suppressed = true;
   if (card.cardId === 'credit' || card.cardId === 'advantage') {
     const host = card.attachedTo && state.cards[card.attachedTo.instanceId];
-    const blanked = Object.values(state.cards).some(
+    const blanked = inPlayCards(state).some(
       source =>
         isUnit(state, source) &&
         baseOrigins(state, source, evaluation).some(origin => {
@@ -230,9 +254,10 @@ function restrictToGrit(state: GameState, card: CardInstance, origins: AbilityOr
   }
 }
 function auraHosts(state: GameState): CardInstance[] {
+  const cache = currentQueries(state);
+  if (cache?.auraHosts) return cache.auraHosts;
   const hosts = new Set<string>();
-  for (const card of Object.values(state.cards)) {
-    if (!['base', 'ground', 'space'].includes(card.zone)) continue;
+  for (const card of inPlayCards(state)) {
     if (activeAbilities(state, card).auras?.length) hosts.add(card.instanceId);
     if (card.attachedTo && upgradeProfile(instanceDefinition(state, card))?.grants?.auras?.length)
       hosts.add(card.attachedTo.instanceId);
@@ -240,11 +265,23 @@ function auraHosts(state: GameState): CardInstance[] {
   for (const attack of state.attacks)
     if (attack.grantedAbilities.some(origin => originAbilities(state, origin)?.auras?.length))
       hosts.add(attack.attacker.instanceId);
-  return [...hosts].map(id => state.cards[id]!);
+  const result = [...hosts].map(id => state.cards[id]!);
+  if (cache) cache.auraHosts = result;
+  return result;
 }
 // Each derived ability keeps its printed origin. Evaluation dependencies are
 // scoped to this query; an unsupported cycle cannot make its own condition true.
+// Persistent trigger, attack and departure records must own a snapshot.
+// Queries below borrow card references only for the duration of a read.
 export function abilityOrigins(
+  state: GameState,
+  card: CardInstance,
+  evaluation?: Evaluation,
+): AbilityOrigin[] {
+  return structuredClone(readAbilityOrigins(state, card, evaluation));
+}
+
+export function readAbilityOrigins(
   state: GameState,
   card: CardInstance,
   evaluation?: Evaluation,
@@ -293,6 +330,8 @@ export function abilityOrigins(
             surviveZeroHp: constant.abilities?.surviveZeroHp ?? false,
             cannotReady: constant.abilities?.cannotReady ?? false,
             cannotAttack: constant.abilities?.cannotAttack ?? false,
+            cannotAttackBases: constant.abilities?.cannotAttackBases,
+            bolster: constant.abilities?.bolster,
             attackBothArenas: constant.abilities?.attackBothArenas ?? false,
             attackTwoUnits: constant.abilities?.attackTwoUnits ?? false,
             friendlyUnitsEnterReady: constant.abilities?.friendlyUnitsEnterReady ?? false,
@@ -318,6 +357,9 @@ export function abilityOrigins(
       resolved.abilities.surviveZeroHp ||= value.surviveZeroHp;
       resolved.abilities.cannotReady ||= value.cannotReady;
       if (value.cannotAttack) resolved.abilities.cannotAttack = true;
+      if (value.cannotAttackBases) resolved.abilities.cannotAttackBases = true;
+      if (value.bolster !== undefined)
+        resolved.abilities.bolster = (resolved.abilities.bolster ?? 0) + value.bolster;
       if (value.attackBothArenas) resolved.abilities.attackBothArenas = true;
       if (value.attackTwoUnits) resolved.abilities.attackTwoUnits = true;
       resolved.abilities.friendlyUnitsEnterReady ||= value.friendlyUnitsEnterReady;
@@ -364,6 +406,7 @@ export function abilityOrigins(
     if (sharing.restore !== undefined && observed.has('Restore'))
       resolved.abilities.restore = (resolved.abilities.restore ?? 0) + sharing.restore;
   }
+  let losesWhenDefeated = false;
   if (isUnit(state, card))
     for (const host of auraHosts(state)) {
       for (const template of baseOrigins(state, host, evaluation)) {
@@ -394,10 +437,11 @@ export function abilityOrigins(
               };
             },
           );
+          if (derived && aura.losesWhenDefeated) losesWhenDefeated = true;
           if (derived)
             origins.push({
               id,
-              card: structuredClone(template.card),
+              card: template.card,
               profile: 'aura',
               auraId: aura.id,
               auraProfile: template.profile === 'granted' ? 'granted' : 'printed',
@@ -410,6 +454,9 @@ export function abilityOrigins(
   if (attackOverrides(state, card).length)
     for (const origin of origins)
       if (origin.profile !== 'attack-override') origin.suppressed = true;
+  // Track lost abilities per origin. Support must not give an attacker the
+  // donor's suppressed triggers or remove the attacker's own triggers later.
+  if (losesWhenDefeated) for (const origin of origins) origin.lostWhenDefeated = true;
   const lostKeywords = activeLasting(state, card).flatMap(effect => effect.lostKeywords ?? []);
   if (lostKeywords.length)
     for (const origin of origins)
@@ -421,7 +468,44 @@ export function abilityOrigins(
   restrictToGrit(state, card, origins);
   return origins;
 }
+// A single unmodified printed profile is independent of the holder. Catalogs
+// freeze their definitions; key by the exact face, never by title or card ID.
+const printedProfiles = new WeakMap<Abilities, Abilities>();
+function freezeProfile(value: unknown) {
+  if (!value || typeof value !== 'object' || Object.isFrozen(value)) return;
+  for (const child of Object.values(value)) freezeProfile(child);
+  Object.freeze(value);
+}
 export function abilitiesFrom(state: CatalogContext, origins: readonly AbilityOrigin[]): Abilities {
+  const first = origins[0];
+  if (
+    origins.length === 1 &&
+    first?.profile === 'printed' &&
+    first.id === 'self' &&
+    !first.withoutSupport &&
+    !first.playedOnly &&
+    !first.lostWhenDefeated &&
+    !first.resolved &&
+    !first.suppressed &&
+    !first.gritOnly &&
+    !first.epicOnly &&
+    !first.keywordsSuppressed &&
+    !first.lostKeywords
+  ) {
+    const printed = activeAbilities(state, first.card);
+    if (Object.isFrozen(printed)) {
+      const cached = printedProfiles.get(printed);
+      if (cached) return cached;
+      const profile = combineOrigins(state, origins);
+      freezeProfile(profile);
+      printedProfiles.set(printed, profile);
+      return profile;
+    }
+  }
+  return combineOrigins(state, origins);
+}
+
+function combineOrigins(state: CatalogContext, origins: readonly AbilityOrigin[]): Abilities {
   const result: Required<Abilities> = {
     enemyEventPlayDamage: 0,
     blankLeadersExceptEpic: false,
@@ -471,6 +555,9 @@ export function abilitiesFrom(state: CatalogContext, origins: readonly AbilityOr
     attackBothArenas: false,
     attackTwoUnits: false,
     cannotAttackBases: false,
+    friendlyAttackUsingRemainingHp: false,
+    defendUsingRemainingHp: false,
+    bolster: 0,
     ambushCanAttackBases: false,
     preventBaseHealing: false,
     cannotAttackUndamaged: false,
@@ -571,10 +658,12 @@ export function abilitiesFrom(state: CatalogContext, origins: readonly AbilityOr
     if (origin.resolved) {
       result.triggers = [
         ...result.triggers,
-        ...(origin.resolved.abilities.triggers ?? []).map(trigger => ({
-          ...trigger,
-          id: identify(trigger.id),
-        })),
+        ...(origin.resolved.abilities.triggers ?? [])
+          .filter(trigger => !origin.lostWhenDefeated || trigger.timing !== 'defeated')
+          .map(trigger => ({
+            ...trigger,
+            id: identify(trigger.id),
+          })),
       ];
       result.keywords = [
         ...new Set([
@@ -585,6 +674,8 @@ export function abilitiesFrom(state: CatalogContext, origins: readonly AbilityOr
         ]),
       ];
       result.raid += origin.keywordsSuppressed ? 0 : (origin.resolved.abilities.raid ?? 0);
+      if (!origin.keywordsSuppressed && !origin.lostKeywords?.includes('Bolster'))
+        result.bolster += origin.resolved.abilities.bolster ?? 0;
       result.restore += origin.keywordsSuppressed ? 0 : (origin.resolved.abilities.restore ?? 0);
       result.firstCombatDamage ||= origin.resolved.abilities.firstCombatDamage ?? false;
       result.defenderCombatFirst ||= origin.resolved.abilities.defenderCombatFirst ?? false;
@@ -592,6 +683,7 @@ export function abilitiesFrom(state: CatalogContext, origins: readonly AbilityOr
       result.friendlyUnitsEnterReady ||= origin.resolved.abilities.friendlyUnitsEnterReady ?? false;
       result.cannotReady ||= origin.resolved.abilities.cannotReady ?? false;
       result.cannotAttack ||= origin.resolved.abilities.cannotAttack ?? false;
+      result.cannotAttackBases ||= origin.resolved.abilities.cannotAttackBases ?? false;
       result.attackBothArenas ||= origin.resolved.abilities.attackBothArenas ?? false;
       result.attackTwoUnits ||= origin.resolved.abilities.attackTwoUnits ?? false;
       if (origin.resolved.abilities.enemyAbilityImmunity?.length)
@@ -663,6 +755,8 @@ export function abilitiesFrom(state: CatalogContext, origins: readonly AbilityOr
     result.attackBothArenas ||= abilities.attackBothArenas ?? false;
     result.attackTwoUnits ||= abilities.attackTwoUnits ?? false;
     result.cannotAttackBases ||= abilities.cannotAttackBases ?? false;
+    result.friendlyAttackUsingRemainingHp ||= abilities.friendlyAttackUsingRemainingHp ?? false;
+    result.defendUsingRemainingHp ||= abilities.defendUsingRemainingHp ?? false;
     result.ambushCanAttackBases ||= abilities.ambushCanAttackBases ?? false;
     result.preventBaseHealing ||= abilities.preventBaseHealing ?? false;
     result.friendlyUnitsEnterReady ||= abilities.friendlyUnitsEnterReady ?? false;
@@ -682,9 +776,12 @@ export function abilitiesFrom(state: CatalogContext, origins: readonly AbilityOr
     result.assignsOwnIndirect ||= abilities.assignsOwnIndirect ?? false;
     result.regroupReadyPower = Math.max(result.regroupReadyPower, abilities.regroupReadyPower ?? 0);
     result.raid += origin.keywordsSuppressed ? 0 : (abilities.raid ?? 0);
+    if (!origin.keywordsSuppressed && !origin.lostKeywords?.includes('Bolster'))
+      result.bolster += abilities.bolster ?? 0;
     result.restore += origin.keywordsSuppressed ? 0 : (abilities.restore ?? 0);
   }
   if (losses.has('Exploit')) result.exploit = 0;
+  if (losses.has('Bolster')) result.bolster = 0;
   result.keywords = result.keywords.filter(keyword => !losses.has(keyword));
   return result;
 }
@@ -695,6 +792,7 @@ type RareAbility =
   | 'blankLeadersExceptEpic'
   | 'enemyPlayCostIncreases'
   | 'blankFirstEnemyEvent'
+  | 'friendlyAttackUsingRemainingHp'
   | 'halveResourcePayments'
   | 'regroupReadyPower'
   | 'lookAtDeckTop'
@@ -718,9 +816,12 @@ function containsAbility(abilities: Abilities | undefined, key: RareAbility): bo
   );
 }
 export function potentialAbilitySources(state: GameState, key: RareAbility): CardInstance[] {
+  const cache = currentQueries(state);
+  const known = cache?.sources?.get(key);
+  // Some callers append an out-of-play candidate to the returned list.
+  if (known) return known.slice();
   const ids = new Set<string>();
-  for (const card of Object.values(state.cards)) {
-    if (!['base', 'ground', 'space'].includes(card.zone)) continue;
+  for (const card of inPlayCards(state)) {
     if (containsAbility(activeAbilities(state, card), key)) ids.add(card.instanceId);
     if (
       card.attachedTo &&
@@ -735,9 +836,11 @@ export function potentialAbilitySources(state: GameState, key: RareAbility): Car
       ids.add(attack.attacker.instanceId);
   for (const effect of state.lastingEffects)
     if (containsAbility(effect.abilities, key)) ids.add(effect.target.instanceId);
-  return [...ids]
+  const result = [...ids]
     .map(id => state.cards[id]!)
     .filter(card => ['base', 'ground', 'space'].includes(card.zone));
+  if (cache) (cache.sources ??= new Map()).set(key, result.slice());
+  return result;
 }
 export function mayHaveAbility(state: GameState, card: CardInstance, key: RareAbility): boolean {
   if (
@@ -778,7 +881,12 @@ export function effectiveAbilities(
   card: CardInstance,
   evaluation?: Evaluation,
 ): Abilities {
-  const abilities = abilitiesFrom(state, abilityOrigins(state, card, evaluation));
+  // A nested Evaluation has a different cycle guard. Never serve a root
+  // result to it, or publish a partial nested result to the root.
+  const cache = evaluation ? undefined : currentQueries(state);
+  const known = cache?.abilities?.get(card);
+  if (known) return known;
+  let abilities = abilitiesFrom(state, readAbilityOrigins(state, card, evaluation));
   if (isUnit(state, card) && abilities.raid)
     for (const source of potentialAbilitySources(state, 'friendlyRaidMultiplier')) {
       if (source.controller !== card.controller) continue;
@@ -787,22 +895,22 @@ export function effectiveAbilities(
           evaluation,
           `raid-multiplier:${source.instanceId}:${source.incarnation}`,
           next =>
-            abilitiesFrom(state, abilityOrigins(state, source, next)).friendlyRaidMultiplier ?? 1,
+            abilitiesFrom(state, readAbilityOrigins(state, source, next)).friendlyRaidMultiplier ??
+            1,
         ) ?? 1;
-      abilities.raid *= multiplier;
+      abilities = { ...abilities, raid: abilities.raid! * multiplier };
     }
   if (losesAttackingOverwhelm(state, card))
-    abilities.keywords = abilities.keywords?.filter(k => k !== 'Overwhelm');
+    abilities = { ...abilities, keywords: abilities.keywords?.filter(k => k !== 'Overwhelm') };
   const attack = state.attacks.at(-1);
   if (
     attack?.swapRaidRestore &&
     attack.attacker.instanceId === card.instanceId &&
     attack.attacker.incarnation === card.incarnation
   ) {
-    const raid = abilities.raid;
-    abilities.raid = abilities.restore;
-    abilities.restore = raid;
+    abilities = { ...abilities, raid: abilities.restore, restore: abilities.raid };
   }
+  if (cache) (cache.abilities ??= new Map()).set(card, abilities);
   return abilities;
 }
 export function supportSourceOrigins(state: GameState, source: CardInstance): AbilityOrigin[] {
@@ -874,6 +982,13 @@ export function assertAbilityOrigins(state: GameState, origins: readonly Ability
         origin.card.attachedTo)
     )
       throw new Error('Invalid discarded ability origin');
+    if (
+      origin.profile === 'inherited' &&
+      (current.zone !== 'purged' ||
+        origin.withoutSupport ||
+        JSON.stringify(origin.card) !== JSON.stringify(current))
+    )
+      throw new Error('Invalid inherited ability origin');
     if (origin.profile === 'scheduled') scheduledDefinition(state, origin.card, origin.scheduledId);
     else if (origin.scheduledId !== undefined)
       throw new Error('Unexpected scheduled ability identity');
@@ -916,7 +1031,7 @@ export function keywordNames(
   card: CardInstance,
   evaluation?: Evaluation,
 ): string[] {
-  const origins = abilityOrigins(state, card, evaluation);
+  const origins = readAbilityOrigins(state, card, evaluation);
   const abilities = abilitiesFrom(state, origins);
   const names = new Set<string>(abilities.keywords ?? []);
   if (abilities.bounties?.length) names.add('Bounty');
@@ -931,6 +1046,7 @@ export function keywordNames(
     if (!abilities) continue;
     for (const [key, name] of [
       ['raid', 'Raid'],
+      ['bolster', 'Bolster'],
       ['restore', 'Restore'],
       ['exploit', 'Exploit'],
     ] as const)
@@ -963,6 +1079,7 @@ function copiedKeywords(state: GameState, source: CardInstance, evaluation: Eval
   return {
     keywords: [...(abilities.keywords ?? [])],
     ...(names.has('Raid') ? { raid: abilities.raid ?? 0 } : {}),
+    ...(names.has('Bolster') ? { bolster: abilities.bolster ?? 0 } : {}),
     ...(names.has('Restore') ? { restore: abilities.restore ?? 0 } : {}),
     ...(names.has('Exploit') ? { exploit: abilities.exploit ?? 0 } : {}),
     ...(names.has('Bounty') ? { bounties: [...(abilities.bounties ?? [])] } : {}),
@@ -990,6 +1107,7 @@ const nonAbilityFields = new Set([
 ]);
 const keywordFields = new Set([
   'keywords',
+  'bolster',
   'raid',
   'restore',
   'exploit',
@@ -1003,7 +1121,7 @@ export function hasUnitAbilities(
   evaluation?: Evaluation,
 ): boolean {
   if (keywordNames(state, card, evaluation).length) return true;
-  return abilityOrigins(state, card, evaluation).some(origin => {
+  return readAbilityOrigins(state, card, evaluation).some(origin => {
     if (origin.suppressed) return false;
     const abilities = originAbilities(state, origin);
     return (

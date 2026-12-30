@@ -16,6 +16,7 @@ export function matchingPlayModifiers(
     m =>
       m.playerId === card.controller &&
       (!m.optionalFreeCopy || m.optionalFreeCopy === card.cardId) &&
+      (!m.copyOf || m.copyOf === card.cardId) &&
       (!m.using || m.using === using) &&
       (m.filter.kind !== 'unit' || asUnit) &&
       matchesCard(state, card, m.filter, { source: m.source, playerId: m.playerId }),
@@ -56,6 +57,7 @@ export function playKeywordNames(
     if (grant?.exploit !== undefined) names.add('Exploit');
     if (grant?.bounties?.length) names.add('Bounty');
     if (grant?.raid !== undefined) names.add('Raid');
+    if (grant?.bolster !== undefined) names.add('Bolster');
     if (grant?.restore !== undefined) names.add('Restore');
   }
   return [...names];

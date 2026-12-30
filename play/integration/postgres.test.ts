@@ -8,6 +8,7 @@ import { PostgresGameStore, stateDigest } from '../storage/postgres.ts';
 import type { Append } from '../storage/postgres.ts';
 import { recoverGame } from '../storage/recover.ts';
 import { continuationCases } from '../testing/continuations.ts';
+import { skyContinuations } from '../testing/sky-continuations.ts';
 import type { RetainedEngine } from '../host/bundles.ts';
 import { DurableGame, initializeDurableGame } from '../host/durable-game.ts';
 import { choose, config } from '../testing/helpers.ts';
@@ -32,7 +33,7 @@ const runtime: RetainedEngine = {
   encodeState: state => encodeState(state as ReturnType<typeof decodeState>),
   advance: (state, input) => advance(state as ReturnType<typeof decodeState>, input),
 };
-const cases = continuationCases();
+const cases = [...continuationCases(), ...skyContinuations()];
 async function seed(n = 0) {
   const fixture = structuredClone(cases[n]!);
   fixture.state.gameId = `${prefix}-${games.length}`;

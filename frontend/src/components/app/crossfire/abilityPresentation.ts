@@ -19,6 +19,7 @@ const timingNames: Record<string, string> = {
   attack: 'On attack',
   deployed: 'When deployed',
   'friendly-played': 'When a friendly unit is played',
+  'combat-ended': 'When attack or defense ends',
   'regroup-start': 'Regroup ability',
 };
 function lines(text: string) {
@@ -45,10 +46,12 @@ export function sourceText(
 export function decisionDescription(view: GameView, catalog?: AbilityCatalog): string {
   if (view.decision?.effect === 'plot')
     return 'Choose the resource cards you plan to play using Plot.';
-  if (view.decision?.presentation) return view.decision.presentation.text;
-  const source = view.decision?.source;
-  if (!source) return '';
-  return sourceText(source, view, catalog).replace(/^Action[^:]*:\s*/i, '');
+  const inherited = view.decision?.inheritedFrom;
+  const source = inherited ?? view.decision?.source;
+  const text =
+    view.decision?.presentation?.text ??
+    (source ? sourceText(source, view, catalog).replace(/^Action[^:]*:\s*/i, '') : '');
+  return inherited ? `Inherited from ${inherited.name}.\n${text}`.trim() : text;
 }
 export function triggerPresentation(
   option: VisibleDecision['options'][number],
@@ -61,10 +64,12 @@ export function triggerPresentation(
   const id = ability?.id ?? '';
   if (id === 'plot' && ability?.timing === 'leader-deployed')
     return { source, title: 'Plot', description: 'You may play this card from your resources.' };
-  const keyword = /^(ambush|shielded|support|restore|saboteur)(?:-|$)/.exec(id)?.[1];
+  const keyword = /^(ambush|shielded|support|restore|saboteur|bolster)(?:-|$)/.exec(id)?.[1];
   if (keyword) {
     const descriptions: Record<string, string> = {
       ambush: 'You may ready this unit and attack an enemy unit.',
+      bolster:
+        'You may defeat this unit to give Experience to the friendly unit that entered play.',
       shielded: 'Give this unit a Shield token.',
       support: 'Attack with another unit, sharing this unit’s other abilities for that attack.',
       restore: 'Heal damage from your base when this unit attacks.',

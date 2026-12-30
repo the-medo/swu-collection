@@ -1,4 +1,5 @@
 import { attackDefenders } from './combat.ts';
+import { copyEntryChoices } from './unit-entry.ts';
 import { cardDefinition as entryDefinition } from '../cards/catalog.ts';
 import { assertRegroupReady } from './regroup-ready.ts';
 import { combatReplacementIntents } from './combat-replacement.ts';
@@ -19,7 +20,7 @@ import {
   explicitAttackAbility,
 } from './triggers.ts';
 import { assertDamageReplacements } from './damage.ts';
-import { combatOrderIntents } from './combat.ts';
+import { combatOrderIntents, combatStatChoice } from './combat.ts';
 import { historicalOwnerMatches } from './roles.ts';
 import { controlSourceLeft } from './delayed.ts';
 import { assertRandomCard } from './random-card.ts';
@@ -45,6 +46,7 @@ import { decisionContext, frameIntents, frameSelection } from './actions.ts';
 import { stateSchema } from './model.ts';
 import type { Frame, GameState } from './model.ts';
 import { assertState } from './state.ts';
+import { assertPurgeHistory, matchesPurgedCard } from './purge.ts';
 import { triggerAvailable, triggerDefinitions, uniqueConflict } from './triggers.ts';
 
 export function encodeState(state: GameState): string {
@@ -55,6 +57,7 @@ export function decodeState(json: string): GameState {
   if (json.length > 8_000_000) throw new Error('Checkpoint too large');
   const state = stateSchema.parse(JSON.parse(json));
   assertState(state);
+  assertPurgeHistory(state);
   assertExploit(state, decodeState);
   // Face snapshots can outlive a flip, but a snapshot of the current incarnation
   // must describe the current face. Validate persisted references off the hot path.
@@ -204,8 +207,18 @@ export function decodeState(json: string): GameState {
         card.controller !== item.playerId ||
         card.copiedCardId ||
         physical?.kind !== 'unit' ||
-        !physical.copyOnEntry ||
-        (copied && copied.kind !== 'unit') ||
+        (!physical.copyOnEntry && !physical.gainPlayedOnEntry) ||
+        (copied && (!physical.copyOnEntry || copied.kind !== 'unit')) ||
+        (item.playedFrom &&
+          (!physical.gainPlayedOnEntry ||
+            item.choice !== null ||
+            !copyEntryChoices(state, item).some(
+              target =>
+                target.instanceId === item.playedFrom!.instanceId &&
+                target.cardId === item.playedFrom!.cardId &&
+                target.incarnation === item.playedFrom!.incarnation &&
+                target.visibility === item.playedFrom!.visibility,
+            ))) ||
         (item.play &&
           (item.play.playerId !== item.playerId ||
             state.roundHistory.plays[item.play.roundPlayIndex]?.card.instanceId !==
@@ -434,6 +447,17 @@ export function decodeState(json: string): GameState {
     if (item.kind === 'arrange-deck') assertArrange(state, item);
     if (item.kind === 'random-discard') assertRandomDiscard(state, item);
     if (item.kind === 'random-card') assertRandomCard(state, item);
+    if (item.kind === 'combat-stat') {
+      const expected = combatStatChoice(state, frames[1]);
+      if (
+        item !== frames[0] ||
+        !expected ||
+        item.attackId !== expected.attackId ||
+        item.playerId !== expected.playerId ||
+        JSON.stringify(item.source) !== JSON.stringify(expected.source)
+      )
+        throw new Error('Invalid combat damage choice');
+    }
     if (
       item.kind === 'combat-order' &&
       (!combatOrderIntents(state, item).length ||
@@ -488,6 +512,7 @@ export function decodeState(json: string): GameState {
         if (
           ['source', 'attached'].includes(key) ||
           !current ||
+          (key === 'inherited' && !matchesPurgedCard(current, ref)) ||
           current.cardId !== ref.cardId ||
           current.incarnation < ref.incarnation ||
           current.visibility < ref.visibility
@@ -728,6 +753,16 @@ export function decodeState(json: string): GameState {
     }
     assertAbilityOrigins(state, trigger.abilities);
     const self = trigger.abilities.find(origin => origin.id === 'self');
+    const inherited = trigger.abilities.find(origin => origin.profile === 'inherited');
+    if (
+      inherited &&
+      (!self?.suppressed ||
+        trigger.abilities.length !== 2 ||
+        inherited.card.owner !== trigger.playerId ||
+        !trigger.abilityId.startsWith(inherited.id + '-') ||
+        !matchesPurgedCard(inherited.card, trigger.bindings?.inherited))
+    )
+      throw new Error('Invalid inherited trigger');
     if (
       !self ||
       self.profile !== 'printed' ||

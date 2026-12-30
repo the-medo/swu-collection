@@ -71,6 +71,10 @@ const initial = (): CrossfireConnectionState => ({
   practice: null,
   practicePending: false,
 });
+const practiceTimeoutNotice =
+  'No practice confirmation received. Check your invitations before retrying.';
+const bookmarkTimeoutNotice =
+  'No bookmark confirmation received. Check your bookmarks before retrying.';
 const denied: Record<number, string> = {
   4400: 'The game connection could not be understood. Refresh this page.',
   4401: 'Sign in again to reconnect to this game.',
@@ -82,11 +86,16 @@ const denied: Record<number, string> = {
  * viewer handles are stored in Query, browser storage, URLs or telemetry. */
 export class CrossfireConnection {
   readonly store = new Store<CrossfireConnectionState>(initial());
+  // Unsent text stays local to the session across snapshots and drawer changes.
+  readonly chatDraft = new Store('');
   readonly #schedule: NonNullable<ConnectionDependencies['schedule']>;
   #socket?: Socket;
   #abort?: AbortController;
   #cancelTimer?: () => void;
-  #cancelBookmark?: () => void;
+  // Keep each ID past its timeout so a late reply can confirm the original
+  // request without ending a newer save or invitation.
+  #latestBookmark?: { id: string; cancel: () => void };
+  #latestPractice?: { id: string; cancel: () => void; inFlight: number };
   #cancelChat?: () => void;
   #chatPending?: Extract<ClientMessage, { type: 'chat-send' }>;
   #pending?: Command;
@@ -119,8 +128,10 @@ export class CrossfireConnection {
     this.#cancelChat?.();
     this.#cancelChat = undefined;
     this.#patch({ chat: [], chatReady: false });
-    this.#cancelBookmark?.();
-    this.#cancelBookmark = undefined;
+    this.#latestBookmark?.cancel();
+    this.#latestBookmark = undefined;
+    this.#latestPractice?.cancel();
+    this.#latestPractice = undefined;
     this.#serverView = undefined;
     this.#seekId = undefined;
     this.#buffer.clear();
@@ -147,6 +158,7 @@ export class CrossfireConnection {
     this.#detach();
     this.#pending = undefined;
     this.#chatPending = undefined;
+    this.chatDraft.setState(() => '');
     this.store.setState(() => initial());
   }
   reconnect() {
@@ -157,7 +169,10 @@ export class CrossfireConnection {
   #halt(notice: string, keepPending = false) {
     this.#running = false;
     this.#detach();
-    if (!keepPending) this.#pending = undefined;
+    if (!keepPending) {
+      this.#pending = undefined;
+      this.chatDraft.setState(() => '');
+    }
     this.#chatPending = undefined;
     this.#patch({
       chat: [],
@@ -325,18 +340,25 @@ export class CrossfireConnection {
       return;
     }
     if (message.type === 'practice-created') {
+      if (message.id !== this.#latestPractice?.id) return;
+      this.#latestPractice.cancel();
+      this.#latestPractice = undefined;
       this.#patch({
         practice: { id: message.id, lobbyId: message.lobbyId },
         practicePending: false,
+        ...(this.store.state.notice === practiceTimeoutNotice && { notice: null }),
       });
-      this.#cancelBookmark?.();
-      this.#cancelBookmark = undefined;
       return;
     }
     if (message.type === 'bookmark-saved') {
-      this.#cancelBookmark?.();
-      this.#cancelBookmark = undefined;
-      this.#patch({ bookmark: message.bookmark, bookmarkPending: false });
+      if (message.bookmark.id !== this.#latestBookmark?.id) return;
+      this.#latestBookmark.cancel();
+      this.#latestBookmark = undefined;
+      this.#patch({
+        bookmark: message.bookmark,
+        bookmarkPending: false,
+        ...(this.store.state.notice === bookmarkTimeoutNotice && { notice: null }),
+      });
       return;
     }
     if (message.type === 'undo-state' && !this.options.replay) {
@@ -385,9 +407,39 @@ export class CrossfireConnection {
       this.#attempts = 0;
       this.#patch({ pending: false, notice: null });
     } else if (message.type === 'error') {
-      this.#cancelBookmark?.();
-      this.#cancelBookmark = undefined;
-      this.#patch({ bookmarkPending: false, practicePending: false });
+      const { bookmarkPending, practicePending, controlPending, notice } = this.store.state;
+      if (message.commandId) {
+        if (message.commandId === this.#latestBookmark?.id) {
+          this.#latestBookmark.cancel();
+          this.#latestBookmark = undefined;
+          if (bookmarkPending || notice === bookmarkTimeoutNotice)
+            this.#patch({
+              bookmarkPending: false,
+              notice: 'Could not save this position. Check it and try again.',
+            });
+          return;
+        }
+        if (message.commandId === this.#latestPractice?.id) {
+          // Retrying the same invitation reuses its ID. Replies arrive in order.
+          if (--this.#latestPractice.inFlight > 0) return;
+          this.#latestPractice.cancel();
+          this.#latestPractice = undefined;
+          if (practicePending || notice === practiceTimeoutNotice)
+            this.#patch({
+              practicePending: false,
+              notice:
+                message.code === 'busy'
+                  ? 'Replay is busy. Try accepting the invitation again.'
+                  : 'Could not start this practice game. Check your invitations.',
+            });
+          return;
+        }
+        if (message.commandId !== this.#pending?.commandId) return;
+      } else if (!this.#seekId && !controlPending && (bookmarkPending || practicePending)) {
+        // An older worker can reject a timed-out request without identifying it.
+        // Let the current request receive its own confirmation or time out.
+        return;
+      }
       if (this.options.replay) {
         this.#seekId = undefined;
         this.#cancelTimer?.();
@@ -401,7 +453,6 @@ export class CrossfireConnection {
         });
         return;
       }
-      if (message.commandId && message.commandId !== this.#pending?.commandId) return;
       this.#pending = undefined;
       this.#patch({ pending: false, controlPending: false });
       this.resync();
@@ -559,16 +610,14 @@ export class CrossfireConnection {
       this.store.state.bookmarkPending
     )
       return;
-    this.#patch({ practicePending: true });
-    if (this.#send({ type: 'practice-accept', id }))
-      this.#cancelBookmark = this.#schedule(
-        () =>
-          this.#patch({
-            practicePending: false,
-            notice: 'No practice confirmation received. Check your invitations before retrying.',
-          }),
-        10_000,
-      );
+    this.#patch({ practicePending: true, notice: null });
+    if (this.#send({ type: 'practice-accept', id })) {
+      const cancel = this.#schedule(() => {
+        this.#patch({ practicePending: false, notice: practiceTimeoutNotice });
+      }, 10_000);
+      const inFlight = this.#latestPractice?.id === id ? this.#latestPractice.inFlight + 1 : 1;
+      this.#latestPractice = { id, cancel, inFlight };
+    }
   }
   sendChat(text: string) {
     const parsed = chatTextSchema.safeParse(text);
@@ -608,7 +657,7 @@ export class CrossfireConnection {
       this.store.state.practicePending
     )
       return false;
-    this.#patch({ bookmarkPending: true });
+    this.#patch({ bookmarkPending: true, notice: null });
     const sent = this.#send({
       type: 'bookmark',
       ...(report === undefined ? {} : { report }),
@@ -617,15 +666,12 @@ export class CrossfireConnection {
       epoch: view.epoch,
       revision: view.revision,
     });
-    if (sent)
-      this.#cancelBookmark = this.#schedule(
-        () =>
-          this.#patch({
-            bookmarkPending: false,
-            notice: 'No bookmark confirmation received. Check your bookmarks before retrying.',
-          }),
-        10_000,
-      );
+    if (sent) {
+      const cancel = this.#schedule(() => {
+        this.#patch({ bookmarkPending: false, notice: bookmarkTimeoutNotice });
+      }, 10_000);
+      this.#latestBookmark = { id, cancel };
+    }
     return sent;
   }
   undo(action: 'request' | 'approve' | 'decline' | 'cancel') {

@@ -192,7 +192,7 @@
     "deployBox": null
   },
   "resupply-carrier": {
-    "text": "When Played: You may put the top card of your deck into play as a resource.",
+    "text": "When Played: You may resource the top card of your deck.",
     "keywords": [],
     "epicAction": "",
     "deployBox": null

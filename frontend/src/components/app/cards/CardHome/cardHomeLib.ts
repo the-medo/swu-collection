@@ -11,7 +11,11 @@ import {
 // Fixed artwork. ASH and older picks were chosen once using stored Cardmarket prices.
 const featuredCardSelections: Record<SwuSet, readonly string[] | null> = {
   [SwuSet.SKY]: null, // Use the first available previews until artwork is selected.
-  [SwuSet.IC27]: ['i-ve-got-a-bad-feeling', 'jar-jar-binks--bumbling-representative'],
+  [SwuSet.IC27]: [
+    'i-ve-got-a-bad-feeling',
+    'jar-jar-binks--bumbling-representative',
+    'luke-skywalker--overplaying-his-hand',
+  ],
   [SwuSet.HMW]: [
     'nightbrother--maul-s-gauntlet',
     'sando-aqua-monster',

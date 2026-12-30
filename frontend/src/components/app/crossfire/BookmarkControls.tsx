@@ -32,6 +32,9 @@ export function BookmarkControls({
     [description, setDescription] = useState(''),
     [request, setRequest] = useState<string | null>(null);
   const saved = !!request && state.bookmark?.id === request;
+  // Both dialogs share the latest confirmation. Close this one permanently
+  // when its own save succeeds so the next save cannot reopen it.
+  if (open && saved) setOpen(false);
   useEffect(() => {
     if (state.bookmark && session) {
       void query.invalidateQueries({ queryKey: bookmarkKey(session.session.id) });
@@ -54,7 +57,7 @@ export function BookmarkControls({
           setRequest(null);
         }}
       />
-      <Dialog open={open && !saved} onOpenChange={setOpen}>
+      <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{report ? 'Report a problem' : 'Bookmark this position'}</DialogTitle>
@@ -98,7 +101,7 @@ export function BookmarkControls({
               </>
             )}
             {request && !state.bookmarkPending && !saved && (
-              <p role="alert">Could not save this position. Try again.</p>
+              <p role="alert">{state.notice ?? 'Could not save this position. Try again.'}</p>
             )}
             <Button
               type="submit"

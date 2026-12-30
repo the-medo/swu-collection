@@ -169,7 +169,11 @@ export function createGameServer(
     } else if (error instanceof WorkerError && error.code === 'capacity' && client.view) {
       send(client, { type: 'error', code: 'busy', ...(commandId ? { commandId } : {}) });
     } else if (error instanceof ReplayError) {
-      send(client, { type: 'error', code: error.code === 'capacity' ? 'busy' : 'unavailable' });
+      send(client, {
+        type: 'error',
+        code: error.code === 'capacity' ? 'busy' : 'unavailable',
+        ...(commandId ? { commandId } : {}),
+      });
     } else if (error instanceof IllegalInput) {
       send(client, { type: 'error', code: 'resync-required', ...(commandId ? { commandId } : {}) });
     } else if (error instanceof StorageError && error.code === 'command-conflict') {
@@ -652,11 +656,11 @@ export function createGameServer(
         failure(
           client,
           error,
-          message.type === 'command' ||
-            message.type === 'concede' ||
-            message.type === 'set-hand-reveal'
+          'commandId' in message
             ? message.commandId
-            : undefined,
+            : message.type === 'bookmark' || message.type === 'practice-accept'
+              ? message.id
+              : undefined,
         ),
       )
       .finally(() => {

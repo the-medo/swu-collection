@@ -48,9 +48,11 @@ export function CardInspection({
         <DialogHeader>
           <DialogTitle>{current?.face.name ?? 'Card'}</DialogTitle>
           <DialogDescription>
-            {current?.card
-              ? `${words(current.card.zone)} · ${current.card.exhausted ? 'Exhausted' : 'Ready'} · ${current.card.damage} damage`
-              : 'Card visible to you.'}
+            {current?.card?.zone === 'purged'
+              ? 'Purged · Permanently removed from this game.'
+              : current?.card
+                ? `${words(current.card.zone)} · ${current.card.exhausted ? 'Exhausted' : 'Ready'} · ${current.card.damage} damage`
+                : 'Card visible to you.'}
           </DialogDescription>
         </DialogHeader>
         <div className="cf-inspection-image">{current && <FaceImage face={current.face} />}</div>
