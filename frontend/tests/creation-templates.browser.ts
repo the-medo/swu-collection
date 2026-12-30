@@ -125,6 +125,8 @@ const history: UserMeleeTournamentsResponse = {
   ].map((event, index) => ({
     ...event,
     meleeId: 100 + index,
+    formatId: 1,
+    countryCode: 'CZ',
     tournamentId: event.id,
     type: 'pq',
     typeName: 'Planetary Qualifier',
@@ -337,7 +339,7 @@ try {
 
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.reload();
-  await page.locator('div:has(> svg.lucide-sun):has(> svg.lucide-moon)').first().click();
+  await page.getByRole('button', { name: /Switch to (light|dark) theme/ }).click();
   await section.locator('details').screenshot({ path: `${screenshots}/rows-light.png` });
   await open();
   await dialog.getByRole('button', { name: /Weekly showdown/ }).click();
@@ -414,9 +416,9 @@ try {
   await expect(section.locator('[data-widget-kind=matchup]').first()).toBeVisible();
   await page.setViewportSize({ width: 1440, height: 1000 });
   await section.screenshot({ path: `${screenshots}/sections-dark.png` });
-  await page.locator('div:has(> svg.lucide-sun):has(> svg.lucide-moon)').first().click();
+  await page.getByRole('button', { name: /Switch to (light|dark) theme/ }).click();
   await section.screenshot({ path: `${screenshots}/sections-light.png` });
-  await page.locator('div:has(> svg.lucide-sun):has(> svg.lucide-moon)').first().click();
+  await page.getByRole('button', { name: /Switch to (light|dark) theme/ }).click();
   expect(errors).toEqual([]);
   console.log(
     'Template rows, tournament reports, editable matchups, replacement protection, light/dark/mobile, disconnected/empty/error/retry states passed.',

@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button.tsx';
 import { Mail, Settings } from 'lucide-react';
 import { useUser } from '@/hooks/useUser.ts';
 import { getRouteApi, Link } from '@tanstack/react-router';
+import { useUserTournaments } from '@/api/user/useUserTournaments';
 import { useGetUser } from '@/api/user/useGetUser.ts';
 import { useCountryList } from '@/api/lists/useCountryList.ts';
 import { CountryCode } from '../../../../../../server/db/lists.ts';
@@ -58,7 +59,32 @@ const UserDetail: React.FC = () => {
     currentUser.id !== userId &&
     currentUser.id !== 'swubase' &&
     userId !== 'swubase';
-  const { userTab: requestedTab = 'decks' } = routeApi.useSearch();
+  const {
+    userTab: explicitTab,
+    deckLeaders,
+    deckBase,
+    deckAspects,
+    deckFormat,
+    deckSort,
+    deckOrder,
+  } = routeApi.useSearch();
+  // Shared deck URLs predate userTab. They must still open the filtered deck list.
+  const deckLink = [deckLeaders, deckBase, deckAspects, deckFormat, deckSort, deckOrder].some(
+    value => value !== undefined,
+  );
+  const [defaultTab, setDefaultTab] = React.useState<'decks' | 'tournaments'>();
+  const selectedTab = explicitTab ?? (deckLink ? 'decks' : defaultTab);
+  const history = useUserTournaments(!selectedTab || selectedTab === 'tournaments' ? userId : '');
+  const requestedTab =
+    selectedTab ??
+    (history.isPending || history.data?.tournaments.length ? 'tournaments' : 'decks');
+
+  // Once a visitor starts using a tab, refetches should never switch it out from under them.
+  React.useEffect(() => {
+    if (!explicitTab && !defaultTab && (deckLink || !history.isPending)) {
+      setDefaultTab(deckLink || !history.data?.tournaments.length ? 'decks' : 'tournaments');
+    }
+  }, [explicitTab, defaultTab, deckLink, history.isPending, history.data]);
   const isAdmin = useRole()('admin');
   const isOwner = currentUser?.id === userId;
   const userTab =
@@ -114,7 +140,7 @@ const UserDetail: React.FC = () => {
   return (
     <>
       <Helmet
-        title={`${user?.displayName}${userTab === 'calendar' ? ' · Calendar' : userTab === 'tournaments' ? ' · Tournaments' : userTab === 'reports' ? ' · Reports' : userTab === 'currencies' ? ' · Beskar & Credits' : ''} | SWUBase`}
+        title={`${user?.displayName}${userTab === 'calendar' ? ' · Calendar' : userTab === 'tournaments' ? ' · Tournaments / Melee' : userTab === 'reports' ? ' · Reports' : userTab === 'currencies' ? ' · Beskar & Credits' : ''} | SWUBase`}
       />
       <div className={pageClassName}>
         <ProfileHeader userId={user.id} canEdit={currentUser?.id === userId} />
@@ -207,6 +233,9 @@ const UserDetail: React.FC = () => {
                   aria-label="Profile sections"
                   className="grid h-auto w-full grid-cols-3 items-stretch gap-x-3 rounded-none border-b border-border bg-transparent p-0 @[761px]/main-body:flex @[761px]/main-body:flex-wrap @[761px]/main-body:justify-start @[761px]/main-body:gap-x-5"
                 >
+                  <TabsTrigger value="tournaments" className={tabTriggerClassName}>
+                    Tournaments / Melee
+                  </TabsTrigger>
                   <TabsTrigger value="decks" className={tabTriggerClassName}>
                     Decks
                   </TabsTrigger>
@@ -222,9 +251,6 @@ const UserDetail: React.FC = () => {
                   <TabsTrigger value="calendar" className={tabTriggerClassName}>
                     Calendar
                   </TabsTrigger>
-                  <TabsTrigger value="tournaments" className={tabTriggerClassName}>
-                    Tournaments
-                  </TabsTrigger>
                   {isOwner && (
                     <TabsTrigger value="currencies" className={tabTriggerClassName}>
                       Beskar &amp; Credits
@@ -236,6 +262,9 @@ const UserDetail: React.FC = () => {
                     </TabsTrigger>
                   )}
                 </TabsList>
+                <TabsContent value="tournaments">
+                  <UserTournamentsTab key={userId} userId={userId} query={history} />
+                </TabsContent>
                 {isOwner && (
                   <TabsContent value="currencies">
                     <UserCurrenciesTab key={userId} userId={userId} />
@@ -260,9 +289,6 @@ const UserDetail: React.FC = () => {
                 </TabsContent>
                 <TabsContent value="calendar">
                   <UserCalendarTab userId={userId} />
-                </TabsContent>
-                <TabsContent value="tournaments">
-                  <UserTournamentsTab key={userId} userId={userId} />
                 </TabsContent>
               </Tabs>
             </div>

@@ -7,12 +7,20 @@ const candidate = {
   username: 'Martin Mederly',
   placement: 18,
   visibility: 1,
+  leaderId: 'han-solo',
+  leaderId2: null,
+  baseId: 'echo-base',
+  hasDecklist: true,
 };
 
 test('matches unique historical placement when the linked username differs', () => {
   expect(findTournamentDeck([candidate], 'SB_Medo', 18)).toEqual({
     id: 'bilbao-deck',
     name: 'Han Solo',
+    leaderId: 'han-solo',
+    leaderId2: null,
+    baseId: 'echo-base',
+    hasDecklist: true,
   });
   expect(findTournamentDeck([candidate], 'SB_Medo', 19)).toBeNull();
   expect(findTournamentDeck([candidate], 'SB_Medo', null)).toBeNull();
@@ -47,4 +55,16 @@ test('confirmed identity wins across renames and vetoes stale or ambiguous match
   expect(findTournamentDeck([{ ...actual, conflicted: true }], 'new', 3, 'one')).toBeNull();
   expect(findTournamentDeck([{ ...actual, visibility: 0 }, reused], 'new', 3, 'one')).toBeNull();
   expect(findTournamentDeck([actual, { ...actual, id: 'other' }], 'new', 3, 'one')).toBeNull();
+});
+
+test('keeps direct links but does not publish unlisted cards or identity fields', () => {
+  const match = { ...candidate, visibility: 2, accountGuid: 'confirmed', leaderId2: 'luke' };
+  expect(findTournamentDeck([match], 'Other', null, 'confirmed')).toEqual({
+    id: candidate.id,
+    name: candidate.name,
+    leaderId: null,
+    leaderId2: null,
+    baseId: null,
+    hasDecklist: null,
+  });
 });

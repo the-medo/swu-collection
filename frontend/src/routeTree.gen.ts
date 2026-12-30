@@ -17,6 +17,7 @@ import { Route as Statistics2RouteImport } from './routes/statistics2'
 import { Route as StatisticsRouteImport } from './routes/statistics'
 import { Route as SearchRouteImport } from './routes/search'
 import { Route as PrivacyRouteImport } from './routes/privacy'
+import { Route as MeleeProfilesRouteImport } from './routes/melee-profiles'
 import { Route as ExtensionRouteImport } from './routes/extension'
 import { Route as DevelopersRouteImport } from './routes/developers'
 import { Route as CompanionRouteImport } from './routes/companion'
@@ -167,6 +168,11 @@ const SearchRoute = SearchRouteImport.update({
 const PrivacyRoute = PrivacyRouteImport.update({
   id: '/privacy',
   path: '/privacy',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MeleeProfilesRoute = MeleeProfilesRouteImport.update({
+  id: '/melee-profiles',
+  path: '/melee-profiles',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ExtensionRoute = ExtensionRouteImport.update({
@@ -813,6 +819,7 @@ export interface FileRoutesByFullPath {
   '/companion': typeof CompanionRoute
   '/developers': typeof DevelopersRoute
   '/extension': typeof ExtensionRoute
+  '/melee-profiles': typeof MeleeProfilesRoute
   '/privacy': typeof PrivacyRoute
   '/search': typeof SearchRoute
   '/statistics': typeof StatisticsStatisticsLayoutRouteWithChildren
@@ -936,6 +943,7 @@ export interface FileRoutesByTo {
   '/companion': typeof CompanionRoute
   '/developers': typeof DevelopersRoute
   '/extension': typeof ExtensionRoute
+  '/melee-profiles': typeof MeleeProfilesRoute
   '/privacy': typeof PrivacyRoute
   '/search': typeof SearchRoute
   '/statistics2': typeof Statistics2Route
@@ -1056,6 +1064,7 @@ export interface FileRoutesById {
   '/companion': typeof CompanionRoute
   '/developers': typeof DevelopersRoute
   '/extension': typeof ExtensionRoute
+  '/melee-profiles': typeof MeleeProfilesRoute
   '/privacy': typeof PrivacyRoute
   '/search': typeof SearchRoute
   '/statistics': typeof StatisticsRouteWithChildren
@@ -1183,6 +1192,7 @@ export interface FileRouteTypes {
     | '/companion'
     | '/developers'
     | '/extension'
+    | '/melee-profiles'
     | '/privacy'
     | '/search'
     | '/statistics'
@@ -1306,6 +1316,7 @@ export interface FileRouteTypes {
     | '/companion'
     | '/developers'
     | '/extension'
+    | '/melee-profiles'
     | '/privacy'
     | '/search'
     | '/statistics2'
@@ -1425,6 +1436,7 @@ export interface FileRouteTypes {
     | '/companion'
     | '/developers'
     | '/extension'
+    | '/melee-profiles'
     | '/privacy'
     | '/search'
     | '/statistics'
@@ -1552,6 +1564,7 @@ export interface RootRouteChildren {
   CompanionRoute: typeof CompanionRoute
   DevelopersRoute: typeof DevelopersRoute
   ExtensionRoute: typeof ExtensionRoute
+  MeleeProfilesRoute: typeof MeleeProfilesRoute
   PrivacyRoute: typeof PrivacyRoute
   SearchRoute: typeof SearchRoute
   StatisticsRoute: typeof StatisticsRouteWithChildren
@@ -1666,6 +1679,13 @@ declare module '@tanstack/react-router' {
       path: '/privacy'
       fullPath: '/privacy'
       preLoaderRoute: typeof PrivacyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/melee-profiles': {
+      id: '/melee-profiles'
+      path: '/melee-profiles'
+      fullPath: '/melee-profiles'
+      preLoaderRoute: typeof MeleeProfilesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/extension': {
@@ -2709,6 +2729,7 @@ const rootRouteChildren: RootRouteChildren = {
   CompanionRoute: CompanionRoute,
   DevelopersRoute: DevelopersRoute,
   ExtensionRoute: ExtensionRoute,
+  MeleeProfilesRoute: MeleeProfilesRoute,
   PrivacyRoute: PrivacyRoute,
   SearchRoute: SearchRoute,
   StatisticsRoute: StatisticsRouteWithChildren,

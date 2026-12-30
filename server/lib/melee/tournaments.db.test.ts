@@ -102,7 +102,7 @@ async function localTournament(
     .values({
       userId,
       type: 'pq',
-      location: 'Test',
+      location: ' cz ',
       continent: 'Europe',
       name: 'SWUBASE event',
       attendance: 128,
@@ -154,7 +154,14 @@ databaseTest(
     await expect(service.refresh(userId)).rejects.toThrow('wait a minute');
     const [savedDeck] = await db
       .insert(deck)
-      .values({ userId, name: 'Private deck', format: 1, public: 0 })
+      .values({
+        userId,
+        name: 'Private deck',
+        format: 1,
+        public: 0,
+        leaderCardId1: 'test-leader',
+        baseCardId: 'test-base',
+      })
       .returning();
     decks.push(savedDeck!.id);
     await db.insert(tournamentDeck).values({
@@ -179,7 +186,16 @@ databaseTest(
     matched = (await service.get(userId)).tournaments.find(
       row => row.meleeId === first.TournamentId,
     )!;
-    expect(matched.deck?.id).toBe(savedDeck!.id);
+    expect(matched.formatId).toBe(1);
+    expect(matched.countryCode).toBe('CZ');
+    expect(matched.deck).toEqual({
+      id: savedDeck!.id,
+      name: savedDeck!.name,
+      leaderId: 'test-leader',
+      leaderId2: null,
+      baseId: 'test-base',
+      hasDecklist: false,
+    });
     time += 61_000;
     failure = true;
     await expect(service.refresh(userId)).rejects.toThrow('upstream unavailable');
