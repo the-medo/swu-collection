@@ -1,6 +1,21 @@
 import type { CardListVariants, CardVariant } from '../../../../../../lib/swu-resources/types.ts';
 import { setInfo } from '../../../../../../lib/swu-resources/set-info.ts';
 import { SwuSet } from '../../../../../../types/enums.ts';
+import type { CardListResponse } from '@/api/lists/useCardList.ts';
+import { searchForCommandOptions } from '../../cards/AdvancedCardSearch/searchService.ts';
+
+export function getCollectionNameOptions(
+  cardList: Pick<CardListResponse, 'cards' | 'cardIds'> | undefined,
+  search: string,
+  pageCount = 1,
+) {
+  if (!search.trim()) return { options: searchForCommandOptions(cardList, search), hasMore: false };
+
+  // Look one card ahead so scrolling can reveal more without rendering the entire catalog.
+  const limit = pageCount * 20;
+  const matches = searchForCommandOptions(cardList, search, { limit: limit + 1 });
+  return { options: matches.slice(0, limit), hasMore: matches.length > limit };
+}
 
 /**
  * From JTL, there are different numbers for Standard / Hyperspace / Standard Foil and Hyperspace Foil variants...

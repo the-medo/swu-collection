@@ -151,19 +151,21 @@ export function containsAllWords(targetText: string, searchText: string | string
 }
 
 /**
- * Finds first 10 results based on search string, using advanced search
+ * Finds the first matching cards, defaulting to 10 suggestions.
  * @param cardList
  * @param searchText
  * @param options
  */
 export function searchForCommandOptions(
-  cardList: CardListResponse | undefined,
+  cardList: Pick<CardListResponse, 'cards' | 'cardIds'> | undefined,
   searchText: string,
   options?: {
     rankByRelevance?: boolean;
+    limit?: number;
   },
 ) {
-  if (!cardList) return [];
+  const limit = options?.limit ?? 10;
+  if (!cardList || limit <= 0) return [];
   const searchWords = splitToSearchWords(searchText);
 
   if (options?.rankByRelevance && searchWords.length > 0) {
@@ -193,7 +195,7 @@ export function searchForCommandOptions(
         if (a.sortTitleLength !== b.sortTitleLength) return a.sortTitleLength - b.sortTitleLength;
         return a.sortName.localeCompare(b.sortName);
       })
-      .slice(0, 10)
+      .slice(0, limit)
       .map(({ cardId, variantIds, defaultVariant }) => ({
         cardId,
         variantIds,
@@ -213,7 +215,7 @@ export function searchForCommandOptions(
         variantIds,
         defaultVariant: selectDefaultVariant(card) ?? '',
       });
-      if (filteredOptions.length >= 10) return true;
+      if (filteredOptions.length >= limit) return true;
     }
     return false;
   });
