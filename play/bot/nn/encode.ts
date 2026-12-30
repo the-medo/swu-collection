@@ -109,6 +109,7 @@ const zones: Record<Zone, number> = {
   hand: Live.Hand,
   resources: Live.Resources,
   discard: Live.Discard,
+  purged: Live.Named,
   captured: Live.Captured,
   deck: Live.Deck,
   'set-aside': Live.Named,
@@ -510,6 +511,12 @@ export function encode(
     );
     const remaining = new Map<string, number>();
     for (const id of ownDeck) remaining.set(id, (remaining.get(id) ?? 0) + 1);
+    for (const id of own.purged ?? []) {
+      if (ids.has(id)) continue;
+      const c = s.cards[id]!;
+      if (c.owner === seat && remaining.has(c.cardId))
+        remaining.set(c.cardId, remaining.get(c.cardId)! - 1);
+    }
     const statics = (id: string, k: number) => {
       x.set(staticFeatures(cardDefinition(s, id)), k + layout.live);
       if (text) x.set(text.rows.get(id)!, k + layout.live + CARD_WIDTH);

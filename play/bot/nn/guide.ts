@@ -74,7 +74,7 @@ export function guideForSeat(
       ...s.ground,
       ...s.space,
       ...s.captured,
-      ...s.seats.flatMap(p => s.players[p]!.discard),
+      ...s.seats.flatMap(p => [...s.players[p]!.discard, ...(s.players[p]!.purged ?? [])]),
     ]) {
       const c = s.cards[id]!;
       if (c.owner !== k.seat) continue;

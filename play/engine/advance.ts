@@ -6517,7 +6517,7 @@ function applyIntent(
   }
 }
 
-function acceptDecision(state: GameState, input: Extract<EngineInput, { type: 'decision' }>) {
+function offeredOption(state: GameState, input: Extract<EngineInput, { type: 'decision' }>) {
   const plan = resourcePlan(state, input.playerId);
   const decision = decisionForPlayer(state, input.playerId),
     frame = plan ?? state.execution.frames[0];
@@ -6530,6 +6530,12 @@ function acceptDecision(state: GameState, input: Extract<EngineInput, { type: 'd
     throw new IllegalInput();
   const option = decision.options.find(option => option.id === input.optionId);
   if (!option) throw new IllegalInput();
+  return { plan, decision, frame, option };
+}
+
+function acceptDecision(state: GameState, input: Extract<EngineInput, { type: 'decision' }>) {
+  const offered = offeredOption(state, input);
+  const { plan, decision, frame, option } = offered;
   const legal = plan
     ? decision.options.map(o => o.intent)
     : frame.kind === 'action'
@@ -6537,6 +6543,14 @@ function acceptDecision(state: GameState, input: Extract<EngineInput, { type: 'd
       : frameIntents(state, frame);
   if (!legal.some(intent => JSON.stringify(intent) === JSON.stringify(option.intent)))
     throw new IllegalInput();
+  applyOfferedOption(state, input, offered);
+}
+
+function applyOfferedOption(
+  state: GameState,
+  input: Extract<EngineInput, { type: 'decision' }>,
+  { plan, decision, frame, option }: ReturnType<typeof offeredOption>,
+) {
   const numbering = frame.kind === 'effect' && frame.effect.kind === 'choose-number';
   if (numbering ? input.chosenNumber === undefined : input.chosenNumber !== undefined)
     throw new IllegalInput();
@@ -6618,6 +6632,16 @@ export function createGame(config: GameConfig): GameState {
 }
 
 export type Transition = { state: GameState; facts: Fact[] };
+// Internal, typed simulation only. Use the already generated option list on an
+// isolated copy. This is deliberately absent from the public engine entry point.
+export function resolveSimulationInput(
+  state: GameState,
+  input: Extract<EngineInput, { type: 'decision' | 'random' }>,
+) {
+  if (input.type === 'random') acceptRandom(state, input);
+  else applyOfferedOption(state, input, offeredOption(state, input));
+}
+
 export function advance(previous: GameState, rawInput: unknown): Transition {
   assertCompatibleVersions(previous.versions);
   const parsed = inputSchema.safeParse(rawInput);

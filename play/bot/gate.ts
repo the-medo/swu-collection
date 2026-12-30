@@ -11,7 +11,7 @@ console.log(JSON.stringify(trace));
 assertFrozen(trace);
 console.log(JSON.stringify(parity(100)));
 
-// Captured with createGame and advance from the committed, unoptimized 3fcc982a.
+// Captured with createGame and advance from the committed Crossfire 1.6.0 release (eb8f62fc).
 const release = releaseTrace();
 console.log(JSON.stringify(release));
-assert.equal(release.digest, '8992377b7c7f3f7dc2c4ede08cdf612341009493f52c785392035ac81ede7646');
+assert.equal(release.digest, '117b763858930c96e811c08a6a7192f0a9a7961bc6639576718d389071cc5beb');

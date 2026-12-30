@@ -9,7 +9,7 @@
   "versions": {
     "state": 109,
     "engine": "1.6.0",
-    "cards": "1.6.0@c7726de8c11134492ca3c410fa06aca6d6042d56f68d7968da6ec351109c4521",
+    "cards": "1.6.0@2677b44a3fad951f28dd787cc878b38421c6e2412450dff460e11213b29d7257",
     "rules": "swu-8.0",
     "format": "core-practice"
   },

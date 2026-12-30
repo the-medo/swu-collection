@@ -24,7 +24,7 @@ from positions import HERE, STORE, LAYOUT
 from shards import checked, Dataset, name, VALIDATION
 from train import usage
 
-ANCHOR = "ef22785e29b0fb9480138a410f26d6fe8d7c9489"
+ANCHOR = "7a2c326eb4b760a497863c4e7b7c9730ba790513"
 ROOT = HERE.parents[2]
 RUNNER = HERE/"cloud.sh"
 

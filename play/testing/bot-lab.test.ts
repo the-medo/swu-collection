@@ -350,3 +350,10 @@ test('name-card policy validation uses the complete active catalog including the
     expect(next.namedEffects[0]!.name).toBe(bundledCatalog.title(id)!);
   }
 });
+
+test('pinned deck dataset versions match the active Crossfire engine catalog and rules', async () => {
+  const { versions } = await import('../engine/model.ts');
+  const { default: datasetIndex } = await import('../bot/eval/dataset.json');
+  expect(datasetIndex.versions.cards).toBe(versions.cards);
+  expect(datasetIndex.versions.rules).toBe(versions.rules);
+});

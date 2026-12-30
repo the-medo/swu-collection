@@ -140,7 +140,7 @@ taskset -c 0-7 bun --no-env-file play/bot/training/arena.ts \
   --run demo-ablation --a s25-A-policy --a-only --seed 78133 --workers 6 --pairs 146 --controls 32
 ```
 
-The comparison requires the historical Git object `ef22785e`. Six policy files are byte-verified under the ignored artifact directory. Both seats share the current engine and seat adapter. The raw comparison uses Greedy-Script. Pure and 50% blended neural search use identical decision budgets to the original heuristic search at 300 and 1,000 ms. All cells share deck, seat and seed assignments within a partition. Fixed-work mirrors require identical input digests. Diagnostics include the 128 One-HP pairs, all six chains, exact policy invariance, per-decision hidden mutation checks, and Greedy-Script controls. A win rate of 90% or lower against the script fails that control. A full pass requires all 128 pairs and six chains. A completed evaluation can return success while individual cells fail qualification. Errors, missing games, incomplete replays or broken seat mirrors fail the command. Raw results remain visible even if a control fails.
+The comparison requires the rebased Phase 2.5 anchor Git object `7a2c326e` (byte-identical to the six `ef22785e` policy modules). Six policy files are byte-verified under the ignored artifact directory. Both seats share the current engine and seat adapter. The raw comparison uses Greedy-Script. Pure and 50% blended neural search use identical decision budgets to the original heuristic search at 300 and 1,000 ms. All cells share deck, seat and seed assignments within a partition. Fixed-work mirrors require identical input digests. Diagnostics include the 128 One-HP pairs, all six chains, exact policy invariance, per-decision hidden mutation checks, and Greedy-Script controls. A win rate of 90% or lower against the script fails that control. A full pass requires all 128 pairs and six chains. A completed evaluation can return success while individual cells fail qualification. Errors, missing games, incomplete replays or broken seat mirrors fail the command. Raw results remain visible even if a control fails.
 
 By default the arena includes the raw policy and searches at `--alphas 1,0.5` and `--budgets 300,1000`. Use `--search-only` to omit the raw cell. Alpha controls only the leaf value. The default `--prior-source neural` uses learned priors even at zero. The following two commands reproduce the 48-pair decomposition on the same decks, seeds and seats.
 
@@ -217,7 +217,7 @@ set -euo pipefail
 SW=.swubase/swubot
 runner=play/bot/training/cloud.sh
 git rev-parse HEAD
-git cat-file -e 'ef22785e^{commit}'
+git cat-file -e '7a2c326e^{commit}'
 sha256sum -c "$SW/session3-input.tar.sha256"
 tar --keep-old-files -xf "$SW/session3-input.tar"
 nvidia-smi

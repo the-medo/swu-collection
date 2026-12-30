@@ -5,7 +5,7 @@ import { CARD_SCHEMA, CARD_WIDTH, columns, extractCardFeatures } from '../bot/nn
 import { sha } from '../bot/eval/storage.ts';
 
 test('Crossfire 1.6 static features have a pinned order and deterministic finite values', () => {
-  expect(bundledCatalog.data.cards).toHaveLength(2559);
+  expect(bundledCatalog.data.cards).toHaveLength(2592);
   expect(CARD_SCHEMA).toBe('crossfire-ast-v1');
   expect(CARD_WIDTH).toBe(208);
   expect(sha(JSON.stringify(columns))).toBe(
@@ -18,7 +18,7 @@ test('Crossfire 1.6 static features have a pinned order and deterministic finite
     return Buffer.from(row.buffer);
   });
   expect(sha(Buffer.concat(rows))).toBe(
-    '76969ec88a25ffcb174c508b32eae2a3fea7617c4c1ef4e49f8cf1709aaf4a9d',
+    '247a3e71997c8bb4ceae41aa1bbdb8799b3b850f71175858ae36b9d2973a37ce',
   );
 });
 

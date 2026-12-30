@@ -239,7 +239,16 @@ function bindings(
 function order(s: GameState) {
   const cards = s.seats.flatMap(id => {
     const p = s.players[id]!;
-    return [p.base, p.leader, ...p.tokens, ...p.hand, ...p.resources, ...p.discard, ...p.deck];
+    return [
+      p.base,
+      p.leader,
+      ...p.tokens,
+      ...p.hand,
+      ...p.resources,
+      ...p.discard,
+      ...(p.purged ?? []),
+      ...p.deck,
+    ];
   });
   return [
     ...new Set([...cards, ...s.ground, ...s.space, ...s.captured, ...s.searching, ...s.setAside]),
@@ -451,7 +460,7 @@ function redact(
     const id = obj.instanceId;
     if (typeof id === 'string' && slots.has(id)) {
       const original = originals[id]!;
-      const visibleHistory = ['ground', 'space', 'discard', 'base', 'captured'].includes(
+      const visibleHistory = ['ground', 'space', 'discard', 'purged', 'base', 'captured'].includes(
         String(obj.zone),
       );
       const expired =

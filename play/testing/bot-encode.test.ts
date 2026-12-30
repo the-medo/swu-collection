@@ -1,5 +1,10 @@
 import { expect, test } from 'bun:test';
-import { reference } from '../engine/state.ts';
+import { move, reference } from '../engine/state.ts';
+import { Projector } from '../projection/projector.ts';
+import { determinizeForSeat } from '../bot/determinize.ts';
+import { Knowledge } from '../bot/beliefs/knowledge.ts';
+import { policyView } from '../bot/eval/policy.ts';
+import { seeded } from '../bot/random.ts';
 import layout from '../bot/nn/layout.json';
 import { LocalGame } from '../host/session.ts';
 import { Live, Relation, encode, type Position } from '../bot/nn/encode.ts';
@@ -17,7 +22,7 @@ import {
   scenario,
   target,
 } from './early-set-completion-helpers.ts';
-import { training } from './bot-positions.ts';
+import { syntheticPrior, training } from './bot-positions.ts';
 import type { GameState } from '../engine/model.ts';
 
 const deck = training[0]!,
@@ -265,4 +270,51 @@ test('queued delayed choices retain directed targets and count obligations after
   expect(indices(p, Live.PendingSource)).toEqual([]);
   expect(p.entities[56]).toBe(1);
   expect(p.entities[57]).toBe(2);
+});
+
+test('purged SKY cards determinize cleanly, leave remaining-deck pools and stay invariant to hidden swaps', () => {
+  const init = position('purged-sky');
+  const [a, b] = init.players;
+  a.discard = [{ card: ids.marine, ref: 'ownPurged' }];
+  a.deck = [{ card: ids.trooper }, { card: ids.marine }];
+  b.discard = [{ card: ids.trooper, ref: 'foePurged' }];
+  b.hand = [{ card: ids.marine, ref: 'foeSecret' }];
+  b.deck = [{ card: ids.trooper }, { card: ids.marine }];
+  const { state, refs } = scenario(init);
+  move(state, state.cards[refs.ownPurged!]!, 'purged');
+  move(state, state.cards[refs.foePurged!]!, 'purged');
+  const listA = {
+    leader: state.cards[state.players.alice!.leader]!.cardId,
+    base: state.cards[state.players.alice!.base]!.cardId,
+    deck: [
+      { cardId: ids.marine, quantity: 2 },
+      { cardId: ids.trooper, quantity: 1 },
+    ],
+  };
+  const listB = {
+    leader: state.cards[state.players.bob!.leader]!.cardId,
+    base: state.cards[state.players.bob!.base]!.cardId,
+    deck: [
+      { cardId: ids.marine, quantity: 2 },
+      { cardId: ids.trooper, quantity: 2 },
+    ],
+  };
+  const view = new Projector(state.gameId, { role: 'player', playerId: 'alice' }).project(state);
+  const knowledge = new Knowledge({ seat: 'alice', own: listA, openList: listB }, syntheticPrior);
+  knowledge.observe(policyView(view));
+  const world = determinizeForSeat(state, 'alice', { view, knowledge }, seeded(42));
+  expect(world.players.alice!.purged).toHaveLength(1);
+  expect(world.players.bob!.purged).toHaveLength(1);
+  const ownList = expand(listA);
+  const choices = options(state, ctx).map(c => c.move);
+  const before = encode(state, 'alice', choices, ownList);
+  expect(before.entities.every(Number.isFinite)).toBeTrue();
+  // One of the two Battlefield Marines (cost 2) was purged, leaving only 1 Marine + 1 Trooper in deck.
+  const alt = structuredClone(state);
+  alt.cards[refs.foeSecret!]!.cardId = ids.trooper;
+  expect(pack(before).equals(pack(encode(alt, 'alice', choices, ownList)))).toBeTrue();
+  // Compare with a copy where Alice's purged card is absent from own.purged to verify remaining-deck subtraction.
+  const unpurged = structuredClone(state);
+  delete unpurged.players.alice!.purged;
+  expect(pack(before).equals(pack(encode(unpurged, 'alice', choices, ownList)))).toBeFalse();
 });

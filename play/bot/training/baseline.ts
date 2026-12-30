@@ -14,7 +14,7 @@ import { FailedPlays, paymentKey } from '../retries.ts';
 import type { options } from '../moves.ts';
 import type { profile } from '../profile.ts';
 
-export const baseline = 'ef22785e29b0fb9480138a410f26d6fe8d7c9489';
+export const baseline = '7a2c326eb4b760a497863c4e7b7c9730ba790513';
 const directory = join(storage, 'pins', baseline);
 const modules = ['agent', 'search', 'moves', 'profile', 'evaluate', 'tactical'].map(
   name => name + '.ts',
