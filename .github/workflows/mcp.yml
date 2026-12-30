@@ -11,6 +11,8 @@ on:
       - 'lib/**'
       - 'types/**'
       - 'frontend/src/lib/mcpPrivacy*'
+      - 'frontend/public/mcp/**'
+      - 'frontend/index.html'
       - 'frontend/src/components/app/canvas/CanvasScene.tsx'
       - 'frontend/src/components/app/canvas/renderMcp.tsx'
       - 'frontend/src/components/app/global/cardImageLib.ts'

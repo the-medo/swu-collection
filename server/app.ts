@@ -69,6 +69,7 @@ import { searchRoute } from './routes/search.ts';
 import { tournamentMatchupFiltersRoute } from './routes/tournament-matchup-filters.ts';
 import { matchRouteAndFetchMetaTags } from './lib/utils/routeMatcher';
 import { injectMetaTags } from './lib/utils/htmlTemplate';
+import { isMcpGuidePath, renderMcpGuidePage } from './lib/utils/mcpGuidePage.ts';
 import { timeout } from 'hono/timeout';
 import fs from 'fs';
 import path from 'path';
@@ -400,12 +401,13 @@ app.get('*', async (c, next) => {
   }
 
   const url = new URL(c.req.url);
+  if (isMcpGuidePath(url.pathname)) return c.html(await renderMcpGuidePage(indexHtml));
   const metaTags = await matchRouteAndFetchMetaTags(url.pathname, url.searchParams);
   return c.html(metaTags ? await injectMetaTags(indexHtml, metaTags) : indexHtml);
 });
 
 // serveStatic calls next on a miss. Only the built files ship in production.
-app.get('*', serveStatic({ root: './frontend/dist' }));
+app.get('*', serveStatic({ root: './frontend/dist', mimes: { md: 'text/markdown' } }));
 if (process.env.NODE_ENV !== 'production') {
   app.get('/src/*', serveStatic({ root: './frontend' }));
   app.get('/index.html', serveStatic({ root: './frontend' }));

@@ -1,9 +1,18 @@
 # SWUBASE MCP
 
 The separate Bun/Hono service lives in `mcp/` and exposes Streamable HTTP at
-**`https://mcp.swubase.com/mcp`**. Its 44 tools provide card/deck discovery,
+**`https://mcp.swubase.com/mcp`**. Its tools provide card/deck discovery,
 collection ownership checks, deck editing, sealed-pool assistance, account/usage
 reports, and authenticated article and Canvas authoring.
+
+The [public MCP page](https://swubase.com/mcp) includes setup, example conversations,
+an [agent guide](../frontend/public/mcp/guide.md), and a filterable tool directory.
+After changing tool definitions, run `bun mcp/tools/publicDirectory.ts` to regenerate
+the public JSON snapshot. `bun run mcp:check` verifies it against the registry.
+Connected clients should use `tools/list` for live input schemas.
+After `bun run --cwd frontend build`, run `bun frontend/tests/mcp-guide.browser.ts`
+to check the public guide in Chromium with isolated API fixtures.
+
 The four original discovery tools are read-only; see
 [article authoring](mcp-articles.md) for the 22 article, template and image tools:
 
