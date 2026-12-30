@@ -355,7 +355,10 @@ export function move(
   if (!(isArena(zone) && isArena(card.zone))) delete card.resourcesPaid;
   if (!isArena(zone)) {
     card.controller = card.owner;
-    delete card.copiedCardId;
+    if (card.copiedCardId) {
+      delete card.copiedCardId;
+      card.abilityUses = {};
+    }
     delete card.remainingHpChange;
   }
   card.zone = zone;

@@ -208,3 +208,36 @@ test('a second Clone copies the first Clone’s printed identity and gets a new 
   expect(stats(s, g.refs.second!)).toEqual({ power: 3, hp: 3 });
   expect(s.cards[g.refs.second!]!.copiedCardId).toBe(ids.marine);
 });
+
+test('Clone can use a copied unit action and clears copied ability history when leaving play', () => {
+  const p = board('clone', true);
+  p.players[0].ground = [{ card: 'lang--arrogant-mercenary', ref: 'original' }];
+  p.players[1].ground = [{ card: ids.trooper, ref: 'foe' }];
+  const g = scenario(p);
+  let s = target(play(g.state, g.refs.card!), g.refs.original!);
+  s.cards[g.refs.card!]!.exhausted = false;
+  s = step(s, 'pass');
+  s = step(s, i => i.kind === 'use-ability' && i.card === g.refs.card && i.abilityId === 'shoot');
+  s = target(s, g.refs.foe!);
+  expect(s.cards[g.refs.card!]!.abilityUses.shoot).toBe(1);
+  s = defeat(s, g.refs.card!);
+  expect(s.cards[g.refs.card!]!.copiedCardId).toBeUndefined();
+  expect(s.cards[g.refs.card!]!.abilityUses).toEqual({});
+
+  // A copied action that returns Clone to hand as part of its own cost (C-3PO) also clears copied history.
+  const bounce = board('clone', true);
+  bounce.players[0].ground = [{ card: 'c-3po--anything-i-might-do-', ref: 'c3po' }];
+  const bg = scenario(bounce);
+  let bs = target(play(bg.state, bg.refs.card!), bg.refs.c3po!);
+  bs.cards[bg.refs.card!]!.exhausted = false;
+  bs = step(bs, 'pass');
+  bs = step(
+    bs,
+    i => i.kind === 'use-ability' && i.card === bg.refs.card && i.abilityId === 'lend-a-hand',
+  );
+  bs = step(bs, 'accept-effect', [bg.refs.card!]);
+  bs = target(bs, bg.refs.c3po!);
+  expect(bs.cards[bg.refs.card!]!.zone).toBe('hand');
+  expect(bs.cards[bg.refs.card!]!.copiedCardId).toBeUndefined();
+  expect(bs.cards[bg.refs.card!]!.abilityUses).toEqual({});
+});
