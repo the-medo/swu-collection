@@ -111,6 +111,34 @@ For a separate inventory, `pilot`, `run` and `resume` still use one request per 
 
 ## 3. Rehearse, then import into production
 
+### Local evidence review
+
+Keep the original private standings export unchanged. Save the SHA-256 printed at export time separately. The verifier takes an export directory name inside the private state directory and checks the entire JSONL file against that digest before opening the worktree database. It checks row shape, provenance, uniqueness within events and the direct reference behind each grouped appearance.
+
+Use the [review bundle builder](../scripts/worktree-dev/melee-backfill/reviewBundle.ts) for independently checked additions. It accepts fresh standings and event-scoped player details. A detail check must contain the exact list, entrant, matching username and account GUID. Check the tournament and round when collecting standings. If final standings are empty, use the most recent nonempty earlier round. Where a standing has no list, require the event entrant's own details to contain an eligible list from that event. A label or rank can help select a record to inspect but cannot support a link. Keep contradictory cases separate until corroborated.
+
+The version 3 review bundle records the original digest and permits multiple independently verified appearances per account. Both versions keep `standings-username` rows under review. Verifying one of those rows does not promote other rows in its group.
+
+### Local rehearsal
+
+Run these commands from the worktree that supplied the sanitized snapshot. Set `bundle` to the private export directory name and `digest` to the independently retained SHA-256. Only the matching worktree's labelled local PostgreSQL container is supported.
+
+```bash
+tool=scripts/worktree-dev/melee-backfill/rehearse.ts
+bun --no-env-file "$tool" --export "$bundle" --sha256 "$digest"
+bun --no-env-file "$tool" --export "$bundle" --sha256 "$digest" --rehearse
+```
+
+By default the tool stages data in temporary tables and reads the target tables in a read-only transaction. Check the counts for missing or changed keys, duplicates, active imports, conflicts and rows needing review. A label difference is informative only. Existing appearances that match the event, entrant and deck but have no account are reported as `unresolved-existing` and left alone.
+
+The optional rehearsal exercises the real identity constraints inside a transaction, starts with one event, processes the rest, checks a repeat application and rolls back. Only new direct links are eligible. Original labels, accounts and tournament results stay unchanged. There is no commit or production option.
+
+Run the classification and rollback regression tests on a migrated worktree with `SWUBASE_MELEE_DB_TEST=1 bun --no-env-file test scripts/worktree-dev/melee-backfill/rehearsal*.test.ts`. The database test uses temporary tables and synthetic identities.
+
+### Production work still required
+
+An eventual production importer needs separate review, event locking, a persistent batch journal and guarded recovery. The local transaction tests do not simulate process recovery after committed production batches.
+
 1. **Export minimal evidence.** Produce a private, versioned JSONL file and manifest with run ID, source generation, parser version, counts and SHA-256. Each first-pass row carries the external Melee tournament ID, decklist GUID, account GUID, source, observation time and observed username if available. Keep any later entrant-based records in a separately validated format. Exclude local database IDs, SWUBase users, verification data, raw responses and unrelated tournament data.
 2. **Rehearse offline.** Use the same strictly validated importer locally and in production. Default to a read-only dry run. Validate the entire file, trusted checksum and uniqueness before writing. Resolve the current target by Melee tournament ID plus decklist GUID. Compare the target's stored tournament label with fresh observations without changing the label. Report new links, identical links, missing or changed rows, duplicates, conflicts and skipped active imports. Reconcile totals. Test a second application with zero changes, interruption/resume and batch rollback.
 3. **Apply separately after review.** Confirm the intended production target, deployed schema, recovery point and reviewed manifest. Transfer only the private artifact through the existing private connection. Repeat the dry run against current rows, review differences from the local rehearsal and start with a small canary. Require explicit apply mode bound to the reviewed checksum. Use short transactions per event with row locks and a fresh check for concurrent imports or changed keys. Never overwrite newer, conflicting or ambiguous links. Persist a batch journal of accepted changes. No Melee calls, full tournament reimports, screenshots, notifications or account linking during this operation.

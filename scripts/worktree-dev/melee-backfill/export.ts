@@ -85,6 +85,14 @@ export function exportEvidence(db: Database, dir: string) {
     records: rows.length,
     sha256: createHash('sha256').update(content).digest('hex'),
   };
+  return publishBundle(dir, manifest, content);
+}
+
+export function publishBundle<T extends { sha256: string }>(
+  dir: string,
+  manifest: T,
+  content: string,
+) {
   // Publish the manifest and evidence together. Never overwrite an earlier export.
   const key = 'export-' + randomUUID();
   const temp = join(dir, '.' + key);

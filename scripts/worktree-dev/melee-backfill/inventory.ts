@@ -107,7 +107,7 @@ FROM imported t LEFT JOIN tournament_deck d ON d.tournament_id=t.id
 ORDER BY t.date, t.melee_id, lower(d.melee_decklist_guid);
 ROLLBACK;`;
 
-export function readInventory(scope: Scope) {
+export function worktreeDatabase() {
   const state = readFileSync(join(root, '.swubase/worktree-dev.env'), 'utf8');
   const target = worktreeTarget(root, state);
   // Pin the inspected container ID on the local Docker socket. No host port or credentials.
@@ -126,21 +126,38 @@ export function readInventory(scope: Scope) {
   ).split(' ');
   if (!id || feature !== 'remote-dev-setup' || owner !== target.id || hash !== target.hash)
     throw new Error('Database container does not belong to this worktree');
-  const result = docker(
-    'exec',
-    id,
-    'psql',
-    '-X',
-    '-qAtw',
-    '-v',
-    'ON_ERROR_STOP=1',
-    '-U',
-    'postgres',
-    '-d',
-    target.name,
-    '-c',
-    query,
-  );
+  return {
+    generation: target.generation,
+    execute(input: string) {
+      return execFileSync(
+        'docker',
+        [
+          '--host',
+          'unix:///var/run/docker.sock',
+          'exec',
+          '-i',
+          id,
+          'psql',
+          '-X',
+          '-qAtw',
+          '-v',
+          'ON_ERROR_STOP=1',
+          '-U',
+          'postgres',
+          '-d',
+          target.name,
+          '-f',
+          '-',
+        ],
+        { input, encoding: 'utf8', maxBuffer: 128 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'] },
+      ).trim();
+    },
+  };
+}
+
+export function readInventory(scope: Scope) {
+  const target = worktreeDatabase();
+  const result = target.execute(query);
   const rows: SourceRow[] = result ? result.split('\n').map(line => JSON.parse(line)) : [];
   return { generation: target.generation, ...inventory(rows, scope) };
 }
