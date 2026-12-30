@@ -22,6 +22,22 @@ export const meleePlayer = pgTable('melee_player', {
   meleeUserId: uuid('melee_user_id').notNull().unique(),
 });
 
+// Keep the receipt even after a later tournament clear. The immutable evidence
+// file supplies event, deck and account keys by line number during recovery.
+export const meleeBackfillEntry = pgTable(
+  'melee_backfill_entry',
+  {
+    digest: text('digest').notNull(),
+    line: integer('line').notNull(),
+    appearanceId: uuid('appearance_id').notNull().unique(),
+    createdPlayerId: uuid('created_player_id'),
+    appliedXid: text('applied_xid').notNull(),
+    appliedAt: timestamp('applied_at', { withTimezone: true }).notNull().defaultNow(),
+    revertedAt: timestamp('reverted_at', { withTimezone: true }),
+  },
+  t => [primaryKey({ columns: [t.digest, t.line] })],
+);
+
 export const meleeAppearance = pgTable(
   'melee_appearance',
   {

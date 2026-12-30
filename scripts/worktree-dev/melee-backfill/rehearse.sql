@@ -24,7 +24,7 @@ BEGIN
   SELECT b.appearance_id,b.tournament_id,b.event,b.entrant,p.id,b.label,b.observed
   FROM batch b JOIN melee_player p ON p.melee_user_id=b.guid;
   INSERT INTO melee_appearance_deck(tournament_id,deck_id,appearance_id,decklist_guid)
-  SELECT tournament_id,deck_id,appearance_id,deck FROM batch;
+  SELECT tournament_id,deck_id,appearance_id,stored_deck FROM batch;
   INSERT INTO melee_name_observation(appearance_id,source,username,first_seen,last_seen)
   SELECT appearance_id,'details',username,observed,observed FROM batch;
   INSERT INTO journal SELECT appearance_id,deck FROM batch;
@@ -37,11 +37,17 @@ SELECT json_build_object('firstEvent',pg_temp.simulate_batch(true));
 SELECT json_build_object('resumed',pg_temp.simulate_batch(false));
 SELECT json_build_object('secondPass',pg_temp.simulate_batch(false));
 SELECT json_build_object('after',summary) FROM outcome_summary;
+-- Resolve the large classified view once before checking every journal entry.
+CREATE TEMP TABLE reconciled AS SELECT deck,outcome FROM classified;
+CREATE UNIQUE INDEX ON reconciled(deck);
+ANALYZE planned;
+ANALYZE journal;
+ANALYZE reconciled;
 DO $$
 BEGIN
  IF (SELECT count(*) FROM planned)<>(SELECT count(*) FROM journal) OR EXISTS (
    SELECT 1 FROM planned b LEFT JOIN journal j USING(deck)
-   LEFT JOIN classified c USING(deck)
+   LEFT JOIN reconciled c USING(deck)
    LEFT JOIN melee_appearance a ON a.id=j.appearance_id
    LEFT JOIN melee_name_observation n ON n.appearance_id=a.id AND n.source='details'
    WHERE j.appearance_id IS NULL OR c.outcome IS DISTINCT FROM 'identical' OR NOT b.direct

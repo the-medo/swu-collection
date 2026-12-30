@@ -1,4 +1,4 @@
--- Worktree-only staging. No persistent changes or local IDs in the source file.
+-- Shared staging for the worktree rehearsal and offline importer.
 CREATE TEMP TABLE evidence (
   event text NOT NULL,
   deck text PRIMARY KEY,
@@ -7,24 +7,31 @@ CREATE TEMP TABLE evidence (
   username text NOT NULL,
   observed timestamptz NOT NULL,
   direct boolean NOT NULL,
+  line integer UNIQUE,
   UNIQUE(event, entrant),
   UNIQUE(event, guid)
 );
 
 -- Exactly one outcome per input row, even when the current targets are ambiguous.
 CREATE TEMP VIEW classified AS
-WITH events AS (
+WITH scope AS MATERIALIZED (
+  SELECT * FROM evidence
+  WHERE nullif(current_setting('swubase.melee_event',true),'') IS NULL
+     OR event=current_setting('swubase.melee_event',true)
+), events AS (
   SELECT id, melee_id, count(*) OVER w AS copies, row_number() OVER w AS choice
-  FROM tournament WHERE imported
+  FROM tournament WHERE imported AND melee_id IN (SELECT event FROM scope)
   WINDOW w AS (PARTITION BY melee_id)
 ), decks AS (
   SELECT d.tournament_id, d.deck_id, d.melee_player_username AS label,
+         d.melee_decklist_guid AS stored_deck,
          lower(d.melee_decklist_guid) AS deck, count(*) OVER w AS copies, row_number() OVER w AS choice
   FROM tournament_deck d JOIN tournament t ON t.id=d.tournament_id
   WHERE t.imported AND d.melee_decklist_guid IS NOT NULL
+    AND lower(d.melee_decklist_guid) IN (SELECT deck FROM scope)
   WINDOW w AS (PARTITION BY lower(d.melee_decklist_guid))
 )
-SELECT s.*, t.id AS tournament_id, d.deck_id, d.label,
+SELECT s.*, t.id AS tournament_id, d.deck_id, d.stored_deck, d.label,
   CASE
     WHEN t.id IS NULL THEN 'missing-event'
     WHEN t.copies<>1 THEN 'ambiguous-event'
@@ -35,7 +42,7 @@ SELECT s.*, t.id AS tournament_id, d.deck_id, d.label,
     WHEN nullif(btrim(d.label),'') IS NULL THEN 'missing-label'
     WHEN owner.id IS NOT NULL THEN 'conflict'
     WHEN a.id IS NOT NULL AND NOT a.conflicted AND a.melee_tournament_id=s.event
-      AND a.entrant_id=s.entrant AND lower(l.decklist_guid)=s.deck THEN
+      AND a.entrant_id=s.entrant AND l.decklist_guid=d.stored_deck THEN
       CASE WHEN a.player_id IS NULL THEN 'unresolved-existing'
            WHEN a.player_id=p.id THEN 'identical'
            ELSE 'conflict' END
@@ -43,7 +50,7 @@ SELECT s.*, t.id AS tournament_id, d.deck_id, d.label,
     WHEN NOT s.direct THEN 'review'
     ELSE 'new'
   END AS outcome
-FROM evidence s
+FROM scope s
 LEFT JOIN events t ON t.melee_id=s.event AND t.choice=1
 LEFT JOIN tournament_import q ON q.tournament_id=t.id
 LEFT JOIN decks d ON d.deck=s.deck AND d.choice=1

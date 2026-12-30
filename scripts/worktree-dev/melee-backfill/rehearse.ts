@@ -30,7 +30,7 @@ export function simulation(rows: EvidenceRow[], rehearse: boolean) {
     [
       "SET statement_timeout = '60s'; SET lock_timeout = '2s';",
       file('classify.sql'),
-      'COPY evidence FROM STDIN;',
+      'COPY evidence(event,deck,entrant,guid,username,observed,direct) FROM STDIN;',
       copyRows(rows),
       '\\.',
       'ANALYZE evidence;',

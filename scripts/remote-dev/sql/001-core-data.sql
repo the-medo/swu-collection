@@ -321,6 +321,12 @@ $stripe_support$;
 -- Older backups predate identity capture. Fail closed on a partial migration.
 DO $melee_identity$
 BEGIN
+  IF to_regclass('public.melee_backfill_entry') IS NOT NULL THEN
+    TRUNCATE TABLE melee_backfill_entry;
+    IF EXISTS (SELECT 1 FROM melee_backfill_entry) THEN
+      RAISE EXCEPTION 'Private Melee import journal remains after sanitization.';
+    END IF;
+  END IF;
   IF to_regclass('public.melee_player') IS NOT NULL
      OR to_regclass('public.melee_appearance') IS NOT NULL
      OR to_regclass('public.melee_appearance_deck') IS NOT NULL

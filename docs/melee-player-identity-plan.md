@@ -135,14 +135,59 @@ The optional rehearsal exercises the real identity constraints inside a transact
 
 Run the classification and rollback regression tests on a migrated worktree with `SWUBASE_MELEE_DB_TEST=1 bun --no-env-file test scripts/worktree-dev/melee-backfill/rehearsal*.test.ts`. The database test uses temporary tables and synthetic identities.
 
-### Production work still required
+### Offline importer and recovery
 
-An eventual production importer needs separate review, event locking, a persistent batch journal and guarded recovery. The local transaction tests do not simulate process recovery after committed production batches.
+The [operator CLI](../scripts/melee-backfill/import.ts) reads the reviewed version 3 bundle and uses the existing PostgreSQL connection. It never calls Melee or runs a tournament import. Only new, direct player-detail evidence can be inserted. The grouped rows remain review candidates, even when other appearances from that account passed spot checks. To verify more appearances, collect exact evidence and review a new file separately.
 
-1. **Export minimal evidence.** Produce a private, versioned JSONL file and manifest with run ID, source generation, parser version, counts and SHA-256. Each first-pass row carries the external Melee tournament ID, decklist GUID, account GUID, source, observation time and observed username if available. Keep any later entrant-based records in a separately validated format. Exclude local database IDs, SWUBase users, verification data, raw responses and unrelated tournament data.
-2. **Rehearse offline.** Use the same strictly validated importer locally and in production. Default to a read-only dry run. Validate the entire file, trusted checksum and uniqueness before writing. Resolve the current target by Melee tournament ID plus decklist GUID. Compare the target's stored tournament label with fresh observations without changing the label. Report new links, identical links, missing or changed rows, duplicates, conflicts and skipped active imports. Reconcile totals. Test a second application with zero changes, interruption/resume and batch rollback.
-3. **Apply separately after review.** Confirm the intended production target, deployed schema, recovery point and reviewed manifest. Transfer only the private artifact through the existing private connection. Repeat the dry run against current rows, review differences from the local rehearsal and start with a small canary. Require explicit apply mode bound to the reviewed checksum. Use short transactions per event with row locks and a fresh check for concurrent imports or changed keys. Never overwrite newer, conflicting or ambiguous links. Persist a batch journal of accepted changes. No Melee calls, full tournament reimports, screenshots, notifications or account linking during this operation.
-4. **Verify and recover.** Compare coverage, rejected rows and unchanged original results. Check sampled histories, account isolation and a repeat dry run. Revert only changes still owned by the batch, preserving later evidence, existing players and unrelated links. Send divergent rows to review. Retain the private artifact through verification and the rollback window, then remove it and the local checkpoints. Reconcile new events since the snapshot against normal capture.
+**Before a production run**
+
+1. Deploy the [development-data sanitizer](../scripts/remote-dev/sql/001-core-data.sql) separately and verify journal and identity rows are removed from contributor dumps. Apply migration `0105_melee_backfill_journal` through the usual deployment process. The migration creates an empty journal.
+2. Confirm the application release, intended database, backup and recovery point. Use a single direct database session with temporary table permissions. A transaction-pooling proxy cannot preserve this session's lock and staging tables. Avoid overlapping manual reimports and maintenance.
+3. Transfer just the export directory containing `manifest.json` and `evidence.jsonl` over the private connection. Put it under `${XDG_STATE_HOME:-$HOME/.local/state}/swubase/melee-backfill/` outside the checkout. The operator must own the base and export directories (0700) and both files (0600). Keep the reviewed SHA-256 separately. Leave the local collection databases on the development machine.
+4. Run from the deployed repository root with its configured `DATABASE_URL` already in the environment. The URL must explicitly name the host, user and database. Only the optional `sslmode` query parameter is accepted. Set `target` independently to the expected `HOST:PORT/DATABASE`, `bundle` to the export directory name and `digest` to the retained SHA-256. Do not put credentials on the command line.
+
+**Preview and apply**
+
+Use `--env-file=/dev/null` with the deployment image's Bun 1.2.19 to keep checkout environment files out of this command.
+
+```bash
+run_melee_import() {
+  bun --env-file=/dev/null scripts/melee-backfill/import.ts \
+    --target "$target" --export "$bundle" --sha256 "$digest" "$@"
+}
+run_melee_import
+```
+
+The preview validates the entire file before connecting. It stages evidence in session-local tables and reads the target in a read-only transaction. Compare `records`, `direct`, `requiresReview`, `outcomes`, `labelDifferences` and `eligible` against the local rehearsal. Investigate unexpected changes, conflicts and active jobs. The journal tracks previously accepted rows even after a tournament clear. Only `eligible` counts fresh inserts.
+
+On separate approval for production writes, take the operation-specific confirmation from the reviewed preview. Each value binds the action to the digest, target and direct rows. It is a stale-plan check. It conveys no database permissions.
+
+```bash
+run_melee_import --canary --confirm "$canary_plan"
+run_melee_import
+```
+
+The canary commits one event with at most 25 eligible entries. Check the inserted count and sampled histories, preserved labels, unchanged results and connection isolation. Check that the journal has no protected rows. Use the new preview's `approvals.apply` only after reviewing the canary.
+
+```bash
+run_melee_import --apply --confirm "$apply_plan"
+run_melee_import
+```
+
+Each event holds row locks, checks for active jobs and reclassifies the current targets. The importer commits the new appearances, observations, deck associations and journal entries together. It leaves tournament rows and account connections alone. Check that the final preview has zero eligible entries or review any newly eligible events. A fresh preview is required after a timeout, interruption or changed plan. Earlier events may already be committed. Only unjournaled eligible rows can resume. If a previously written row has changed or rollback has begun, automatic continuation is disabled.
+
+**Recovery**
+
+Use the same file, target and verified checksum. Review a new preview and the backup before authorizing recovery. Use `approvals.rollback` to undo **all recoverable rows from that file**, including the canary.
+
+```bash
+run_melee_import --rollback --confirm "$rollback_plan"
+run_melee_import
+```
+
+Recovery checks the original keys, account, label, observations, links and PostgreSQL row versions. A later update, additional observation or match, changed target, missing row or active import can protect a receipt. Review `journal.protected` manually. Restoring a dump can change row versions and prevent automatic recovery. Newly created players are removed only while unchanged, unreferenced and unconnected. Previously existing players stay intact. Review a fresh preview to resume interrupted recovery. Retain the artifact throughout the recovery window. The journal stores line numbers, the digest, internal IDs and transaction metadata so a cleared or reverted row cannot be recreated from the same file.
+
+Run the committed-restart and recovery fixtures only on a migrated local worktree using `SWUBASE_MELEE_DB_TEST=1 bun --env-file=.env.worktree test scripts/melee-backfill/*.test.ts`. They use a temporary isolated schema in the labelled worktree database.
 
 ## 4. Show the history on SWUBase
 
