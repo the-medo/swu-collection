@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
 import { mcpMutation } from '../../server/db/schema/mcp-mutation.ts';
-import type { Database } from '../../server/lib/creators/types.ts';
+import type { Database, Transaction } from '../../server/lib/creators/types.ts';
 import { CreatorError } from '../../server/lib/creators/errors.ts';
 
 export type ArticleActor = { userId: string; clientId: string; scopes: string[] };
@@ -54,7 +54,7 @@ export async function mutation<T extends Record<string, unknown>>(
   tool: string,
   requestId: string,
   input: unknown,
-  work: (tx: Database) => Promise<T>,
+  work: (tx: Transaction) => Promise<T>,
   replay: (tx: Database, result: Record<string, unknown>) => Promise<void>,
 ): Promise<T> {
   const hash = inputHash(input);

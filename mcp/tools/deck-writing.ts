@@ -29,7 +29,7 @@ export function createDeckWritingTools(decks: DeckWritingRepository) {
     defineTool({
       name: 'duplicate_deck',
       description:
-        'Copy an accessible normal deck into your account with a new name, private by default. Supply expectedRevision from get_deck. Preserves all three boards and saved IDs, including unavailable cards; omits private card notes, folders and import links. Reuse requestId for retries.',
+        'Copy an accessible normal deck or version into your account with a new name, private by default. Supply expectedRevision from get_deck. Preserves the available boards and saved IDs, including unavailable cards; omits private card notes, folders and import links. Reuse requestId for retries.',
       inputSchema: deckDuplicateInput,
       scopes,
       annotations: { ...write, destructiveHint: false },
@@ -62,7 +62,7 @@ export function createDeckWritingTools(decks: DeckWritingRepository) {
     defineTool({
       name: 'export_deck',
       description:
-        'Export an accessible normal deck. Native format preserves all three boards and logical IDs; pass its metadata/cards to create_deck with a new requestId. JSON and text use the app export conventions, omit maybeboard and report unknown/preview IDs. Private card notes and folder/import metadata are excluded.',
+        'Export an accessible normal deck or version. Native format preserves the available boards and logical IDs; pass its metadata/cards to create_deck with a new requestId. JSON and text use the app export conventions, omit maybeboard and report unknown/preview IDs. Private card notes and folder/import metadata are excluded.',
       inputSchema: deckExportInput,
       scopes: [MCP_DECK_SCOPE],
       annotations: readOnly,

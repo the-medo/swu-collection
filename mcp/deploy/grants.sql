@@ -80,3 +80,14 @@ GRANT SELECT, INSERT, DELETE, UPDATE (name) ON canvas_snapshot TO swubase_mcp;
 GRANT SELECT (canvas_id,scope,slide_count,page_id,live_revision,created_at), INSERT, DELETE ON canvas_share TO swubase_mcp;
 GRANT INSERT ON canvas_share_slide TO swubase_mcp;
 GRANT EXECUTE ON FUNCTION public.canvas_share_bytes(text), public.mcp_canvas_link_token(text,uuid) TO swubase_mcp;
+
+-- Read snapshots with the current parent access rule. Card notes remain private.
+-- Saving a version runs on the owner service to preserve notes without granting them.
+GRANT SELECT (id, deck_id, version_number, metadata, saved_at, automatic, change_note)
+  ON deck_version TO swubase_mcp;
+GRANT SELECT (version_id, card_id, board, quantity) ON deck_version_card TO swubase_mcp;
+
+-- Read stored quote fields only. Vendor refresh and references stay outside MCP.
+GRANT SELECT (card_id, variant_id) ON card_standard_variant TO swubase_mcp;
+GRANT SELECT (card_id, variant_id, source_type, updated_at, price, data)
+  ON card_variant_price TO swubase_mcp;

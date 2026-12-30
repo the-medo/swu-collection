@@ -47,8 +47,31 @@ test('service boundaries follow independently deployed build/runtime inputs', ()
     [['server/lib/canvases/recoverPrintings.ts'], ['main', 'mcp']],
     [['mcp/app.ts', 'Dockerfile.mcp', 'Dockerfile.mcp.dockerignore'], ['mcp']],
     [['mcp/cards.test.ts', 'docs/mcp.md'], []],
+    [['frontend/public/mcp/workspace.md'], ['main']],
+    [['server/lib/mcp/operations.ts'], ['main']],
+    [['play/history/participant-review.ts'], ['main', 'crossfire']],
+    ...[
+      'owner/client',
+      'tournaments/search',
+      'articles/receipts',
+      'articles/catalog',
+      'tools/definition',
+      'tools/results',
+      'workspace',
+      'inventory',
+      'deck-analysis',
+      'deck-writing',
+      'data',
+      'cards',
+      'collections',
+      'decks',
+    ].map(file => [['mcp/' + file + '.ts'], ['main', 'mcp']]),
     [['server/lib/decks/transformCardPoolDeckCards.ts'], ['main', 'mcp']],
     [['server/lib/decks/deckFolderAccess.ts'], ['main', 'mcp']],
+    [['server/lib/decks/versionCards.ts'], ['main', 'mcp']],
+    [['server/lib/decks/versionState.ts'], ['main', 'mcp']],
+    [['server/lib/decks/groupRows.ts'], ['main', 'mcp']],
+    [['server/lib/search/matching.ts'], ['main', 'mcp']],
     [['server/lib/decks/metadata.ts'], ['main', 'mcp']],
     [['server/lib/decks/deckExport.ts'], ['main', 'mcp']],
     [['server/lib/canvases/backgrounds.ts'], ['main', 'mcp']],
@@ -461,6 +484,57 @@ test('ambiguous timeouts are never automatically retried', async () => {
     /Check its deployment queue before retrying/,
   );
   assert.equal(calls, 1);
+});
+
+test('MCP grants hold only MCP on push and allow a manual deployment after verification', t => {
+  const f = fixture(t);
+  f.write('mcp/deploy/grants.sql');
+  const after = f.commit();
+  const push = planDeployments('push', { before: f.before, after }, f.cwd);
+  assert.equal(push.mcpGrantsChanged, true);
+  assert.equal(push.migrationChanges, false);
+  assert.deepEqual(push.selected, ['mcp']);
+  assert.deepEqual(deploymentJobs(push, 'push'), {
+    matrix: deploymentMatrix([]),
+    hasChanges: false,
+    crossfireApprovalRequired: false,
+  });
+  const summary = deploymentSummary(push, { eventName: 'push', autoDeployEnabled: true });
+  assert.match(summary, /MCP deployment is held/);
+  assert.match(summary, /main app is ready.*mcp\/deploy\/grants\.sql/);
+  assert.match(summary, /manually run this workflow for service mcp/);
+  assert.doesNotMatch(summary, /Migration complete|migration approval/);
+
+  const preview = planDeployments(
+    'pull_request',
+    { pull_request: { base: { sha: f.before }, head: { sha: after } } },
+    f.cwd,
+  );
+  assert.match(
+    deploymentSummary(preview, { eventName: 'pull_request', autoDeployEnabled: true }),
+    /MCP deployment would be held.*grants\.sql/,
+  );
+  const manual = planDeployments('workflow_dispatch', { inputs: { service: 'mcp' } });
+  assert.deepEqual(deploymentJobs(manual, 'workflow_dispatch').matrix, deploymentMatrix(['mcp']));
+
+  f.write('shared/mcp/config.ts');
+  const combined = planDeployments('push', { before: f.before, after: f.commit() }, f.cwd);
+  assert.deepEqual(deploymentJobs(combined, 'push'), {
+    matrix: deploymentMatrix(['main', 'crossfire']),
+    hasChanges: true,
+    crossfireApprovalRequired: false,
+  });
+  f.write('drizzle/0100_migration.sql');
+  const migration = planDeployments('push', { before: f.before, after: f.commit() }, f.cwd);
+  assert.deepEqual(deploymentJobs(migration, 'push'), {
+    matrix: deploymentMatrix(['main']),
+    hasChanges: true,
+    crossfireApprovalRequired: true,
+  });
+  assert.match(
+    deploymentSummary(migration, { eventName: 'push', autoDeployEnabled: true }),
+    /MCP deployment is held.*Migration complete.*grants\.sql/,
+  );
 });
 
 test('MCP migration pushes are held without requiring Crossfire approval and manual requests proceed', () => {

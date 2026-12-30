@@ -1,3 +1,5 @@
+import { describeTools } from './tools/directory.ts';
+import { workspaceInstructions } from './workspace.ts';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { bodyLimit } from 'hono/body-limit';
@@ -8,14 +10,20 @@ import { MCP_DEFAULT_SCOPES, MCP_RESOURCE_SCOPES, MCP_SCOPE } from '../shared/mc
 import type { McpConfig } from './config.ts';
 import type { McpRepository } from './database.ts';
 import { createToolRegistry } from './tools/registry.ts';
-import type { ToolRunner } from './tools/definition.ts';
+import type { ToolRunner, ToolContext } from './tools/definition.ts';
 import { toolException, toolFailure, toolSuccess } from './tools/results.ts';
 
 export function createMcpApp(
-  config: Pick<McpConfig, 'resource' | 'issuer' | 'allowedOrigins'>,
+  config: Pick<McpConfig, 'resource' | 'issuer' | 'allowedOrigins'> & {
+    disabled?: readonly string[];
+  },
   repository: McpRepository,
 ) {
-  const registry = createToolRegistry(repository);
+  const registry = createToolRegistry(repository, {
+    disabled: config.disabled,
+    connected: (process.env.MCP_OPERATIONS_SECRET?.length ?? 0) >= 32,
+  });
+  const directory = describeTools(registry.tools);
   const app = new Hono();
   app.onError((_error, c) => {
     // Database errors can contain bound credentials or request data. Keep logs fixed.
@@ -40,6 +48,7 @@ export function createMcpApp(
     }),
   );
   app.use('/mcp', bodyLimit({ maxSize: 14_000_000 }));
+  app.get('/tools.json', c => c.json(directory));
   app.get('/health', async c => {
     await repository.health();
     return c.json({ status: 'ok' });
@@ -64,7 +73,10 @@ export function createMcpApp(
       );
       const identity = { userId, clientId: authInfo.clientId };
       const websiteOrigin = new URL(config.issuer).origin;
-      const server = new McpServer({ name: 'swubase', version: '0.3.0' });
+      const server = new McpServer(
+        { name: 'swubase', version: '0.5.0' },
+        { instructions: workspaceInstructions },
+      );
 
       const runTool: ToolRunner = async (name, action) => {
         const tool = registry.get(name);
@@ -94,7 +106,11 @@ export function createMcpApp(
           return toolException(error);
         }
       };
-      const context = { actor: { ...identity, scopes: [...grantedScopes] }, websiteOrigin };
+      const context: ToolContext = {
+        actor: { ...identity, scopes: [...grantedScopes] },
+        websiteOrigin,
+        grant: authInfo.extra?.grant as ToolContext['grant'],
+      };
       for (const tool of registry.tools) tool.register(server, context, runTool);
       return server;
     },
@@ -152,7 +168,16 @@ export function createMcpApp(
           clientId: identity.clientId,
           expiresAt: claims.exp,
           scopes: identity.scopes,
-          extra: { userId: identity.userId, scopes: identity.scopes },
+          extra: {
+            userId: identity.userId,
+            scopes: identity.scopes,
+            grant: {
+              sid: claims.sid,
+              iat: claims.iat,
+              exp: claims.exp,
+              resource: config.resource,
+            },
+          },
         },
       });
     },

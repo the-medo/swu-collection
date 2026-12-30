@@ -31,6 +31,7 @@ export function planDeployments(eventName, event, cwd = process.cwd()) {
     return {
       selected: service === 'all' ? services : [service],
       migrationChanges: false,
+      mcpGrantsChanged: false,
       reason: 'Manual selection; Coolify deploys its configured main branch.',
     };
   }
@@ -43,6 +44,7 @@ export function planDeployments(eventName, event, cwd = process.cwd()) {
     return {
       selected: services,
       migrationChanges: true,
+      mcpGrantsChanged: true,
       reason: 'Previous commit unavailable; conservatively select all services.',
     };
   }
@@ -55,6 +57,7 @@ export function planDeployments(eventName, event, cwd = process.cwd()) {
     .filter(Boolean);
   return {
     selected: selectServices(paths),
+    mcpGrantsChanged: paths.includes('mcp/deploy/grants.sql'),
     migrationChanges: paths.some(
       path =>
         (path.startsWith('drizzle/') && !path.endsWith('.md')) ||
@@ -64,13 +67,17 @@ export function planDeployments(eventName, event, cwd = process.cwd()) {
   };
 }
 
+function needsMcpHandoff(plan) {
+  return (plan.migrationChanges || plan.mcpGrantsChanged) && plan.selected.includes('mcp');
+}
+
 export function deploymentJobs(plan, eventName) {
   const crossfireApprovalRequired =
     eventName === 'push' && plan.migrationChanges && plan.selected.includes('crossfire');
   const automatic = plan.selected.filter(
     service =>
       !(crossfireApprovalRequired && service === 'crossfire') &&
-      !(eventName === 'push' && plan.migrationChanges && service === 'mcp'),
+      !(eventName === 'push' && service === 'mcp' && needsMcpHandoff(plan)),
   );
   return {
     matrix: deploymentMatrix(automatic),
@@ -108,13 +115,19 @@ export function deploymentSummary(
         'Re-run all jobs also checks approval setup again, but redeploys every selected service.';
     }
   }
-  if (plan.migrationChanges && plan.selected.includes('mcp')) {
+  if (needsMcpHandoff(plan)) {
     handoff +=
       (eventName !== 'push' || !autoDeployEnabled
-        ? '\n\nMCP deployment would be held on an enabled push until migrations are verified. '
-        : '\n\nMCP deployment is held until migrations are verified. ') +
-      'Verify Migration complete and Server running in the new main app logs, ' +
-      'then manually run this workflow for service mcp. Rerunning the push keeps this hold.';
+        ? '\n\nMCP deployment would be held on an enabled push. '
+        : '\n\nMCP deployment is held. ') +
+      'Pause further production pushes. ' +
+      (plan.migrationChanges
+        ? 'Verify Migration complete and Server running in the new main app logs. '
+        : '') +
+      (plan.mcpGrantsChanged
+        ? 'Verify the main app is ready and the MCP role has all grants in `mcp/deploy/grants.sql`. '
+        : '') +
+      'Then manually run this workflow for service mcp. Rerunning the push keeps this hold.';
   }
   return (
     `## Coolify deployment plan\n\n${plan.reason}\n\n` +

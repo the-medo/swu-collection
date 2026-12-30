@@ -11,32 +11,15 @@ import { createArticleTemplates } from './articles/templates.ts';
 import type { ArticleServices } from './articles/tools.ts';
 import { mcpMutation } from '../server/db/schema/mcp-mutation.ts';
 import postgres from 'postgres';
-import { and, arrayContains, count, eq, gt, isNull, or, sql } from 'drizzle-orm';
+import { and, count, eq, gt, sql } from 'drizzle-orm';
 import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
-import { z } from 'zod';
-import { hasActiveAccountRestriction } from '../server/auth/accountRestriction.ts';
-import { MCP_RESOURCE_SCOPES, MCP_SCOPE } from '../shared/mcp/config.ts';
+import { checkMcpGrant, type Identity } from '../server/auth/mcpGrant.ts';
+export type { Identity } from '../server/auth/mcpGrant.ts';
 import { createDeckRepository, type DeckRepository } from './decks.ts';
-import {
-  oauthClient,
-  oauthClientResource,
-  oauthConsent,
-  oauthResource,
-  session,
-  user,
-} from '../server/db/schema/auth-schema.ts';
 import { mcpToolUsage } from '../server/db/schema/mcp-usage.ts';
 
-const identityClaims = z.object({
-  sub: z.string().min(1).max(256),
-  azp: z.string().min(1).max(256),
-  sid: z.string().min(1).max(256),
-  iat: z.number().int(),
-  exp: z.number().int(),
-  scope: z.string().max(1000),
-});
-export type Identity = { userId: string; clientId: string; scopes: string[] };
 export interface McpRepository extends DeckRepository {
+  library?: { database: PostgresJsDatabase; resource: string };
   canvases?: CanvasTools;
   articleServices?: ArticleServices;
   collections?: CollectionRepository;
@@ -61,6 +44,7 @@ export function createMcpRepository(
 ): McpRepository {
   const assets = createArticleAssets(database);
   return {
+    library: { database, resource },
     canvases: { database },
     collections: createCollectionRepository(database),
     cardPools: createCardPoolRepository(database),
@@ -73,70 +57,7 @@ export function createMcpRepository(
     },
     ...createDeckRepository(database),
     async authorize(claims) {
-      const parsed = identityClaims.safeParse(claims);
-      if (!parsed.success) return 'invalid';
-      const { sub, azp, sid, iat } = parsed.data;
-      const [grant] = await database
-        .select({
-          banned: user.banned,
-          scopes: oauthConsent.scopes,
-          banExpires: sql`${user.banExpires} at time zone 'UTC'`.mapWith((value: string | null) =>
-            value === null ? null : new Date(value),
-          ),
-        })
-        .from(user)
-        .innerJoin(
-          session,
-          and(
-            eq(session.userId, user.id),
-            eq(session.id, sid),
-            sql`${session.expiresAt} at time zone 'UTC' > now()`,
-          ),
-        )
-        .innerJoin(
-          oauthConsent,
-          and(eq(oauthConsent.userId, user.id), eq(oauthConsent.clientId, azp)),
-        )
-        .innerJoin(
-          oauthClient,
-          and(
-            eq(oauthClient.clientId, oauthConsent.clientId),
-            or(eq(oauthClient.disabled, false), isNull(oauthClient.disabled)),
-          ),
-        )
-        .innerJoin(
-          oauthClientResource,
-          and(
-            eq(oauthClientResource.clientId, oauthClient.clientId),
-            eq(oauthClientResource.resourceId, resource),
-          ),
-        )
-        .innerJoin(
-          oauthResource,
-          and(
-            eq(oauthResource.identifier, oauthClientResource.resourceId),
-            or(eq(oauthResource.disabled, false), isNull(oauthResource.disabled)),
-          ),
-        )
-        .where(
-          and(
-            eq(user.id, sub),
-            arrayContains(oauthConsent.scopes, [MCP_SCOPE]),
-            arrayContains(oauthConsent.resources, [resource]),
-            sql`date_trunc('second', ${oauthConsent.createdAt}) <= to_timestamp(${iat}) at time zone 'UTC'`,
-          ),
-        )
-        .limit(1);
-      // Better Auth's timestamp columns store UTC without a timezone. Compare
-      // consent in SQL and return a timezone-bearing ban expiry to JS.
-      if (!grant) return 'invalid';
-      if (hasActiveAccountRestriction(grant)) return 'restricted';
-      const tokenScopes = new Set(parsed.data.scope.split(/\s+/).filter(Boolean));
-      const scopes = MCP_RESOURCE_SCOPES.filter(
-        scope => tokenScopes.has(scope) && grant.scopes.includes(scope),
-      );
-      if (!scopes.includes(MCP_SCOPE)) return 'invalid';
-      return { userId: sub, clientId: azp, scopes };
+      return checkMcpGrant(database, resource, claims);
     },
     async admit(identity, tool) {
       return database.transaction(async transaction => {

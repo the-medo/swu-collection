@@ -1,3 +1,4 @@
+import { readOwnedRecording } from './read.ts';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
@@ -11,7 +12,7 @@ import { getMergedCardList } from '../cards/cardListProvider.ts';
 import { prepareSelection } from './selection.ts';
 import { browserResult, resolveRecording } from './results.ts';
 
-import { decodePayload, digest, type Archive } from './archive.ts';
+import { digest, type Archive } from './archive.ts';
 import { recordingTransaction } from './directUpload.ts';
 import { extractStatistics, calculationVersion } from './statistics.ts';
 import { replaceStatistics } from './derived.ts';
@@ -133,19 +134,5 @@ export async function saveRecording(
 }
 
 export async function readRecording(userId: string, id: string, archive?: Archive) {
-  const [row] = await db
-    .select({
-      note: sql<string | null>`${karabastRecording.metadata}->>'note'`,
-      payload: karabastRecording.payload,
-      digest: karabastRecording.digest,
-      objectId: replayObject.id,
-    })
-    .from(karabastRecording)
-    .leftJoin(replayObject, eq(replayObject.resultId, karabastRecording.resultId))
-    .innerJoin(gameResult, eq(karabastRecording.resultId, gameResult.id))
-    .where(and(eq(gameResult.id, id), eq(gameResult.userId, userId)));
-  if (!row) return null;
-  const { replay } = await decodePayload(row, archive);
-  if (replay.version === 2 && row.note) replay.note = row.note;
-  return replay;
+  return readOwnedRecording(db, userId, id, true, archive);
 }

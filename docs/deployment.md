@@ -15,16 +15,17 @@ tests and show a plan without deployment secrets or deployment calls.
 | Changed files                                                                      | Selected services          |
 | ---------------------------------------------------------------------------------- | -------------------------- |
 | `scripts/remote-dev/` cleanup script, SQL, Dockerfile or Compose file              | Maintainer                 |
-| `frontend/`, root `Dockerfile`, ordinary API routes/services                       | Main app                   |
+| `frontend/` including `public/mcp/*.md`, root `Dockerfile`, ordinary API routes        | Main app                   |
 | Companion download inputs under `extension/`, including `store/package.py`           | Main app                   |
 | `extension/testing/`, store screenshots, promotional artwork and offline store guide | None                       |
 | `play/worker/`, `play/deploy/`, `Dockerfile.crossfire*`                            | Crossfire                  |
-| `mcp/`, `Dockerfile.mcp*`                                                          | MCP                        |
+| MCP modules shared with the main app, including `mcp/owner/` and `mcp/tournaments/` | Main app + MCP             |
+| Other `mcp/` runtime files, `Dockerfile.mcp*`                                      | MCP                        |
 | Other production `play/` code, including engine, cards, storage and view contracts | Main app + Crossfire       |
 | `server/lib/crossfire/`, `server/lib/discord/`                                     | Main app + Crossfire       |
 | `server/db/`, `server/auth/`                                                       | Main app + Crossfire + MCP |
 | `shared/`, `types/`, `lib/`, root dependencies/configuration, database migrations  | Main app + Crossfire + MCP |
-| Documentation, test files, Crossfire test/browser fixtures, local worktree tooling | None                       |
+| Other documentation, tests, Crossfire fixtures, local worktree tooling            | None                       |
 | Deployment workflow/tooling changes or otherwise unclassified paths                | All four                   |
 
 Migration inputs (`drizzle/`, `migrate.ts`, `server/db/migrate.ts`) hold the automatic
@@ -32,7 +33,9 @@ Crossfire request for a separate manual approval job in the same run; see the
 [migration handoff](#migration-handoff). Ordinary Crossfire changes still deploy
 automatically. The approval job is skipped when it is not needed. MCP is also
 omitted from the automatic matrix on migration pushes and requires a manual
-`mcp` run after verifying the main migration.
+`mcp` run after verifying the main migration. Changes to `mcp/deploy/grants.sql`
+also hold MCP for a [manual rollout](mcp.md#enabling-connected-operations-on-an-existing-installation).
+Grant changes alone do not require Crossfire approval.
 
 The maintained rules live in [services.mjs](../scripts/deploy/services.mjs).
 Unknown paths select all services so new build inputs cannot silently go stale.
@@ -322,6 +325,13 @@ the deployment matrix. After verifying the main app migration, run the workflow
 manually for service `mcp`. Crossfire continues to use its existing protected
 approval job described above. Do not manually select `all` before migrations
 finish. Rerunning the original push keeps the MCP hold.
+
+**MCP grants require a separate check.** Only the push that changes
+`mcp/deploy/grants.sql` is held for grants. Disable direct Coolify Auto Deploy
+for MCP before merging and pause further pushes until verification finishes.
+Confirm the main app is ready and the restricted role has the complete grants.
+Then run the workflow for `mcp` alone. A later push or manual deployment of
+`all` can otherwise start MCP before those checks.
 
 Wire-breaking releases and incompatible database changes still need a planned
 maintenance window; this is not an atomic multi-service rollout system. For those

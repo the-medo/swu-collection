@@ -5,7 +5,12 @@ import type { MCP_RESOURCE_SCOPES } from '../../shared/mcp/config.ts';
 import { toolFailure, type ToolResult } from './results.ts';
 
 export type ToolScope = (typeof MCP_RESOURCE_SCOPES)[number];
-export type ToolContext = { actor: ArticleActor; websiteOrigin: string };
+export type ToolContext = {
+  actor: ArticleActor;
+  websiteOrigin: string;
+  // Available only on verified HTTP requests. Never accept session IDs from tool input.
+  grant?: { sid: string; iat: number; exp: number; resource: string };
+};
 export type ToolAnnotations = {
   readOnlyHint: boolean;
   destructiveHint: boolean;

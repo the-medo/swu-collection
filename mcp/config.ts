@@ -11,6 +11,7 @@ export function readMcpConfig(env: Record<string, string | undefined>) {
       MCP_PORT: z.coerce.number().int().min(1).max(65_535).default(3210),
       MCP_CALLS_PER_MINUTE: z.coerce.number().int().min(1).max(1000).default(60),
       MCP_ALLOWED_ORIGINS: z.string().optional(),
+      MCP_DISABLED_TOOLS: z.string().optional(),
     })
     .parse(env);
   const resource = readMcpResourceUrl(parsed.MCP_RESOURCE_URL);
@@ -36,6 +37,9 @@ export function readMcpConfig(env: Record<string, string | undefined>) {
     resource,
     issuer,
     allowedOrigins,
+    disabled: parsed.MCP_DISABLED_TOOLS?.split(',')
+      .map(s => s.trim())
+      .filter(Boolean),
     host: parsed.MCP_HOST,
     port: parsed.MCP_PORT,
     callsPerMinute: parsed.MCP_CALLS_PER_MINUTE,

@@ -1,5 +1,6 @@
 import path from 'path';
 import { officialCardListAsset } from '../server/lib/cards/officialCardList.ts';
+import { isMcpGuidePath, renderMcpGuidePage } from '../server/lib/utils/mcpGuidePage.ts';
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import { tanstackRouter } from '@tanstack/router-plugin/vite';
@@ -14,7 +15,21 @@ export default defineConfig(({ mode }) => {
     define: {
       __OFFICIAL_CARD_LIST_ASSET__: JSON.stringify(officialCardListAsset),
     },
-    plugins: [svgr(), tanstackRouter(), react(), tailwindcss()],
+    plugins: [
+      svgr(),
+      tanstackRouter(),
+      react(),
+      tailwindcss(),
+      {
+        name: 'swubase-mcp-guide',
+        apply: 'serve',
+        transformIndexHtml(html, context) {
+          // Vite serves the development app shell in place of server/app.ts.
+          const path = context.originalUrl?.split('?')[0] ?? context.path;
+          if (isMcpGuidePath(path)) return renderMcpGuidePage(html);
+        },
+      },
+    ],
     resolve: {
       alias: {
         '@': path.resolve(__dirname, './src'),

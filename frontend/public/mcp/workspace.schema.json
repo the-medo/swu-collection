@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://swubase.com/mcp/workspace.schema.json",
+  "title": "SWUBase verified workspace manifest v1",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "required": [
+      "schemaVersion",
+      "resource",
+      "selection",
+      "key",
+      "accountKey",
+      "asOf",
+      "version",
+      "checksum",
+      "count",
+      "bytes"
+    ],
+    "properties": {
+      "schemaVersion": { "const": 1 },
+      "resource": { "const": "https://mcp.swubase.com/mcp" },
+      "selection": {
+        "type": "object",
+        "required": ["dataset"],
+        "oneOf": [
+          {
+            "properties": { "dataset": { "enum": ["cards", "previews"] } },
+            "additionalProperties": false
+          },
+          {
+            "properties": { "dataset": { "const": "events" }, "filters": { "type": "object" } },
+            "required": ["filters"],
+            "additionalProperties": false
+          },
+          {
+            "properties": {
+              "dataset": { "const": "tournament" },
+              "tournamentId": { "type": "string", "format": "uuid" }
+            },
+            "required": ["tournamentId"],
+            "additionalProperties": false
+          },
+          {
+            "properties": {
+              "dataset": { "const": "games" },
+              "month": { "type": "string", "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$" },
+              "includeCounters": { "type": "boolean" }
+            },
+            "required": ["month", "includeCounters"],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "key": { "$ref": "#/$defs/key" },
+      "accountKey": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/key" }] },
+      "asOf": { "type": "string", "format": "date-time" },
+      "version": { "$ref": "#/$defs/hash" },
+      "checksum": { "$ref": "#/$defs/hash" },
+      "count": { "type": "integer", "minimum": 0 },
+      "bytes": { "type": "integer", "minimum": 0 }
+    },
+    "if": { "properties": { "selection": { "properties": { "dataset": { "const": "games" } } } } },
+    "then": { "properties": { "accountKey": { "$ref": "#/$defs/key" } } },
+    "else": { "properties": { "accountKey": { "type": "null" } } },
+    "additionalProperties": false
+  },
+  "$defs": {
+    "key": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "hash": { "type": "string", "pattern": "^sha256-[a-f0-9]{64}$" }
+  }
+}

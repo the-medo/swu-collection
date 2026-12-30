@@ -1,5 +1,5 @@
 import { groupRows } from './groupRows.ts';
-import { and, desc, eq, inArray, lte } from 'drizzle-orm';
+import { and, desc, eq, inArray, lte, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { deckCard } from '../../db/schema/deck_card.ts';
 import { deckVersion as version, deckVersionCard as delta } from '../../db/schema/deck_version.ts';
@@ -12,7 +12,11 @@ export async function currentCards(tx: DeckTransaction, deckId: string) {
 
 // For each requested snapshot, take the last assignment per board/card. A zero
 // must participate in DISTINCT ON, otherwise removed cards would reappear.
-export async function savedCards(tx: DeckTransaction, ids: string[]) {
+export async function savedCards(
+  tx: DeckTransaction,
+  ids: string[],
+  options?: { omitNotes: boolean },
+) {
   if (!ids.length) return new Map<string, ReturnType<typeof versionCards>>();
   const target = alias(version, 'target');
   const rows = await tx
@@ -20,7 +24,7 @@ export async function savedCards(tx: DeckTransaction, ids: string[]) {
       id: target.id,
       cardId: delta.cardId,
       board: delta.board,
-      note: delta.note,
+      note: options?.omitNotes ? sql<string>`''` : delta.note,
       quantity: delta.quantity,
     })
     .from(target)
@@ -34,11 +38,24 @@ export async function savedCards(tx: DeckTransaction, ids: string[]) {
 
 // Contiguous saved versions, newest first. Only the oldest one needs a
 // full history lookup. Replay the page's absolute assignments once in order.
-export async function historyCards(tx: DeckTransaction, ids: string[]) {
-  const snapshots = await savedCards(tx, ids.slice(-1));
+export async function historyCards(
+  tx: DeckTransaction,
+  ids: string[],
+  options?: { omitNotes: boolean },
+) {
+  const snapshots = await savedCards(tx, ids.slice(-1), options);
   if (ids.length < 2) return snapshots;
   const newer = ids.slice(0, -1).reverse();
-  const assignments = await tx.select().from(delta).where(inArray(delta.versionId, newer));
+  const assignments = await tx
+    .select({
+      versionId: delta.versionId,
+      cardId: delta.cardId,
+      board: delta.board,
+      quantity: delta.quantity,
+      note: options?.omitNotes ? sql<string>`''` : delta.note,
+    })
+    .from(delta)
+    .where(inArray(delta.versionId, newer));
   const byVersion = groupRows(assignments, row => row.versionId);
   const oldest = snapshots.get(ids[ids.length - 1])!;
   const current = new Map(oldest.map(card => [versionCardKey(card), card]));

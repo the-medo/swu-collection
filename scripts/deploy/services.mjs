@@ -5,6 +5,8 @@ const appAndWorker = ['main', 'crossfire'];
 const sharedRuntimes = ['main', 'crossfire', 'mcp'];
 
 export function servicesForPath(path) {
+  // These Markdown files are downloadable application assets.
+  if (/^frontend\/public\/mcp\/[^/]+\.md$/.test(path)) return ['main'];
   if (
     /\.md$/i.test(path) ||
     /\.(test|spec)\.[cm]?[jt]sx?$/.test(path) ||
@@ -41,6 +43,14 @@ export function servicesForPath(path) {
       return [];
     return ['main'];
   }
+  // Signed operations run on the main app with the same tool contracts.
+  if (
+    /^mcp\/(owner|tournaments)\//.test(path) ||
+    /^mcp\/(articles\/(catalog|receipts)|tools\/(definition|results)|cards|collections|data|deck-analysis|deck-writing|decks|inventory|workspace)\.ts$/.test(
+      path,
+    )
+  )
+    return ['main', 'mcp'];
   if (path.startsWith('mcp/') || ['Dockerfile.mcp', 'Dockerfile.mcp.dockerignore'].includes(path)) {
     return ['mcp'];
   }
@@ -68,6 +78,10 @@ export function servicesForPath(path) {
     [
       'server/lib/decks/transformCardPoolDeckCards.ts',
       'server/lib/decks/deckFolderAccess.ts',
+      'server/lib/decks/versionCards.ts',
+      'server/lib/decks/versionState.ts',
+      'server/lib/decks/groupRows.ts',
+      'server/lib/search/matching.ts',
       'server/lib/decks/metadata.ts',
       'server/lib/decks/deckExport.ts',
       'server/lib/canvases/backgrounds.ts',

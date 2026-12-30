@@ -1,3 +1,4 @@
+import { ParticipantReplays } from '../lib/crossfire/participantReplays.ts';
 import { listenForCardBundles } from '../../play/storage/card-bundles.ts';
 import { CrossfireExits } from '../lib/crossfire/exits.ts';
 import { CrossfireInvitationRealtime } from '../lib/crossfire/invitationRealtime.ts';
@@ -22,6 +23,7 @@ let services:
       matches: CrossfireMatches;
       connections: CrossfireConnections;
       history: CrossfireHistory;
+      participantReplays: ParticipantReplays;
       bookmarks: CrossfireBookmarks;
       practice: CrossfirePractice;
     }
@@ -46,6 +48,7 @@ export function getCrossfireServices() {
       lobbies: new CrossfireLobbies(sql, getMergedCardList),
       matches: new CrossfireMatches(sql, getMergedCardList),
       history: new CrossfireHistory(sql),
+      participantReplays: new ParticipantReplays(sql, process.env.DATABASE_URL),
       bookmarks: new CrossfireBookmarks(sql),
       practice: new CrossfirePractice(sql),
       connections: new CrossfireConnections(sql, process.env.BETTER_AUTH_URL!),

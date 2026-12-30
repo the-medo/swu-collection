@@ -30,6 +30,7 @@ import { Route as ToolsIndexRouteImport } from './routes/tools/index'
 import { Route as TeamsIndexRouteImport } from './routes/teams/index'
 import { Route as StatisticsIndexRouteImport } from './routes/statistics/index'
 import { Route as MetaIndexRouteImport } from './routes/meta/index'
+import { Route as McpIndexRouteImport } from './routes/mcp/index'
 import { Route as LimitedIndexRouteImport } from './routes/limited/index'
 import { Route as ForumIndexRouteImport } from './routes/forum/index'
 import { Route as CreatorsIndexRouteImport } from './routes/creators/index'
@@ -232,6 +233,11 @@ const StatisticsIndexRoute = StatisticsIndexRouteImport.update({
 const MetaIndexRoute = MetaIndexRouteImport.update({
   id: '/meta/',
   path: '/meta/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const McpIndexRoute = McpIndexRouteImport.update({
+  id: '/mcp/',
+  path: '/mcp/',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LimitedIndexRoute = LimitedIndexRouteImport.update({
@@ -863,6 +869,7 @@ export interface FileRoutesByFullPath {
   '/creators': typeof CreatorsIndexRoute
   '/forum': typeof ForumIndexRoute
   '/limited': typeof LimitedIndexRoute
+  '/mcp': typeof McpIndexRoute
   '/meta': typeof MetaIndexRoute
   '/statistics/': typeof StatisticsIndexRoute
   '/teams': typeof TeamsIndexRoute
@@ -984,6 +991,7 @@ export interface FileRoutesByTo {
   '/creators': typeof CreatorsIndexRoute
   '/forum': typeof ForumIndexRoute
   '/limited': typeof LimitedIndexRoute
+  '/mcp': typeof McpIndexRoute
   '/meta': typeof MetaIndexRoute
   '/teams': typeof TeamsIndexRoute
   '/tools': typeof ToolsIndexRoute
@@ -1109,6 +1117,7 @@ export interface FileRoutesById {
   '/creators/': typeof CreatorsIndexRoute
   '/forum/': typeof ForumIndexRoute
   '/limited/': typeof LimitedIndexRoute
+  '/mcp/': typeof McpIndexRoute
   '/meta/': typeof MetaIndexRoute
   '/statistics/': typeof StatisticsIndexRoute
   '/teams/': typeof TeamsIndexRoute
@@ -1236,6 +1245,7 @@ export interface FileRouteTypes {
     | '/creators'
     | '/forum'
     | '/limited'
+    | '/mcp'
     | '/meta'
     | '/statistics/'
     | '/teams'
@@ -1357,6 +1367,7 @@ export interface FileRouteTypes {
     | '/creators'
     | '/forum'
     | '/limited'
+    | '/mcp'
     | '/meta'
     | '/teams'
     | '/tools'
@@ -1481,6 +1492,7 @@ export interface FileRouteTypes {
     | '/creators/'
     | '/forum/'
     | '/limited/'
+    | '/mcp/'
     | '/meta/'
     | '/statistics/'
     | '/teams/'
@@ -1601,6 +1613,7 @@ export interface RootRouteChildren {
   CreatorsIndexRoute: typeof CreatorsIndexRoute
   ForumIndexRoute: typeof ForumIndexRoute
   LimitedIndexRoute: typeof LimitedIndexRoute
+  McpIndexRoute: typeof McpIndexRoute
   MetaIndexRoute: typeof MetaIndexRoute
   TeamsIndexRoute: typeof TeamsIndexRoute
   ToolsIndexRoute: typeof ToolsIndexRoute
@@ -1770,6 +1783,13 @@ declare module '@tanstack/react-router' {
       path: '/meta'
       fullPath: '/meta'
       preLoaderRoute: typeof MetaIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/mcp/': {
+      id: '/mcp/'
+      path: '/mcp'
+      fullPath: '/mcp'
+      preLoaderRoute: typeof McpIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/limited/': {
@@ -2766,6 +2786,7 @@ const rootRouteChildren: RootRouteChildren = {
   CreatorsIndexRoute: CreatorsIndexRoute,
   ForumIndexRoute: ForumIndexRoute,
   LimitedIndexRoute: LimitedIndexRoute,
+  McpIndexRoute: McpIndexRoute,
   MetaIndexRoute: MetaIndexRoute,
   TeamsIndexRoute: TeamsIndexRoute,
   ToolsIndexRoute: ToolsIndexRoute,

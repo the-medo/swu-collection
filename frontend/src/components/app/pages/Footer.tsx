@@ -20,6 +20,9 @@ const Footer: React.FC = () => {
               <Link to="/developers" className="hover:text-foreground">
                 Developers
               </Link>
+              <Link to="/mcp" className="hover:text-foreground">
+                MCP
+              </Link>
               <Link to="/support" className="hidden hover:text-foreground md:block">
                 Support SWUBASE
               </Link>

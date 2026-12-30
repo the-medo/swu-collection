@@ -1,3 +1,5 @@
+import type { ReviewRequest } from './participant-review.ts';
+import type { ParticipantReview } from '../../shared/types/replay-review.ts';
 import { Worker } from 'node:worker_threads';
 import type { ReplayPosition, ReplaySeek } from '../view/replay.ts';
 import type { HistoryCache, CachedPosition } from './cache.ts';
@@ -10,6 +12,7 @@ export type ReplayWork =
       request: ReplaySeek;
       current?: Pick<ReplayPosition, 'position' | 'branch'>;
     }
+  | { id: number; kind: 'participant-review'; gameId: string; request: ReviewRequest }
   | { id: number; kind: 'undo'; gameId: string; actor: string }
   | {
       id: number;
@@ -100,6 +103,12 @@ export class ReplayService {
   ): Promise<CachedPosition> {
     return this.#call({ kind: 'seek', gameId, request, current } as Omit<
       Extract<ReplayWork, { kind: 'seek' }>,
+      'id'
+    >);
+  }
+  review(gameId: string, request: ReviewRequest): Promise<ParticipantReview> {
+    return this.#call({ kind: 'participant-review', gameId, request } as Omit<
+      Extract<ReplayWork, { kind: 'participant-review' }>,
       'id'
     >);
   }

@@ -8,9 +8,13 @@ on:
       - 'Dockerfile.mcp*'
       - 'shared/**'
       - 'server/**'
+      - 'play/**'
+      - 'scripts/deploy/services.mjs'
       - 'lib/**'
       - 'types/**'
       - 'frontend/src/lib/mcpPrivacy*'
+      - 'frontend/public/mcp/**'
+      - 'frontend/index.html'
       - 'frontend/src/components/app/canvas/CanvasScene.tsx'
       - 'frontend/src/components/app/canvas/renderMcp.tsx'
       - 'frontend/src/components/app/global/cardImageLib.ts'
@@ -42,5 +46,6 @@ jobs:
           bun-version: '1.4.2'
       - run: bun ci
       - run: bun run mcp:check
+      - run: node --test scripts/deploy/*.test.mjs
       - name: Build MCP image and smoke-test runtime imports
         run: docker build -f Dockerfile.mcp -t swubase-mcp:ci .

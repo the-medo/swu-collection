@@ -86,3 +86,18 @@ test('validation issues are bounded and successful output is serialized once wit
     });
   }
 });
+
+test('conflicts and timeouts provide a recovery path without leaking database details', () => {
+  for (const [code, status] of [
+    ['40001', 409],
+    ['40P01', 409],
+    ['55P03', 409],
+    ['57014', 504],
+  ] as const) {
+    const failure = toolException(
+      new Error('private SQL', { cause: Object.assign(new Error('private detail'), { code }) }),
+    );
+    expect(failure.structuredContent.status).toBe(status);
+    expect(JSON.stringify(failure)).not.toContain('private');
+  }
+});

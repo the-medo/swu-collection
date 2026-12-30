@@ -53,7 +53,7 @@ export function createCatalogTools(decks: DeckRepository) {
     defineTool({
       name: 'get_deck',
       description:
-        'Read a deck by UUID from list_my_decks or a SWUBASE deck URL. Uses SWUBASE access rules: owned private decks, public/unlisted decks, and decks shared through folders. Returns leader/base, format, description and quantities in separate main, sideboard and maybeboard lists. Card-pool locations use SWUBASE’s board mapping; unknown pool IDs remain unclassified. Unknown/preview card IDs are explicitly reported; use get_cards for full official card text. Requires decks:read consent.',
+        'Read a parent deck or version UUID from a SWUBase deck URL or list_deck_versions. Saved versions are pinned. Open versions follow the playable list until sealed. Uses SWUBASE access rules: owned private decks, public/unlisted decks, and decks shared through folders. Returns leader/base, format, description and quantities in separate main, sideboard and maybeboard lists. Card-pool locations use SWUBASE’s board mapping; unknown pool IDs remain unclassified. Unknown/preview card IDs are explicitly reported; use get_cards for full official card text. Requires decks:read consent.',
       inputSchema: deckGetInput,
       scopes: [MCP_DECK_SCOPE],
       annotations: readOnly,
