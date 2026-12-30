@@ -168,7 +168,11 @@ test.skipIf(process.env.CREATOR_HUB_DB_TEST !== '1')(
           .subject,
       ).toEqual({ type: 'set', id: 'sor', label: 'Spark of Rebellion' });
       const sets = await service.subjects('set', '');
-      expect(sets[0].id).toBe('hmw');
+      expect(sets[0]).toMatchObject({
+        id: 'sky',
+        label: 'Legacy of Skywalker',
+        date: '2027-02-12',
+      });
       expect(sets.at(-1)?.id).toBe('sor');
     } finally {
       await client.unsafe('ROLLBACK');

@@ -8,6 +8,7 @@ import { Loader2, CheckCircle, AlertCircle, Image } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { useGenerateSetThumbnails } from '@/api/sets/useGenerateSetThumbnails';
 import { SwuSet } from '../../../../../types/enums';
+import { SetIconImage } from '@/components/app/global/icons/SetIcon.tsx';
 
 export function SetsPage() {
   const [generatingSet, setGeneratingSet] = useState<SwuSet | null>(null);
@@ -41,16 +42,12 @@ export function SetsPage() {
         id: 'logo',
         header: 'Logo',
         cell: ({ row }) => {
-          const setCode = row.original.code;
-          const logoUrl = `https://images.swubase.com/logos/${setCode}.png`;
           return (
             <div className="flex items-center justify-center">
-              <img
-                src={logoUrl}
+              <SetIconImage
+                set={row.original.code}
                 alt={`${row.original.name} logo`}
-                width={40}
-                height={40}
-                className="rounded-md"
+                className="size-10 rounded-md"
               />
             </div>
           );

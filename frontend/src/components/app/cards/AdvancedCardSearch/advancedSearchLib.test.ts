@@ -34,16 +34,14 @@ describe('Premier-only card search shortcut', () => {
 
     expect(premierSetMap[SwuSet.HMW]).toBe(true);
     expect(shortcuts.premierSetCodes).toContain(SwuSet.HMW);
-    expect(shortcuts.futureSetCodes).toEqual([]);
-    expect(areAllFutureSetsSelected(shortcuts.premierSetCodes)).toBe(false);
-    expect(toggleFutureSetSelection(shortcuts.premierSetCodes)).toEqual(shortcuts.premierSetCodes);
+    expect(shortcuts.futureSetCodes).not.toContain(SwuSet.HMW);
   });
 
   test('offers an unreleased set as a preview until it joins Premier', () => {
     const priorPremierSets = premierSetCodes.filter(set => set !== SwuSet.HMW);
     const { futureSetCodes } = getCardSearchShortcutSetCodes('2026-09-26', priorPremierSets);
 
-    expect(futureSetCodes).toEqual([SwuSet.HMW]);
+    expect(futureSetCodes).toContain(SwuSet.HMW);
     expect(toggleFutureSetSelection([SwuSet.LAW], futureSetCodes)).toEqual([
       SwuSet.LAW,
       ...futureSetCodes,
@@ -51,22 +49,24 @@ describe('Premier-only card search shortcut', () => {
     expect(toggleFutureSetSelection([SwuSet.LAW, ...futureSetCodes], futureSetCodes)).toEqual([
       SwuSet.LAW,
     ]);
-    expect(getCardSearchShortcutSetCodes('2026-10-02', priorPremierSets).futureSetCodes).toEqual(
-      [],
-    );
+    expect(
+      getCardSearchShortcutSetCodes('2026-10-02', priorPremierSets).futureSetCodes,
+    ).not.toContain(SwuSet.HMW);
   });
 
-  test('offers released IC27 through Premier without adding it through Preview', () => {
-    const shortcuts = getCardSearchShortcutSetCodes('2026-11-20');
+  test('Preview toggles only SKY while Premier keeps the released sets', () => {
+    const shortcuts = getCardSearchShortcutSetCodes('2026-12-30');
 
     expect(shortcuts.premierSetCodes).toContain(SwuSet.IC27);
     expect(shortcuts.premierSetCodes).toContain(SwuSet.HMW);
-    expect(shortcuts.futureSetCodes).toEqual([]);
-    expect(toggleFutureSetSelection([SwuSet.HMW], shortcuts.futureSetCodes)).toEqual([SwuSet.HMW]);
-    expect(toggleFutureSetSelection([SwuSet.HMW, SwuSet.IC27], shortcuts.futureSetCodes)).toEqual([
-      SwuSet.HMW,
-      SwuSet.IC27,
-    ]);
+    expect(shortcuts.premierSetCodes).toContain(SwuSet.LOF);
+    expect(shortcuts.premierSetCodes).not.toContain(SwuSet.SKY);
+    expect(shortcuts.futureSetCodes).toEqual([SwuSet.SKY]);
+    expect(areAllFutureSetsSelected(shortcuts.premierSetCodes)).toBe(false);
+    const withPreview = toggleFutureSetSelection(shortcuts.premierSetCodes);
+    expect(withPreview).toEqual([...shortcuts.premierSetCodes, SwuSet.SKY]);
+    expect(areAllFutureSetsSelected(withPreview)).toBe(true);
+    expect(toggleFutureSetSelection(withPreview)).toEqual(shortcuts.premierSetCodes);
   });
 
   test('does not offer released IC27 as a preview when omitted from a custom Premier selection', () => {
@@ -75,6 +75,6 @@ describe('Premier-only card search shortcut', () => {
         '2026-11-20',
         premierSetCodes.filter(set => set !== SwuSet.IC27),
       ).futureSetCodes,
-    ).toEqual([]);
+    ).not.toContain(SwuSet.IC27);
   });
 });

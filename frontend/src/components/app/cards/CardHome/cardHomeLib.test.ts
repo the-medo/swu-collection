@@ -1,6 +1,7 @@
 import { setArraySorted } from '../../../../../../lib/swu-resources/set-info.ts';
 import { expect, test } from 'bun:test';
 import { cardList } from '../../../../../../server/db/lists.ts';
+import { createPreviewCardPayloadTemplate } from '../../../../../../server/lib/cards/previewCardPayload.ts';
 import {
   indexCardPrintings,
   resolveCardGroupPrintings,
@@ -197,6 +198,14 @@ test('set tiles show up to three distinct cards from that set, with Hyperspace l
       expect(!variant.hasFoil || variant.hasNonfoil).toBe(true);
     }
   }
+});
+
+test('SKY uses available preview art before fixed artwork is selected', () => {
+  const preview = { ...createPreviewCardPayloadTemplate(), cardId: 'sky-preview' };
+  const [sky] = getCardHomeSets({ [preview.cardId]: preview });
+  expect(sky.code).toBe(SwuSet.SKY);
+  expect(sky.counts.all).toBe(1);
+  expect(sky.featured.map(p => p.card.cardId)).toEqual([preview.cardId]);
 });
 
 test('partially imported Icons galleries and artwork include only available standard printings', () => {

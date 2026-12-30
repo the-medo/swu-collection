@@ -56,6 +56,15 @@ export const rotationBlocks: Record<number | string, RotationBlock> = {
       [SwuSet.IC27]: true,
     },
   },
+  4: {
+    id: 4,
+    year: 2027,
+    name: 'Block 4 (SKY)',
+    hexColor: '#484b50',
+    setMap: {
+      [SwuSet.SKY]: true,
+    },
+  },
 };
 
 export const setInfo: Record<SwuSet, SetInfo> = {
@@ -178,6 +187,15 @@ export const setInfo: Record<SwuSet, SetInfo> = {
     hexColor: '#b99b61',
     rotationBlockId: 3,
     releaseDate: '2026-11-20',
+  },
+  [SwuSet.SKY]: {
+    code: SwuSet.SKY,
+    name: 'Legacy of Skywalker',
+    cardCount: 267,
+    sortValue: 13,
+    hexColor: '#484b50',
+    rotationBlockId: 4,
+    releaseDate: '2027-02-12',
   },
 } as const;
 

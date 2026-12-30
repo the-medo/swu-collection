@@ -9,7 +9,8 @@ import {
 } from '../../../../../../shared/lib/setCardBatches.ts';
 
 // Fixed artwork. ASH and older picks were chosen once using stored Cardmarket prices.
-const featuredCardSelections: Record<SwuSet, readonly string[]> = {
+const featuredCardSelections: Record<SwuSet, readonly string[] | null> = {
+  [SwuSet.SKY]: null, // Use the first available previews until artwork is selected.
   [SwuSet.IC27]: ['i-ve-got-a-bad-feeling', 'jar-jar-binks--bumbling-representative'],
   [SwuSet.HMW]: [
     'nightbrother--maul-s-gauntlet',
@@ -69,9 +70,10 @@ export function getCardHomeSets(cards: CardList) {
         : getSetPrintings(printings, code, 'all', 'hyperspace').filter(
             p => p.card.rarity === SwuRarity.LEGENDARY,
           );
-    const featured = featuredCardSelections[code].flatMap(id =>
-      artworkPrintings.filter(p => p.card.cardId === id),
-    );
+    const featured =
+      featuredCardSelections[code]?.flatMap(id =>
+        artworkPrintings.filter(p => p.card.cardId === id),
+      ) ?? all.slice(0, 3);
     return [
       {
         code,
