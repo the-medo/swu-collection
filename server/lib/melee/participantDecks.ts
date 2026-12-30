@@ -1,4 +1,5 @@
 import { and, eq, inArray, or, sql } from 'drizzle-orm';
+import { deckCard } from '../../db/schema/deck_card.ts';
 import { deck } from '../../db/schema/deck.ts';
 import { tournament } from '../../db/schema/tournament.ts';
 import { tournamentDeck } from '../../db/schema/tournament_deck.ts';
@@ -26,6 +27,10 @@ export function participantDecks(
       id: deck.id,
       name: deck.name,
       visibility: deck.public,
+      leaderId: deck.leaderCardId1,
+      leaderId2: deck.leaderCardId2,
+      baseId: deck.baseCardId,
+      hasDecklist: sql<boolean>`exists(select 1 from ${deckCard} where ${deckCard.deckId} = ${deck.id} and ${deckCard.board} = 1 and ${deckCard.quantity} > 0)`,
       username: tournamentDeck.meleePlayerUsername,
       placement: tournamentDeck.placement,
       accountGuid: meleePlayer.meleeUserId,

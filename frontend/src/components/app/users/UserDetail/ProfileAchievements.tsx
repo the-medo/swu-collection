@@ -117,7 +117,7 @@ function AchievementPicker({
             onClick={onNavigate}
             className="text-primary underline underline-offset-2"
           >
-            Refresh your results on the Tournaments tab.
+            Refresh your results on the Tournaments / Melee tab.
           </Link>
         </p>
       ) : results.length === 0 ? (

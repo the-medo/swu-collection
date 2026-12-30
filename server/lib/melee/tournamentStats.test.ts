@@ -15,6 +15,8 @@ function row(
     typeName: type,
     date: '2026-01-01',
     format: 'Premier',
+    formatId: 1,
+    countryCode: null,
     attendance: 100,
     placement,
     record: null,

@@ -139,13 +139,16 @@ export function createMeleeTournamentService(
         const local = match.tournament;
         const availableDecks = decks.filter(candidate => candidate.tournamentId === local.id);
         const completed = row.status === 4;
+        const countryCode = local.location.trim().toUpperCase();
         return {
           meleeId: row.meleeId,
           tournamentId: local.id,
           name: local.name,
+          countryCode: /^[A-Z]{2}$/.test(countryCode) ? countryCode : null,
           type: local.type,
           typeName: match.typeName,
           date: local.date.toISOString().slice(0, 10),
+          formatId: local.format,
           format: match.formatName ?? row.format,
           attendance: local.attendance,
           placement: row.meleePlacement,

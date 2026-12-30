@@ -116,10 +116,10 @@ try {
   ).toBeVisible();
   await page
     .getByRole('dialog')
-    .getByRole('link', { name: 'Refresh your results on the Tournaments tab.' })
+    .getByRole('link', { name: 'Refresh your results on the Tournaments / Melee tab.' })
     .click();
   await expect(page.getByRole('dialog')).toBeHidden();
-  await expect(page.getByRole('tab', { name: 'Tournaments', exact: true })).toHaveAttribute(
+  await expect(page.getByRole('tab', { name: 'Tournaments / Melee', exact: true })).toHaveAttribute(
     'data-state',
     'active',
   );
@@ -131,12 +131,27 @@ try {
     const eventId = crypto.randomUUID();
     const meleeId = 1_600_000_000 + Math.floor(Math.random() * 100_000_000) + index;
     await sql`INSERT INTO tournament (id, user_id, type, location, continent, name, attendance, melee_id, format, days, date)
-      VALUES (${eventId}, ${id}, ${type}, 'Test', 'Europe', ${name}, ${attendance}, ${String(meleeId)}, 1, 2, '2026-01-02')`;
+      VALUES (${eventId}, ${id}, ${type}, ${index === 2 ? 'Unknown' : 'FR'}, 'Europe', ${name}, ${attendance}, ${String(meleeId)}, 1, 2, '2026-01-02')`;
     events.push({ id: eventId, name, placement, attendance });
     await sql`INSERT INTO user_melee_tournaments (user_id, melee_id, tournament_id, melee_placement, name, date, attendance, status, refreshed_at)
       VALUES (${id}, ${meleeId}, ${eventId}, ${placement}, ${name}, '2026-01-02', ${attendance}, ${status}, now())`;
   }
-  await page.goto(profileUrl);
+  await page.goto(`${origin}/users/${id}`);
+  const firstTab = page.getByRole('tablist', { name: 'Profile sections' }).getByRole('tab').first();
+  await expect(firstTab).toHaveText('Tournaments / Melee');
+  await expect(firstTab).toHaveAttribute('aria-selected', 'true');
+  const finishes = page.getByRole('region', { name: 'Best finishes' });
+  await expect(finishes.getByRole('button', { name: /Qualifier/ })).toHaveCount(2);
+  await expect(finishes.getByText('Unfinished tournament')).toHaveCount(0);
+  await expect(finishes.getByRole('img', { name: 'FR' })).toHaveCount(2);
+  const results = page.getByRole('region', { name: 'Tournament results' });
+  await expect(results.getByRole('img', { name: 'FR' })).toHaveCount(2);
+  await expect(
+    results.getByRole('link', { name: 'Unfinished tournament' }).getByRole('img'),
+  ).toHaveCount(0);
+  await page.getByRole('searchbox', { name: 'Search tournaments' }).fill('Lyon');
+  await expect(page.getByRole('button', { name: /Result details for/ })).toHaveCount(1);
+  await page.getByRole('tab', { name: 'Calendar', exact: true }).click();
   await empty.click();
   dialog = page.getByRole('dialog');
   await expect(
