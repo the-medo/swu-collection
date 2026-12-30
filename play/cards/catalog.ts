@@ -7,13 +7,14 @@ import { previewDirectorKrennic } from './ic27/director-krennic--architect-of-an
 import type { Aspect } from './definition.ts';
 import titles from './catalog-names.json';
 import hmwCatalog from './hmw/catalog.json';
+import skyCatalog from './sky/catalog.json';
 import ic27Catalog from './ic27/catalog.json';
 import ic27ReprintAdditions from './ic27/reprint-additions.json';
 import release from './release.json';
 import earlySetAdditions from './early-set-additions.json';
 import earlySetCompletion from './early-set-completion.json';
 
-const currentTitles = {
+const officialTitles = {
   ...titles,
   ...Object.fromEntries(hmwCatalog.map(card => [card.cardId, card.title])),
   ...Object.fromEntries(ic27Catalog.map(card => [card.cardId, card.title])),
@@ -87,13 +88,32 @@ export const bundledCatalog = new CardCatalog({
   schema: 1,
   ...release,
   cards: supportedCards,
-  titles: currentTitles,
+  titles: {
+    ...officialTitles,
+    ...Object.fromEntries(skyCatalog.map(card => [card.cardId, card.title])),
+  },
 });
 // Preserve the exact published preview identities and order for 1.5 journals.
 // The current registry exposes only the final canonical IDs.
-const added = new Set<string>(additions.map(c => c.cardId));
+const added = new Set<string>([...additions, ...skyCatalog].map(c => c.cardId));
 const previous = new Map(Object.entries(previewIdentities));
-const previousTitles = { ...currentTitles } as Record<string, string>;
+// These leaders first gained their printed unique flag in 1.6. A deployed
+// leader must count for checks such as Anakin Skywalker, Small Fry.
+const leadersWithoutUniqueIn15 = new Set([
+  'ahsoka-tano--trust-in-the-force',
+  'aurra-sing--assassin',
+  'cad-bane--still-faster-than-you',
+  'darth-maul--sith-revealed',
+  'dedra-meero--not-wasting-time',
+  'director-krennic--amidst-my-achievement',
+  'grand-admiral-sloane--holding-the-empire-together',
+  'greef-karga--gracious-magistrate',
+  'lando-calrissian--full-sabacc',
+  'leia-organa--someone-who-loves-you',
+  'sabine-wren--galvanized-revolutionary',
+  'the-mandalorian--we-can-t-keep-running',
+]);
+const previousTitles = { ...officialTitles } as Record<string, string>;
 for (const card of ic27Catalog) {
   const identity = previous.get(card.cardId);
   if (added.has(card.cardId) || identity) delete previousTitles[card.cardId];
@@ -107,6 +127,11 @@ export const release15Catalog = new CardCatalog({
     .filter(c => !added.has(c.cardId))
     .map(card => {
       if (card.cardId === previewDirectorKrennic.cardId) return previewDirectorKrennic;
+      if (leadersWithoutUniqueIn15.has(card.cardId)) {
+        const original = { ...card };
+        delete original.unique;
+        return original;
+      }
       const identity = previous.get(card.cardId);
       if (!identity) return card;
       const { cardId, name, aspects, traits } = identity;

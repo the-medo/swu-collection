@@ -7,6 +7,7 @@ export const sabineWren = {
   traits: ['Mandalorian', 'Rebel', 'Spectre'],
   name: 'Sabine Wren, Galvanized Revolutionary',
   kind: 'leader',
+  unique: true,
   aspects: ['Aggression', 'Heroism'],
   printedCost: 4,
   faces: {

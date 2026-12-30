@@ -5,6 +5,7 @@ export const aurraSingAssassin = {
   cardId: 'aurra-sing--assassin',
   name: 'Aurra Sing, Assassin',
   kind: 'leader',
+  unique: true,
   aspects: ['Vigilance', 'Villainy'],
   traits: ['Underworld', 'Bounty Hunter'],
   printedCost: 7,

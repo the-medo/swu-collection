@@ -1797,10 +1797,12 @@ button.cf-pile:hover {
   }
 }
 
-/* The positioning wrapper is also transparent to clicks; a large preview must
-   never cover an adjacent legal target. */
-[data-radix-popper-content-wrapper]:has(> .cf-preview) {
-  pointer-events: none;
+/* Inside a modal, Radix sets inline pointer events on the hover layer.
+   Keep the preview and its positioning wrapper transparent to clicks. */
+[data-radix-popper-content-wrapper]:has(> .cf-preview),
+.cf-preview,
+.cf-preview * {
+  pointer-events: none !important;
 }
 
 .cf-log-entries > p {
@@ -2851,6 +2853,7 @@ button.cf-pile:hover {
   min-width: 44px;
   min-height: 44px;
 }
+.cf-pile[data-available='true'],
 .cf-resources[data-available='true'] {
   outline: 1px solid #62c8d0;
   background: #174453;
@@ -3111,6 +3114,78 @@ button.cf-pile:hover {
   border-color: currentColor;
 }
 
+/* The public purge pile shares the discard column. Only its top card turns
+   sideways. Choices, hover previews and the pile viewer use portrait cards. */
+.cf-discard-column {
+  display: contents;
+}
+.cf-supplies[data-purged='true'] .cf-discard-column {
+  display: grid;
+  grid-template-rows: minmax(24px, 3fr) minmax(24px, 2fr);
+  justify-items: center;
+  gap: 2px;
+  height: 100%;
+}
+.cf-discard-column .cf-pile {
+  border-radius: 5px;
+}
+.cf-purge {
+  position: relative;
+  min-width: 46px;
+  color: #efddee;
+}
+.cf-purge-art {
+  height: 100%;
+  max-height: 34px;
+  aspect-ratio: 7 / 5;
+  position: relative;
+  overflow: hidden;
+  border-radius: 4px;
+  background: #291d33;
+  box-shadow:
+    0 0 0 1px #e8baecaa,
+    2px 2px 0 #38274f;
+}
+.cf-purge-art .cf-purge-face {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: calc(100% * 5 / 7);
+  height: 140%;
+  max-height: none;
+  transform: translate(-50%, -50%) rotate(90deg);
+}
+.cf-purge > span:last-child {
+  position: absolute;
+  bottom: 0;
+  padding: 1px 3px;
+  background: #241531ee;
+  border-radius: 4px;
+  font-size: 9px;
+  line-height: 1.15;
+}
+.cf-purge b {
+  margin-left: 1px;
+  color: #fff;
+}
+.cf-purge:hover .cf-purge-art,
+.cf-purge:focus-visible .cf-purge-art {
+  box-shadow: 0 0 0 2px #efbbff;
+}
+.cf-purge-choice {
+  display: grid;
+  gap: 5px;
+  justify-items: center;
+  font-size: 11px;
+  color: #daedfc;
+  white-space: nowrap;
+}
+.cf-event-warning {
+  display: block;
+  color: #ffd99c;
+  font-weight: 600;
+}
+
 @media (max-width: 600px), (max-width: 1000px) and (max-height: 500px) {
   .cf-rail-label {
     flex-basis: 94px;
@@ -3118,6 +3193,19 @@ button.cf-pile:hover {
   }
   .cf-rail-label small {
     font-size: 8px;
+  }
+  .cf-supplies[data-purged='true'] {
+    display: grid;
+    grid-template-columns: auto auto;
+    grid-template-rows: 24px 24px;
+    gap: 2px 5px;
+  }
+  .cf-supplies[data-purged='true'] .cf-discard-column {
+    grid-row: 1 / -1;
+    grid-template-rows: 24px 24px;
+  }
+  .cf-supplies[data-purged='true'] .cf-resources {
+    grid-column: 2;
   }
   .cf-hand-reveal {
     font-size: 9px;

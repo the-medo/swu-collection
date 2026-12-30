@@ -1,4 +1,5 @@
 import { continuationCases } from '../testing/continuations.ts';
+import { skyContinuations } from '../testing/sky-continuations.ts';
 import { advance } from '../engine/advance.ts';
 import { encodeState } from '../engine/checkpoint.ts';
 import { versions } from '../engine/model.ts';
@@ -126,7 +127,7 @@ export async function verifyArchive(directory: string) {
       throw new Error('Retained game did not complete');
     const continuations = [];
     if (isDeepStrictEqual(descriptor.versions, versions)) {
-      for (const fixture of continuationCases()) {
+      for (const fixture of [...continuationCases(), ...skyContinuations()]) {
         const checkpoint = encodeState(fixture.state);
         const expected = advance(fixture.state, fixture.input);
         const actual = runtime.advance(runtime.decodeState(checkpoint), fixture.input);

@@ -899,6 +899,7 @@ export function applyDamage(state: GameState, frame: DamageFrame) {
         source: structuredClone(attacker),
         abilities: abilityOrigins(state, attacker),
         observers: attack.ending?.observers ?? [],
+        ...(attack.ending?.defenders ? { defenders: attack.ending.defenders } : {}),
       };
   }
   const observers = abilitySources(state);

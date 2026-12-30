@@ -27,7 +27,7 @@ export type VisibleCard = {
   } | null;
   owner: string;
   controller: string;
-  zone: 'base' | 'ground' | 'space' | 'hand' | 'resources' | 'discard' | 'captured';
+  zone: 'base' | 'ground' | 'space' | 'hand' | 'resources' | 'discard' | 'purged' | 'captured';
   exhausted: boolean;
   damage: number;
   deployedAs: 'unit' | 'upgrade' | null;
@@ -57,6 +57,7 @@ export type VisibleEvent = {
 };
 export type VisibleDecision = {
   presentation?: { title: string; text: string };
+  inheritedFrom?: VisibleReference;
   resourcePlan?: { confirmed: boolean; cards: string[] } | null;
   inspectedCards: { id: string; face: NonNullable<VisibleCard['face']> }[];
   id: string;
@@ -132,7 +133,13 @@ export type GameView = {
   activePlayer: string;
   initiative: { holder: string; claimed: boolean };
   result: { winner: string | null; reason: 'base-defeat' | 'concession' | 'card-effect' } | null;
-  players: { id: string; deckCount: number; handCount: number; handRevealed?: boolean }[];
+  players: {
+    id: string;
+    deckCount: number;
+    handCount: number;
+    handRevealed?: boolean;
+    blankNextEvent?: true;
+  }[];
   cards: VisibleCard[];
   scheduled: {
     id: string;

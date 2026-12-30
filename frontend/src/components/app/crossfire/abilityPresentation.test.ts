@@ -12,6 +12,18 @@ test('Ahsoka target selection explains her leader ability without the activation
     'Choose a unit with less power than a friendly unit. It gets +2/+0 for this phase.',
   );
 });
+test('Inherit identifies the purged card on both printed and generated ability prompts', () => {
+  const inherited = source('jedi-knight');
+  const decision = { ...view.decision!, inheritedFrom: inherited };
+  const catalog = { [inherited.cardId]: { text: 'When Played: Deal 2 damage to a unit.' } };
+  expect(decisionDescription({ ...view, decision }, catalog)).toBe(
+    'Inherited from jedi-knight.\nWhen Played: Deal 2 damage to a unit.',
+  );
+  const presentation = { title: 'Choose a unit', text: 'Choose an enemy unit.' };
+  expect(decisionDescription({ ...view, decision: { ...decision, presentation } }, catalog)).toBe(
+    'Inherited from jedi-knight.\nChoose an enemy unit.',
+  );
+});
 test('printed trigger text distinguishes Anakin’s two conditions and Shuttle’s Shielded', () => {
   const option = (cardId: string, id: string, index = 0) =>
     ({

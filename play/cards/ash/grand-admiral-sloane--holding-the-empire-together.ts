@@ -5,6 +5,7 @@ export const grandAdmiralSloaneHoldingTheEmpireTogether = {
   cardId: 'grand-admiral-sloane--holding-the-empire-together',
   name: 'Grand Admiral Sloane, Holding the Empire Together',
   kind: 'leader',
+  unique: true,
   aspects: ['Command', 'Villainy'],
   traits: ['Imperial', 'Official'],
   printedCost: 5,

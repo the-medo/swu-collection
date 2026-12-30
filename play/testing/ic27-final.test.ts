@@ -1,3 +1,4 @@
+import sky from '../cards/sky/catalog.json';
 import { expect, test } from 'bun:test';
 import { bundledCatalog, release15Catalog } from '../cards/catalog.ts';
 import { additions } from '../cards/release-1.6.ts';
@@ -53,10 +54,15 @@ test('Crossfire has one definition per official identity and preserves the 1.5 p
     expect(ids).toHaveLength(count);
     for (const id of ids) expect(bundledCatalog.definition(id).cardId).toBe(id);
   }
-  expect(supportedCards.map(c => c.cardId).sort()).toEqual(Object.keys(official).sort());
-  expect(bundledCatalog.data.titles).toEqual(
-    Object.fromEntries(Object.keys(official).map(id => [id, official[id].title])),
+  const officialIds = supportedCards.map(c => c.cardId).filter(id => Object.hasOwn(official, id));
+  expect(officialIds.sort()).toEqual(Object.keys(official).sort());
+  expect(supportedCards.map(c => c.cardId).sort()).toEqual(
+    [...Object.keys(official), ...sky.map(c => c.cardId)].sort(),
   );
+  expect(bundledCatalog.data.titles).toEqual({
+    ...Object.fromEntries(Object.keys(official).map(id => [id, official[id].title])),
+    ...Object.fromEntries(sky.map(c => [c.cardId, c.title])),
+  });
   expect(release15Catalog.data.cards).toHaveLength(2473);
   expect(release15Catalog.pin).toBe(
     '1.5.0@f36112a927f9b5d2a82bafb3c7cdd5797c801e0c83ac9adf0410cbfc3a62761d',

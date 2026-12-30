@@ -5,6 +5,7 @@ export const ahsokaTanoTrustInTheForce = {
   cardId: 'ahsoka-tano--trust-in-the-force',
   name: 'Ahsoka Tano, Trust in the Force',
   kind: 'leader',
+  unique: true,
   aspects: ['Command', 'Heroism'],
   traits: ['Force', 'Jedi'],
   printedCost: 6,

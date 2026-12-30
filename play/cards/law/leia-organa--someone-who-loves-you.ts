@@ -5,6 +5,7 @@ export const leiaOrganaSomeoneWhoLovesYou = {
   cardId: 'leia-organa--someone-who-loves-you',
   name: 'Leia Organa, Someone Who Loves You',
   kind: 'leader',
+  unique: true,
   aspects: ['Command', 'Heroism'],
   traits: ['Rebel'],
   printedCost: 5,

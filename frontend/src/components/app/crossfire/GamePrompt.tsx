@@ -66,6 +66,7 @@ export function GamePrompt({
   }, [catalog, naming]);
   const namedCardId = naming ? names.get(name) : undefined;
   const selection = decision.selection;
+  const purging = decision.effect === 'purge' || decision.effect === 'inherit';
   const triggerChoices = decision.kind === 'trigger' || decision.kind === 'delayed';
   const boardTarget = isBoardTargetChoice(view);
   const tokenChoice = inlineTokenChoice(view);
@@ -247,7 +248,7 @@ export function GamePrompt({
       {decision.effect === 'choose-deck-bottom' && (
         <p className="text-sm">Choose which cards to put on the bottom. The rest stay on top.</p>
       )}
-      {decision.effect === 'optional-trigger' && (
+      {decision.effect === 'optional-trigger' && !decision.presentation && (
         <p className="text-sm">Use this optional ability?</p>
       )}
       {decision.effect === 'ability-payment' && (
@@ -390,6 +391,24 @@ export function GamePrompt({
                 'Confirm name'
               ) : numbering ? (
                 'Confirm number'
+              ) : purging ? (
+                selections.length ? (
+                  `Purge ${selections.length} ${selections.length === 1 ? 'card' : 'cards'}`
+                ) : (
+                  'Skip'
+                )
+              ) : decision.effect === 'combat-stat' ? (
+                option.mode === 'remaining-hp' ? (
+                  'Use remaining HP'
+                ) : (
+                  'Use power'
+                )
+              ) : option.ability?.id === 'bolster' ? (
+                option.kind === 'accept-effect' ? (
+                  'Defeat to bolster'
+                ) : (
+                  'Skip'
+                )
               ) : tokenChoice?.option.id === option.id ? (
                 tokenChoiceLabel
               ) : (

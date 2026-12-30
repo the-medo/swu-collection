@@ -184,10 +184,17 @@ handles remain the command/reference identity. Hovering or focusing a log refere
 that exact current handle. Historical references without a current handle stay
 plain labels and cannot link into hidden zones. Hover previews show permitted artwork.
 Full inspection opens with right-click, a one-second touch hold, or I on a focused
-card or log reference. Ordinary card clicks only select or act; clicking a log
+card or log reference. Ordinary card clicks select or act. Clicking a log
 reference highlights its exact copy. Moving the touch cancels inspection so hand
 dragging remains available; releasing a completed hold cannot also submit a game
 action. Resource/discard pile buttons still open their zone overview on a click.
+Protocol 42 adds a public `purged` zone for [SKY](sky-cards.md). A sideways
+pile appears below its owner's discard area when a card is purged.
+Either pile opens a read-only portrait view. A click on a removed card opens
+its full inspector. Purge choices distinguish the two owners, and Inherit
+offers only the projected eligible cards. A public marker next to the affected
+player's hand shows when their next event will lose its abilities.
+
 The inspector provides related-card thumbnails, previous/next buttons and left/right
 arrow navigation through the host, its attached upgrades and captured cards. It
 follows exact visible handles and includes only faces authorized by the current

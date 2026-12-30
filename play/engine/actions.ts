@@ -40,6 +40,7 @@ import { disclosureSelection } from './disclose.ts';
 import { plotPlay } from './plot.ts';
 import { playActor, cardPlayIntents, nestedPlayIntents } from './play-options.ts';
 import { inspectionSelection } from './inspection.ts';
+import { purgeSelection } from './purge.ts';
 import { costCards } from './ability-payment.ts';
 import { matchingUpgrades } from './upgrade-selection.ts';
 import { indirectSelection } from './indirect.ts';
@@ -378,6 +379,11 @@ export function frameIntents(state: GameState, frame: Frame): Intent[] {
     }
     case 'combat-order':
       return combatOrderIntents(state, frame);
+    case 'combat-stat':
+      return [
+        { kind: 'choose-mode', mode: 'power' },
+        { kind: 'choose-mode', mode: 'remaining-hp' },
+      ];
     case 'optional-trigger':
       return [{ kind: 'accept-effect' }, { kind: 'decline-effect' }];
     case 'unit-tax':
@@ -476,6 +482,8 @@ export function frameIntents(state: GameState, frame: Frame): Intent[] {
     }
     case 'effect': {
       const effect = frame.effect;
+      if (effect.kind === 'inherit' || effect.kind === 'purge')
+        return purgeSelection(state, frame, effect).max ? [{ kind: 'accept-effect' }] : [];
       if (effect.kind === 'deploy' && effect.as === 'unit-or-upgrade') {
         const leader = state.cards[frame.source.instanceId];
         if (
@@ -934,6 +942,7 @@ export function decisionContext(
     case 'combat-replacement':
       return { playerId: frame.playerId, kind: 'replacement' };
     case 'regroup-ready':
+    case 'combat-stat':
     case 'combat-order':
       return { playerId: frame.playerId, kind: 'effect' };
     case 'optional-trigger':
@@ -1097,6 +1106,8 @@ export function frameSelection(state: GameState, frame: Frame, playerId: string)
   }
   if (frame.kind === 'allocate-indirect') return indirectSelection(state, frame);
   if (frame.kind === 'search') return searchSelection(state, frame);
+  if (frame.kind === 'effect' && (frame.effect.kind === 'purge' || frame.effect.kind === 'inherit'))
+    return purgeSelection(state, frame, frame.effect);
   if (
     frame.kind === 'effect' &&
     (frame.effect.kind === 'select-upgrades' || frame.effect.kind === 'select-resources')

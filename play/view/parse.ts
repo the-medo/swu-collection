@@ -37,7 +37,7 @@ const card = z.strictObject({
   face: face.nullable(),
   owner: id,
   controller: id,
-  zone: z.enum(['base', 'ground', 'space', 'hand', 'resources', 'discard', 'captured']),
+  zone: z.enum(['base', 'ground', 'space', 'hand', 'resources', 'discard', 'purged', 'captured']),
   exhausted: z.boolean(),
   damage: count,
   deployedAs: z.enum(['unit', 'upgrade']).nullable(),
@@ -75,6 +75,7 @@ const modules = z.strictObject({
         id,
         deckCount: count,
         handCount: count,
+        blankNextEvent: z.literal(true).optional(),
         handRevealed: z.boolean().optional(),
       }),
     )
@@ -107,6 +108,7 @@ const modules = z.strictObject({
     .strictObject({
       id: handle,
       source: reference.nullable(),
+      inheritedFrom: reference.optional(),
       presentation: z
         .strictObject({ title: z.string().min(1).max(160), text: z.string().min(1).max(1000) })
         .optional(),

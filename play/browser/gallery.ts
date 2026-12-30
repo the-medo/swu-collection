@@ -20,6 +20,9 @@ import {
   type ServerMessage,
 } from '../view/types.ts';
 import { continuationCases } from '../testing/continuations.ts';
+import { skyContinuations } from '../testing/sky-continuations.ts';
+import { attack, play, resources as readyResources, step, use } from '../testing/ic27-helpers.ts';
+import { sky } from '../testing/sky-helpers.ts';
 import { checkLayout } from './board-layout.ts';
 
 const database = new URL(process.env.CROSSFIRE_TEST_DATABASE_URL ?? 'http://invalid');
@@ -748,8 +751,151 @@ try {
     '08a-epic-detail',
     'Grey crossed stars mark the spent base Epic Action and spent leader deployment. Unused actions have no star; legality still comes from the current decision.',
   );
-  const continuations = continuationCases();
+  // Resolve both public discards through real projected handles. The same
+  // printed card exists on both sides and only the selected copy can move.
+  {
+    const input = galleryBoard(gameId);
+    input.players[0].leader = { card: sky(14), ref: 'rey' };
+    input.players[0].ground!.push({ card: sky(257), ref: 'osha' });
+    input.players[0].discard!.push({ card: sky(165), ref: 'own-mace' });
+    input.players[1].discard!.push({ card: sky(165), ref: 'other-mace' });
+    input.players[1].hand!.push({ card: sky(115), ref: 'rose' });
+    input.players[1].resources = readyResources(12);
+    const g = scenario(input),
+      r = g.refs;
+    await position(attack(g.state, r.osha!, r['enemy-base']!));
+    const choice = page.locator('.cf-purge-choice');
+    assert(
+      (await choice.filter({ hasText: 'Your discard' }).count()) === 3 &&
+        (await choice.filter({ hasText: 'Their discard' }).count()) === 2,
+      'The purge prompt must distinguish both discard piles',
+    );
+    const card = page
+      .getByRole('group', { name: 'Their discard' })
+      .getByRole('button', { name: /Mace Windu/ });
+    await card.click();
+    await capture(
+      'sky-purge-choice',
+      'Osha chooses an exact card from either public discard pile.',
+    );
+    const confirm = page.getByRole('button', { name: 'Purge 1 card', exact: true });
+    await confirm.click();
+    await page.locator('.cf-opponent .cf-purge').waitFor();
+    await ready();
+    assert(
+      state.players.p2!.purged?.[0] === r['other-mace'] && !state.players.p1!.purged,
+      'Osha removed the wrong physical card',
+    );
+    await page
+      .locator('.cf-log-entries')
+      .getByText(/Osha.* purged Mace Windu/)
+      .waitFor();
+    await position(use(step(state, 'pass'), r.rey!, 'deploy'));
+    await page.getByText('Inherit Jedi', { exact: false }).first().waitFor();
+    const eligible = page.locator('.cf-choice-cards .cf-card');
+    assert((await eligible.count()) === 1, 'Inherit included a card outside the eligible discard');
+    await eligible.click();
+    await confirm.click();
+    await page.locator('.cf-own .cf-purge').waitFor();
+    await ready();
+    assert(state.players.p1!.purged?.[0] === r['own-mace'], 'Rey did not purge the matching Jedi');
+    await position(play(state, r.rose!));
+    await page.getByText('Next event blank', { exact: true }).waitFor();
+    const commands = sentCommands;
+    for (const [width, height, file] of [
+      [1600, 1000, 'sky-purge'],
+      [901, 650, ''],
+      [390, 844, 'sky-purge-mobile'],
+      [320, 568, ''],
+      [667, 375, 'sky-purge-landscape'],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await ready();
+      await checkLayout(page, 'player', true);
+      const measured = await page.locator('.cf-discard-column').evaluateAll(columns =>
+        columns.map(col => {
+          const discard = col.querySelector('.cf-pile')!.getBoundingClientRect();
+          const purge = col.querySelector('.cf-purge')!.getBoundingClientRect();
+          const face = col.querySelector('.cf-purge-face')!;
+          const box = face.getBoundingClientRect();
+          const rotation = new DOMMatrix(getComputedStyle(face).transform);
+          return (
+            discard.bottom <= purge.top &&
+            purge.height >= 23 &&
+            purge.width >= 24 &&
+            box.width > box.height &&
+            Math.abs(rotation.b) === 1 &&
+            Math.abs(rotation.a) < 0.001
+          );
+        }),
+      );
+      assert(
+        measured.length === 2 && measured.every(Boolean),
+        'Purge must be sideways below discard at ' + width + '×' + height,
+      );
+      if (file)
+        await capture(
+          file,
+          'Permanently removed cards remain inspectable under each discard pile. Rose marks which player has a pending event restriction.',
+        );
+      if (width !== 1600 && width !== 390) continue;
+      const pile = page.locator(width === 1600 ? '.cf-opponent .cf-purge' : '.cf-own .cf-purge');
+      await pile.click();
+      const dialog = page.locator('.cf-pile-dialog');
+      const removed = dialog.locator('.cf-card[data-zone="purged"]');
+      await removed.waitFor();
+      const box = await removed.boundingBox();
+      assert(
+        !!box && Math.abs(box.width / box.height - 5 / 7) < 0.02,
+        'Purged card lost its portrait ratio',
+      );
+      if (width === 1600)
+        await capture(
+          'sky-purge-inspection',
+          'The opponent’s public purge pile opens with full portrait cards.',
+        );
+      if (width === 1600) {
+        await removed.hover();
+        const preview = page.locator('.cf-preview').filter({ hasText: 'Purged' });
+        // This gallery uses a touch-capable context. Hover content mounts for the mouse,
+        // but the (hover: none) media query keeps it visually hidden on touch screens.
+        await preview.waitFor({ state: 'attached' });
+        assert(
+          await preview
+            .locator('img')
+            .evaluate(img => getComputedStyle(img).pointerEvents === 'none'),
+          'A hover preview in the pile must not block other controls',
+        );
+      }
+      await removed.click();
+      await page
+        .locator('.cf-card-inspection')
+        .getByText(/Purged · Permanently removed/)
+        .waitFor();
+      await page.keyboard.press('Escape');
+      await dialog.getByRole('button', { name: 'Back to board' }).click();
+      await dialog.waitFor({ state: 'hidden' });
+    }
+    assert(sentCommands === commands, 'Viewing a purge pile must not issue a game command');
+    await page.setViewportSize({ width: 1600, height: 1000 });
+  }
+  const continuations = [...continuationCases(), ...skyContinuations()];
   for (const [index, match, caption] of [
+    [
+      'sky-bolster',
+      'sky-bolster',
+      'Defeat the Bolster unit to grant Experience to the particular friendly entrant.',
+    ],
+    [
+      'sky-combat-stat',
+      'sky-combat-stat',
+      'A defender chooses power or remaining HP for combat damage.',
+    ],
+    [
+      'sky-inherit',
+      'sky-rey-inherit',
+      'Rey can use an inherited Jedi ability after the first card is purged.',
+    ],
     [
       'ibh-01',
       'ibh-reveal-draw',
@@ -932,7 +1078,9 @@ try {
         await page.setViewportSize({ width: 1600, height: 1000 });
       }
     }
-    await capture(`${index}-${match}`, caption);
+    if (match === 'sky-rey-inherit')
+      await page.getByText(/Inherited from Luke Skywalker/).waitFor();
+    await capture(match.startsWith('sky-') ? index : `${index}-${match}`, caption);
     if (match === 'ibh-two-targets') {
       for (const id of view.decision!.selection!.cards)
         await page.locator(`[data-card-handle="${id}"]`).click();

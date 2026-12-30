@@ -104,6 +104,7 @@ export function GameLog({
             );
           }
           const event = entry.event;
+          const purge = event.type === 'purged' && event.cards.length > 1;
           return (
             <p
               key={`event-${event.id}`}
@@ -113,16 +114,16 @@ export function GameLog({
                 event.actor ? `${playerName(event.actor, seat)} game action` : 'Game update'
               }
             >
-              {words(event.type)}
-              {event.amount !== null ? ` ${event.amount}` : ''}
+              {!purge && words(event.type)}
+              {!purge && event.amount !== null ? ` ${event.amount}` : ''}
               {event.mode ? ` · ${words(event.mode)}` : ''}
               {event.namedCard ? `: ${event.namedCard}` : ''}
-              {event.cards.length > 0 && ': '}
+              {!purge && event.cards.length > 0 && ': '}
               {event.cards.map((reference, i) => {
                 const id = reference.currentCardId;
                 return (
                   <span key={i}>
-                    {i > 0 && ', '}
+                    {purge && i === 1 ? ' purged ' : i > 0 && ', '}
                     {id ? (
                       <LogCardReference
                         id={id}

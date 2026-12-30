@@ -215,6 +215,7 @@ export class Projector {
           ...player.hand,
           ...player.resources,
           ...player.discard,
+          ...(player.purged ?? []),
         ];
       })
       .concat(state.ground, state.space, state.captured)
@@ -268,6 +269,12 @@ export class Projector {
       this.#viewer.role === 'player' ? decisionForPlayer(state, this.#viewer.playerId) : null;
     const plan = this.#viewer.role === 'player' ? resourcePlan(state, this.#viewer.playerId) : null;
     const frame = state.execution.frames[0];
+    const inherited =
+      frame?.kind === 'optional-trigger'
+        ? frame.trigger.abilities.find(origin => origin.profile === 'inherited')?.card
+        : frame && 'origin' in frame && frame.origin?.profile === 'inherited'
+          ? frame.origin.card
+          : undefined;
     const damageChoice = frame?.kind === 'damage' ? damagePreventionChoice(state, frame) : null;
     const damageSource = damageChoice
       ? damageChoice.options.length > 0 &&
@@ -294,6 +301,7 @@ export class Projector {
         id,
         deckCount: state.players[id]!.deck.length,
         handCount: state.players[id]!.hand.length,
+        ...(state.players[id]!.blankNextEvent ? { blankNextEvent: true as const } : {}),
         ...(supportsHandReveal(state.versions.engine)
           ? {
               handRevealed: state.disclosure.revealedHands?.[id] ?? state.disclosure.handsToPlayers,
@@ -346,6 +354,7 @@ export class Projector {
         ? {
             id: this.token('decision', decision.id),
             kind: decision.kind,
+            ...(inherited ? { inheritedFrom: visibleReference(inherited) } : {}),
             presentation:
               damageChoice && frame?.kind === 'damage'
                 ? {
@@ -407,6 +416,7 @@ export class Projector {
                           frame?.kind === 'combat-replacement' ||
                           frame?.kind === 'regroup-ready' ||
                           frame?.kind === 'combat-order' ||
+                          frame?.kind === 'combat-stat' ||
                           frame?.kind === 'arrange-deck' ||
                           frame?.kind === 'effect' ||
                           frame?.kind === 'search' ||
@@ -441,8 +451,8 @@ export class Projector {
                           ? 'replace-upgrade-defeat'
                           : frame?.kind === 'create-tokens'
                             ? 'double-token-creation'
-                            : frame?.kind === 'combat-order'
-                              ? 'combat-order'
+                            : frame?.kind === 'combat-order' || frame?.kind === 'combat-stat'
+                              ? frame.kind
                               : frame?.kind === 'optional-trigger'
                                 ? 'optional-trigger'
                                 : frame?.kind === 'ability-payment'

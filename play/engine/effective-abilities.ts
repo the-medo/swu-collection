@@ -78,6 +78,12 @@ export function originAbilities(
     };
   }
   if (origin.profile === 'lasting') return origin.abilities;
+  if (origin.profile === 'inherited') {
+    const printed = activeAbilities(state, origin.card);
+    return {
+      triggers: printed.triggers?.filter(t => t.timing === 'played' || t.timing === 'attack'),
+    };
+  }
   if (origin.profile === 'printed' || origin.profile === 'discarded-unit')
     return activeAbilities(state, origin.card);
   if (origin.profile === 'aura')
@@ -324,6 +330,8 @@ export function readAbilityOrigins(
             surviveZeroHp: constant.abilities?.surviveZeroHp ?? false,
             cannotReady: constant.abilities?.cannotReady ?? false,
             cannotAttack: constant.abilities?.cannotAttack ?? false,
+            cannotAttackBases: constant.abilities?.cannotAttackBases,
+            bolster: constant.abilities?.bolster,
             attackBothArenas: constant.abilities?.attackBothArenas ?? false,
             attackTwoUnits: constant.abilities?.attackTwoUnits ?? false,
             friendlyUnitsEnterReady: constant.abilities?.friendlyUnitsEnterReady ?? false,
@@ -349,6 +357,9 @@ export function readAbilityOrigins(
       resolved.abilities.surviveZeroHp ||= value.surviveZeroHp;
       resolved.abilities.cannotReady ||= value.cannotReady;
       if (value.cannotAttack) resolved.abilities.cannotAttack = true;
+      if (value.cannotAttackBases) resolved.abilities.cannotAttackBases = true;
+      if (value.bolster !== undefined)
+        resolved.abilities.bolster = (resolved.abilities.bolster ?? 0) + value.bolster;
       if (value.attackBothArenas) resolved.abilities.attackBothArenas = true;
       if (value.attackTwoUnits) resolved.abilities.attackTwoUnits = true;
       resolved.abilities.friendlyUnitsEnterReady ||= value.friendlyUnitsEnterReady;
@@ -544,6 +555,9 @@ function combineOrigins(state: CatalogContext, origins: readonly AbilityOrigin[]
     attackBothArenas: false,
     attackTwoUnits: false,
     cannotAttackBases: false,
+    friendlyAttackUsingRemainingHp: false,
+    defendUsingRemainingHp: false,
+    bolster: 0,
     ambushCanAttackBases: false,
     preventBaseHealing: false,
     cannotAttackUndamaged: false,
@@ -660,6 +674,8 @@ function combineOrigins(state: CatalogContext, origins: readonly AbilityOrigin[]
         ]),
       ];
       result.raid += origin.keywordsSuppressed ? 0 : (origin.resolved.abilities.raid ?? 0);
+      if (!origin.keywordsSuppressed && !origin.lostKeywords?.includes('Bolster'))
+        result.bolster += origin.resolved.abilities.bolster ?? 0;
       result.restore += origin.keywordsSuppressed ? 0 : (origin.resolved.abilities.restore ?? 0);
       result.firstCombatDamage ||= origin.resolved.abilities.firstCombatDamage ?? false;
       result.defenderCombatFirst ||= origin.resolved.abilities.defenderCombatFirst ?? false;
@@ -667,6 +683,7 @@ function combineOrigins(state: CatalogContext, origins: readonly AbilityOrigin[]
       result.friendlyUnitsEnterReady ||= origin.resolved.abilities.friendlyUnitsEnterReady ?? false;
       result.cannotReady ||= origin.resolved.abilities.cannotReady ?? false;
       result.cannotAttack ||= origin.resolved.abilities.cannotAttack ?? false;
+      result.cannotAttackBases ||= origin.resolved.abilities.cannotAttackBases ?? false;
       result.attackBothArenas ||= origin.resolved.abilities.attackBothArenas ?? false;
       result.attackTwoUnits ||= origin.resolved.abilities.attackTwoUnits ?? false;
       if (origin.resolved.abilities.enemyAbilityImmunity?.length)
@@ -738,6 +755,8 @@ function combineOrigins(state: CatalogContext, origins: readonly AbilityOrigin[]
     result.attackBothArenas ||= abilities.attackBothArenas ?? false;
     result.attackTwoUnits ||= abilities.attackTwoUnits ?? false;
     result.cannotAttackBases ||= abilities.cannotAttackBases ?? false;
+    result.friendlyAttackUsingRemainingHp ||= abilities.friendlyAttackUsingRemainingHp ?? false;
+    result.defendUsingRemainingHp ||= abilities.defendUsingRemainingHp ?? false;
     result.ambushCanAttackBases ||= abilities.ambushCanAttackBases ?? false;
     result.preventBaseHealing ||= abilities.preventBaseHealing ?? false;
     result.friendlyUnitsEnterReady ||= abilities.friendlyUnitsEnterReady ?? false;
@@ -757,9 +776,12 @@ function combineOrigins(state: CatalogContext, origins: readonly AbilityOrigin[]
     result.assignsOwnIndirect ||= abilities.assignsOwnIndirect ?? false;
     result.regroupReadyPower = Math.max(result.regroupReadyPower, abilities.regroupReadyPower ?? 0);
     result.raid += origin.keywordsSuppressed ? 0 : (abilities.raid ?? 0);
+    if (!origin.keywordsSuppressed && !origin.lostKeywords?.includes('Bolster'))
+      result.bolster += abilities.bolster ?? 0;
     result.restore += origin.keywordsSuppressed ? 0 : (abilities.restore ?? 0);
   }
   if (losses.has('Exploit')) result.exploit = 0;
+  if (losses.has('Bolster')) result.bolster = 0;
   result.keywords = result.keywords.filter(keyword => !losses.has(keyword));
   return result;
 }
@@ -770,6 +792,7 @@ type RareAbility =
   | 'blankLeadersExceptEpic'
   | 'enemyPlayCostIncreases'
   | 'blankFirstEnemyEvent'
+  | 'friendlyAttackUsingRemainingHp'
   | 'halveResourcePayments'
   | 'regroupReadyPower'
   | 'lookAtDeckTop'
@@ -959,6 +982,13 @@ export function assertAbilityOrigins(state: GameState, origins: readonly Ability
         origin.card.attachedTo)
     )
       throw new Error('Invalid discarded ability origin');
+    if (
+      origin.profile === 'inherited' &&
+      (current.zone !== 'purged' ||
+        origin.withoutSupport ||
+        JSON.stringify(origin.card) !== JSON.stringify(current))
+    )
+      throw new Error('Invalid inherited ability origin');
     if (origin.profile === 'scheduled') scheduledDefinition(state, origin.card, origin.scheduledId);
     else if (origin.scheduledId !== undefined)
       throw new Error('Unexpected scheduled ability identity');
@@ -1016,6 +1046,7 @@ export function keywordNames(
     if (!abilities) continue;
     for (const [key, name] of [
       ['raid', 'Raid'],
+      ['bolster', 'Bolster'],
       ['restore', 'Restore'],
       ['exploit', 'Exploit'],
     ] as const)
@@ -1048,6 +1079,7 @@ function copiedKeywords(state: GameState, source: CardInstance, evaluation: Eval
   return {
     keywords: [...(abilities.keywords ?? [])],
     ...(names.has('Raid') ? { raid: abilities.raid ?? 0 } : {}),
+    ...(names.has('Bolster') ? { bolster: abilities.bolster ?? 0 } : {}),
     ...(names.has('Restore') ? { restore: abilities.restore ?? 0 } : {}),
     ...(names.has('Exploit') ? { exploit: abilities.exploit ?? 0 } : {}),
     ...(names.has('Bounty') ? { bounties: [...(abilities.bounties ?? [])] } : {}),
@@ -1075,6 +1107,7 @@ const nonAbilityFields = new Set([
 ]);
 const keywordFields = new Set([
   'keywords',
+  'bolster',
   'raid',
   'restore',
   'exploit',

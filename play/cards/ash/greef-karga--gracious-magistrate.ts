@@ -5,6 +5,7 @@ export const greefKargaGraciousMagistrate = {
   cardId: 'greef-karga--gracious-magistrate',
   name: 'Greef Karga, Gracious Magistrate',
   kind: 'leader',
+  unique: true,
   aspects: ['Cunning', 'Heroism'],
   traits: ['Official'],
   printedCost: 6,

@@ -1,0 +1,994 @@
+{
+  "gameId": "sky-inherit-purge-bolster",
+  "versions": {
+    "state": 109,
+    "engine": "1.6.0",
+    "cards": "1.6.0@2677b44a3fad951f28dd787cc878b38421c6e2412450dff460e11213b29d7257",
+    "rules": "swu-8.0",
+    "format": "core-practice"
+  },
+  "sequence": 11,
+  "revision": 11,
+  "stateHash": "12f041f1af2883abcd5f0ad3a034dd492cc6a339f7e5cb25a524b1e881fb6b0a",
+  "checkpoint": {
+    "sequence": 0,
+    "revision": 0,
+    "stateHash": "de75a877f3622c5540b552dc973864af1e691088c7ec5d856f845ae522efe82e",
+    "checkpoint": "{\"versions\":{\"state\":109,\"engine\":\"1.6.0\",\"cards\":\"1.6.0@2677b44a3fad951f28dd787cc878b38421c6e2412450dff460e11213b29d7257\",\"rules\":\"swu-8.0\",\"format\":\"core-practice\"},\"gameId\":\"sky-inherit-purge-bolster\",\"revision\":0,\"nextId\":25,\"seats\":[\"alice\",\"bob\"],\"players\":{\"alice\":{\"id\":\"alice\",\"base\":\"c1\",\"leader\":\"c2\",\"tokens\":[],\"deck\":[],\"hand\":[\"c3\"],\"resources\":[\"c4\",\"c5\",\"c6\",\"c7\",\"c8\",\"c9\",\"c10\",\"c11\"],\"discard\":[\"c12\",\"c13\"]},\"bob\":{\"id\":\"bob\",\"base\":\"c15\",\"leader\":\"c16\",\"tokens\":[],\"deck\":[],\"hand\":[\"c17\"],\"resources\":[\"c18\",\"c19\",\"c20\",\"c21\"],\"discard\":[\"c22\"]}},\"cards\":{\"c1\":{\"instanceId\":\"c1\",\"cardId\":\"command-center\",\"owner\":\"alice\",\"controller\":\"alice\",\"zone\":\"base\",\"incarnation\":1,\"visibility\":0,\"damage\":0,\"exhausted\":false,\"deployedAs\":null,\"capturedBy\":null,\"attachedTo\":null,\"abilityUses\":{}},\"c2\":{\"instanceId\":\"c2\",\"cardId\":\"rey--all-the-jedi\",\"owner\":\"alice\",\"controller\":\"alice\",\"zone\":\"base\",\"incarnation\":1,\"visibility\":0,\"damage\":0,\"exhausted\":false,\"deployedAs\":null,\"capturedBy\":null,\"attachedTo\":null,\"abilityUses\":{}},\"c3\":{\"instanceId\":\"c3\",\"cardId\":\"bash\",\"owner\":\"alice\",\"controller\":\"alice\",\"zone\":\"hand\",\"incarnation\":0,\"visibility\":0,\"damage\":0,\"exhausted\":false,\"deployedAs\":null,\"capturedBy\":null,\"attachedTo\":null,\"abilityUses\":{}},\"c4\":{\"instanceId\":\"c4\",\"cardId\":\"battlefield-marine\",\"owner\":\"alice\",\"controller\":\"alice\",\"zone\":\"resources\",\"incarnation\":1,\"visibility\":0,\"damage\":0,\"exhausted\":false,\"deployedAs\":null,\"capturedBy\":null,\"attachedTo\":null,\"abilityUses\":{}},\"c5\":{\"instanceId\":\"c5\",\"cardId\":\"battlefield-marine\",\"owner\":\"alice\",\"controller\":\"alice\",\"zone\":\"resources\",\"incarnation\":1,\"visibility\":0,\"damage\":0,\"exhausted\":false,\"deployedAs\":null,\"capturedBy\":null,\"attachedTo\":null,\"abilityUses\":{}},\"c6\":{\"instanceId\":\"c6\",\"cardId\":\"battlefield-marine\",\"owner\":\"alice\",\"controller\":\"alice\",\"zone\":\"resources\",\"incarnation\":1,\"visibility\":0,\"damage\":0,\"exhausted\":false,\"deployedAs\":null,\"capturedBy\":null,\"attachedTo\":null,\"abilityUses\":{}},\"c7\":{\"instanceId\":\"c7\",\"cardId\":\"battlefield-marine\",\"owner\":\"alice\",\"controller\":\"alice\",\"zone\":\"resources\",\"incarnation\":1,\"visibility\":0,\"damage\":0,\"exhausted\":false,\"deployedAs\":null,\"capturedBy\":null,\"attachedTo\":null,\"abilityUses\":{}},\"c8\":{\"instanceId\":\"c8\",\"cardId\":\"battlefield-marine\",\"owner\":\"alice\",\"controller\":\"alice\",\"zone\":\"resources\",\"incarnation\":1,\"visibility\":0,\"damage\":0,\"exhausted\":false,\"deployedAs\":null,\"capturedBy\":null,\"attachedTo\":null,\"abilityUses\":{}},\"c9\":{\"instanceId\":\"c9\",\"cardId\":\"battlefield-marine\",\"owner\":\"alice\",\"controller\":\"alice\",\"zone\":\"resources\",\"incarnation\":1,\"visibility\":0,\"damage\":0,\"exhausted\":false,\"deployedAs\":null,\"capturedBy\":null,\"attachedTo\":null,\"abilityUses\":{}},\"c10\":{\"instanceId\":\"c10\",\"cardId\":\"battlefield-marine\",\"owner\":\"alice\",\"controller\":\"alice\",\"zone\":\"resources\",\"incarnation\":1,\"visibility\":0,\"damage\":0,\"exhausted\":false,\"deployedAs\":null,\"capturedBy\":null,\"attachedTo\":null,\"abilityUses\":{}},\"c11\":{\"instanceId\":\"c11\",\"cardId\":\"battlefield-marine\",\"owner\":\"alice\",\"controller\":\"alice\",\"zone\":\"resources\",\"incarnation\":1,\"visibility\":0,\"damage\":0,\"exhausted\":false,\"deployedAs\":null,\"capturedBy\":null,\"attachedTo\":null,\"abilityUses\":{}},\"c12\":{\"instanceId\":\"c12\",\"cardId\":\"luke-skywalker--like-my-father-before-me\",\"owner\":\"alice\",\"controller\":\"alice\",\"zone\":\"discard\",\"incarnation\":0,\"visibility\":0,\"damage\":0,\"exhausted\":false,\"deployedAs\":null,\"capturedBy\":null,\"attachedTo\":null,\"abilityUses\":{}},\"c13\":{\"instanceId\":\"c13\",\"cardId\":\"mace-windu--double-whammy\",\"owner\":\"alice\",\"controller\":\"alice\",\"zone\":\"discard\",\"incarnation\":0,\"visibility\":0,\"damage\":0,\"exhausted\":false,\"deployedAs\":null,\"capturedBy\":null,\"attachedTo\":null,\"abilityUses\":{}},\"c14\":{\"instanceId\":\"c14\",\"cardId\":\"osha--reluctant-detective\",\"owner\":\"alice\",\"controller\":\"alice\",\"zone\":\"ground\",\"incarnation\":1,\"visibility\":0,\"damage\":0,\"exhausted\":false,\"deployedAs\":null,\"capturedBy\":null,\"attachedTo\":null,\"abilityUses\":{},\"remainingHpChange\":{\"remaining\":3,\"playerId\":null}},\"c15\":{\"instanceId\":\"c15\",\"cardId\":\"command-center\",\"owner\":\"bob\",\"controller\":\"bob\",\"zone\":\"base\",\"incarnation\":1,\"visibility\":0,\"damage\":0,\"exhausted\":false,\"deployedAs\":null,\"capturedBy\":null,\"attachedTo\":null,\"abilityUses\":{}},\"c16\":{\"instanceId\":\"c16\",\"cardId\":\"kylo-ren--force-majeure\",\"owner\":\"bob\",\"controller\":\"bob\",\"zone\":\"ground\",\"incarnation\":2,\"visibility\":0,\"damage\":0,\"exhausted\":false,\"deployedAs\":\"unit\",\"capturedBy\":null,\"attachedTo\":null,\"abilityUses\":{},\"remainingHpChange\":{\"remaining\":7,\"playerId\":null}},\"c17\":{\"instanceId\":\"c17\",\"cardId\":\"battlefield-marine\",\"owner\":\"bob\",\"controller\":\"bob\",\"zone\":\"hand\",\"incarnation\":0,\"visibility\":0,\"damage\":0,\"exhausted\":false,\"deployedAs\":null,\"capturedBy\":null,\"attachedTo\":null,\"abilityUses\":{}},\"c18\":{\"instanceId\":\"c18\",\"cardId\":\"battlefield-marine\",\"owner\":\"bob\",\"controller\":\"bob\",\"zone\":\"resources\",\"incarnation\":1,\"visibility\":0,\"damage\":0,\"exhausted\":false,\"deployedAs\":null,\"capturedBy\":null,\"attachedTo\":null,\"abilityUses\":{}},\"c19\":{\"instanceId\":\"c19\",\"cardId\":\"battlefield-marine\",\"owner\":\"bob\",\"controller\":\"bob\",\"zone\":\"resources\",\"incarnation\":1,\"visibility\":0,\"damage\":0,\"exhausted\":false,\"deployedAs\":null,\"capturedBy\":null,\"attachedTo\":null,\"abilityUses\":{}},\"c20\":{\"instanceId\":\"c20\",\"cardId\":\"battlefield-marine\",\"owner\":\"bob\",\"controller\":\"bob\",\"zone\":\"resources\",\"incarnation\":1,\"visibility\":0,\"damage\":0,\"exhausted\":false,\"deployedAs\":null,\"capturedBy\":null,\"attachedTo\":null,\"abilityUses\":{}},\"c21\":{\"instanceId\":\"c21\",\"cardId\":\"battlefield-marine\",\"owner\":\"bob\",\"controller\":\"bob\",\"zone\":\"resources\",\"incarnation\":1,\"visibility\":0,\"damage\":0,\"exhausted\":false,\"deployedAs\":null,\"capturedBy\":null,\"attachedTo\":null,\"abilityUses\":{}},\"c22\":{\"instanceId\":\"c22\",\"cardId\":\"mace-windu--double-whammy\",\"owner\":\"bob\",\"controller\":\"bob\",\"zone\":\"discard\",\"incarnation\":0,\"visibility\":0,\"damage\":0,\"exhausted\":false,\"deployedAs\":null,\"capturedBy\":null,\"attachedTo\":null,\"abilityUses\":{}},\"c23\":{\"instanceId\":\"c23\",\"cardId\":\"rose-tico--i-saved-you--dummy\",\"owner\":\"bob\",\"controller\":\"bob\",\"zone\":\"ground\",\"incarnation\":1,\"visibility\":0,\"damage\":0,\"exhausted\":false,\"deployedAs\":null,\"capturedBy\":null,\"attachedTo\":null,\"abilityUses\":{},\"remainingHpChange\":{\"remaining\":6,\"playerId\":null}}},\"attacks\":[],\"delayedEffects\":[],\"printedStatActivations\":[],\"keywordGrants\":[],\"lastingEffects\":[],\"namedEffects\":[],\"traitLosses\":[],\"phaseHistory\":{\"lastActions\":{},\"defeatedAttacking\":[],\"damageAttempts\":[],\"damagedUnits\":[],\"basesDamaged\":[],\"basesAttacked\":[],\"baseAttackers\":[],\"upgradesDefeated\":[],\"cardsDrawn\":{},\"discarded\":[],\"enemyBaseDamage\":{},\"unitEntries\":[],\"left\":[],\"defeated\":[],\"attacks\":[],\"forceUsed\":{},\"actionsTaken\":{},\"entered\":[],\"baseDamageSources\":[],\"enemyBaseDamaged\":[],\"indirectDamage\":[],\"tokensCreated\":[],\"ownCardsDiscarded\":[],\"played\":[]},\"actionHistory\":null,\"departedUnits\":[],\"departedUpgrades\":[],\"defeatedAbilityBatches\":[],\"usedDefeatedAbilities\":[],\"usedAttackAbilities\":[],\"usedPlayedAbilities\":[],\"phaseTriggers\":[],\"usedBounties\":[],\"captured\":[],\"setAside\":[],\"searching\":[],\"roundHistory\":{\"plays\":[],\"triggerUses\":[],\"actionUses\":[]},\"playPayment\":null,\"playModifiers\":[],\"playRestrictions\":[],\"phaseStatModifiers\":[],\"grantedPlays\":[],\"ground\":[\"c14\",\"c16\",\"c23\"],\"space\":[],\"phase\":\"action\",\"round\":6,\"activePlayer\":\"alice\",\"initiative\":{\"holder\":\"alice\",\"claimed\":false},\"consecutivePasses\":0,\"lastPassPlayer\":null,\"execution\":{\"frames\":[{\"kind\":\"action\"}],\"pendingTriggers\":[],\"decision\":{\"id\":\"d24\",\"playerId\":\"alice\",\"kind\":\"action\",\"selection\":null,\"options\":[{\"id\":\"o0\",\"intent\":{\"kind\":\"play\",\"card\":\"c3\"}},{\"id\":\"o1\",\"intent\":{\"kind\":\"attack\",\"attacker\":\"c14\",\"defender\":\"c15\"}},{\"id\":\"o2\",\"intent\":{\"kind\":\"attack\",\"attacker\":\"c14\",\"defender\":\"c16\"}},{\"id\":\"o3\",\"intent\":{\"kind\":\"attack\",\"attacker\":\"c14\",\"defender\":\"c23\"}},{\"id\":\"o4\",\"intent\":{\"kind\":\"use-ability\",\"card\":\"c2\",\"abilityId\":\"action\"}},{\"id\":\"o5\",\"intent\":{\"kind\":\"use-ability\",\"card\":\"c2\",\"abilityId\":\"deploy\"}},{\"id\":\"o6\",\"intent\":{\"kind\":\"take-initiative\"}},{\"id\":\"o7\",\"intent\":{\"kind\":\"pass\"}}]},\"random\":null},\"disclosure\":{\"handsToPlayers\":false,\"handsToSpectators\":false},\"result\":null,\"facts\":[]}"
+  },
+  "journal": [
+    {
+      "sequence": 1,
+      "revision": 1,
+      "requestHash": "629ac399f62667fd424fe832906ef0cda25f294fef03c6ea0647f5bbb98f42cd",
+      "actorId": "alice",
+      "commandId": "command-1",
+      "fromRevision": 0,
+      "stateHash": "aa104e139be8ac590bcb811b4868848f08fbfb8e675190547dec7950e9e0ec2c",
+      "inputs": [
+        {
+          "type": "decision",
+          "gameId": "sky-inherit-purge-bolster",
+          "expectedRevision": 0,
+          "playerId": "alice",
+          "decisionId": "d24",
+          "optionId": "o1",
+          "selections": []
+        }
+      ],
+      "facts": [
+        {
+          "seq": 0,
+          "type": "attacked",
+          "actor": "alice",
+          "cards": [
+            {
+              "instanceId": "c14",
+              "cardId": "osha--reluctant-detective",
+              "incarnation": 1,
+              "visibility": 0
+            },
+            {
+              "instanceId": "c15",
+              "cardId": "command-center",
+              "incarnation": 1,
+              "visibility": 0
+            }
+          ],
+          "amount": null,
+          "audience": "public"
+        },
+        {
+          "seq": 1,
+          "type": "damage",
+          "actor": "alice",
+          "cards": [
+            {
+              "instanceId": "c14",
+              "cardId": "osha--reluctant-detective",
+              "incarnation": 1,
+              "visibility": 0
+            },
+            {
+              "instanceId": "c15",
+              "cardId": "command-center",
+              "incarnation": 1,
+              "visibility": 0
+            }
+          ],
+          "amount": 4,
+          "audience": "public"
+        },
+        {
+          "seq": 2,
+          "type": "triggered",
+          "actor": "alice",
+          "cards": [
+            {
+              "instanceId": "c14",
+              "cardId": "osha--reluctant-detective",
+              "incarnation": 1,
+              "visibility": 0
+            }
+          ],
+          "amount": null,
+          "audience": "public"
+        },
+        {
+          "seq": 3,
+          "type": "attack-ended",
+          "actor": null,
+          "cards": [
+            {
+              "instanceId": "c14",
+              "cardId": "osha--reluctant-detective",
+              "incarnation": 1,
+              "visibility": 0
+            },
+            {
+              "instanceId": "c15",
+              "cardId": "command-center",
+              "incarnation": 1,
+              "visibility": 0
+            }
+          ],
+          "amount": null,
+          "audience": "public"
+        }
+      ],
+      "timeline": {
+        "version": 1,
+        "sequence": 1,
+        "branch": 0,
+        "openAction": {
+          "id": 1,
+          "start": 0,
+          "actor": "alice",
+          "round": 6,
+          "actionsTaken": 0
+        },
+        "lastAction": null,
+        "parent": 0,
+        "action": {
+          "id": 1,
+          "start": 0,
+          "actor": "alice",
+          "round": 6,
+          "actionsTaken": 0
+        }
+      }
+    },
+    {
+      "sequence": 2,
+      "revision": 2,
+      "requestHash": "ac5d1e1bde24ed5d8d1f84901e1b1c0be9884b7cc050da6215f01b6d98d36624",
+      "actorId": "alice",
+      "commandId": "command-2",
+      "fromRevision": 1,
+      "stateHash": "9edf07574aaec0b3bbf1f0e39067ba24b5f11fa663cb4db1f5f6f02fd2b10601",
+      "inputs": [
+        {
+          "type": "decision",
+          "gameId": "sky-inherit-purge-bolster",
+          "expectedRevision": 1,
+          "playerId": "alice",
+          "decisionId": "d27",
+          "optionId": "o0",
+          "selections": [
+            "c22"
+          ]
+        }
+      ],
+      "facts": [
+        {
+          "seq": 4,
+          "type": "purged",
+          "actor": "alice",
+          "cards": [
+            {
+              "instanceId": "c14",
+              "cardId": "osha--reluctant-detective",
+              "incarnation": 1,
+              "visibility": 0
+            },
+            {
+              "instanceId": "c22",
+              "cardId": "mace-windu--double-whammy",
+              "incarnation": 1,
+              "visibility": 0
+            }
+          ],
+          "amount": 1,
+          "audience": "public"
+        },
+        {
+          "seq": 5,
+          "type": "attached",
+          "actor": "alice",
+          "cards": [
+            {
+              "instanceId": "c28",
+              "cardId": "experience",
+              "incarnation": 1,
+              "visibility": 0
+            },
+            {
+              "instanceId": "c14",
+              "cardId": "osha--reluctant-detective",
+              "incarnation": 1,
+              "visibility": 0
+            }
+          ],
+          "amount": null,
+          "audience": "public"
+        }
+      ],
+      "timeline": {
+        "version": 1,
+        "sequence": 2,
+        "branch": 0,
+        "openAction": null,
+        "lastAction": {
+          "id": 1,
+          "start": 0,
+          "actor": "alice",
+          "round": 6,
+          "actionsTaken": 0
+        },
+        "parent": 1,
+        "action": {
+          "id": 1,
+          "start": 0,
+          "actor": "alice",
+          "round": 6,
+          "actionsTaken": 0
+        }
+      }
+    },
+    {
+      "sequence": 3,
+      "revision": 3,
+      "requestHash": "41e5c18917a024fcb81bb1953c669482c855fd15a10e4efaec991bac14e14670",
+      "actorId": "bob",
+      "commandId": "command-3",
+      "fromRevision": 2,
+      "stateHash": "96f33a0d2ac2132e3de8c49ccc49b361148d2b5cce5c6280320ba4d5feadb083",
+      "inputs": [
+        {
+          "type": "decision",
+          "gameId": "sky-inherit-purge-bolster",
+          "expectedRevision": 2,
+          "playerId": "bob",
+          "decisionId": "d29",
+          "optionId": "o0",
+          "selections": []
+        }
+      ],
+      "facts": [
+        {
+          "seq": 6,
+          "type": "triggered",
+          "actor": "bob",
+          "cards": [
+            {
+              "instanceId": "c23",
+              "cardId": "rose-tico--i-saved-you--dummy",
+              "incarnation": 1,
+              "visibility": 0
+            }
+          ],
+          "amount": null,
+          "audience": "public"
+        },
+        {
+          "seq": 7,
+          "type": "played",
+          "actor": "bob",
+          "cards": [
+            {
+              "instanceId": "c17",
+              "cardId": "battlefield-marine",
+              "incarnation": 1,
+              "visibility": 0
+            }
+          ],
+          "amount": 4,
+          "audience": "public"
+        }
+      ],
+      "timeline": {
+        "version": 1,
+        "sequence": 3,
+        "branch": 0,
+        "openAction": {
+          "id": 3,
+          "start": 2,
+          "actor": "bob",
+          "round": 6,
+          "actionsTaken": 0
+        },
+        "lastAction": {
+          "id": 1,
+          "start": 0,
+          "actor": "alice",
+          "round": 6,
+          "actionsTaken": 0
+        },
+        "parent": 2,
+        "action": {
+          "id": 3,
+          "start": 2,
+          "actor": "bob",
+          "round": 6,
+          "actionsTaken": 0
+        }
+      }
+    },
+    {
+      "sequence": 4,
+      "revision": 4,
+      "requestHash": "3c90af5ae3d4a5791723739f44c6610084720cd5a22f950c11c2648be0b6c88a",
+      "actorId": "bob",
+      "commandId": "command-4",
+      "fromRevision": 3,
+      "stateHash": "a227ce5e03778fb323e14c52afc5e0cebb267f11400394e4b64137bd7ca5127e",
+      "inputs": [
+        {
+          "type": "decision",
+          "gameId": "sky-inherit-purge-bolster",
+          "expectedRevision": 3,
+          "playerId": "bob",
+          "decisionId": "d31",
+          "optionId": "o0",
+          "selections": []
+        }
+      ],
+      "facts": [
+        {
+          "seq": 8,
+          "type": "triggered",
+          "actor": "bob",
+          "cards": [
+            {
+              "instanceId": "c23",
+              "cardId": "rose-tico--i-saved-you--dummy",
+              "incarnation": 1,
+              "visibility": 0
+            }
+          ],
+          "amount": null,
+          "audience": "public"
+        },
+        {
+          "seq": 9,
+          "type": "defeated",
+          "actor": "bob",
+          "cards": [
+            {
+              "instanceId": "c23",
+              "cardId": "rose-tico--i-saved-you--dummy",
+              "incarnation": 1,
+              "visibility": 0
+            }
+          ],
+          "amount": null,
+          "audience": "public"
+        },
+        {
+          "seq": 10,
+          "type": "attached",
+          "actor": "bob",
+          "cards": [
+            {
+              "instanceId": "c33",
+              "cardId": "experience",
+              "incarnation": 1,
+              "visibility": 0
+            },
+            {
+              "instanceId": "c17",
+              "cardId": "battlefield-marine",
+              "incarnation": 1,
+              "visibility": 0
+            }
+          ],
+          "amount": null,
+          "audience": "public"
+        },
+        {
+          "seq": 11,
+          "type": "attached",
+          "actor": "bob",
+          "cards": [
+            {
+              "instanceId": "c34",
+              "cardId": "experience",
+              "incarnation": 1,
+              "visibility": 0
+            },
+            {
+              "instanceId": "c17",
+              "cardId": "battlefield-marine",
+              "incarnation": 1,
+              "visibility": 0
+            }
+          ],
+          "amount": null,
+          "audience": "public"
+        }
+      ],
+      "timeline": {
+        "version": 1,
+        "sequence": 4,
+        "branch": 0,
+        "openAction": null,
+        "lastAction": {
+          "id": 3,
+          "start": 2,
+          "actor": "bob",
+          "round": 6,
+          "actionsTaken": 0
+        },
+        "parent": 3,
+        "action": {
+          "id": 3,
+          "start": 2,
+          "actor": "bob",
+          "round": 6,
+          "actionsTaken": 0
+        }
+      }
+    },
+    {
+      "sequence": 5,
+      "revision": 5,
+      "requestHash": "8562a5442d5a84f08ac694606b429fe5f91cb6d4002b4dc15156ec265c88e579",
+      "actorId": "alice",
+      "commandId": "command-5",
+      "fromRevision": 4,
+      "stateHash": "bf8589901050c6bbf8fdc050b65cc1b4157510d505a26cb1cf22d04156feb724",
+      "inputs": [
+        {
+          "type": "decision",
+          "gameId": "sky-inherit-purge-bolster",
+          "expectedRevision": 4,
+          "playerId": "alice",
+          "decisionId": "d35",
+          "optionId": "o0",
+          "selections": []
+        }
+      ],
+      "facts": [
+        {
+          "seq": 12,
+          "type": "played",
+          "actor": "alice",
+          "cards": [
+            {
+              "instanceId": "c3",
+              "cardId": "bash",
+              "incarnation": 0,
+              "visibility": 0
+            }
+          ],
+          "amount": 3,
+          "audience": "public"
+        }
+      ],
+      "timeline": {
+        "version": 1,
+        "sequence": 5,
+        "branch": 0,
+        "openAction": null,
+        "lastAction": {
+          "id": 5,
+          "start": 4,
+          "actor": "alice",
+          "round": 6,
+          "actionsTaken": 1
+        },
+        "parent": 4,
+        "action": {
+          "id": 5,
+          "start": 4,
+          "actor": "alice",
+          "round": 6,
+          "actionsTaken": 1
+        }
+      }
+    },
+    {
+      "sequence": 6,
+      "revision": 6,
+      "requestHash": "dc87d2a45005efa64833969e407b4bcc73397c8228fe75c9c6a682c2259dd82c",
+      "actorId": "bob",
+      "commandId": "command-6",
+      "fromRevision": 5,
+      "stateHash": "6ceb0d0f4344841566af91a103bf1ddba37bfb509e7337fccb6de0d9d9cac17f",
+      "inputs": [
+        {
+          "type": "decision",
+          "gameId": "sky-inherit-purge-bolster",
+          "expectedRevision": 5,
+          "playerId": "bob",
+          "decisionId": "d36",
+          "optionId": "o0",
+          "selections": []
+        }
+      ],
+      "facts": [
+        {
+          "seq": 13,
+          "type": "attacked",
+          "actor": "bob",
+          "cards": [
+            {
+              "instanceId": "c16",
+              "cardId": "kylo-ren--force-majeure",
+              "incarnation": 2,
+              "visibility": 0
+            },
+            {
+              "instanceId": "c1",
+              "cardId": "command-center",
+              "incarnation": 1,
+              "visibility": 0
+            }
+          ],
+          "amount": null,
+          "audience": "public"
+        }
+      ],
+      "timeline": {
+        "version": 1,
+        "sequence": 6,
+        "branch": 0,
+        "openAction": {
+          "id": 6,
+          "start": 5,
+          "actor": "bob",
+          "round": 6,
+          "actionsTaken": 1
+        },
+        "lastAction": {
+          "id": 5,
+          "start": 4,
+          "actor": "alice",
+          "round": 6,
+          "actionsTaken": 1
+        },
+        "parent": 5,
+        "action": {
+          "id": 6,
+          "start": 5,
+          "actor": "bob",
+          "round": 6,
+          "actionsTaken": 1
+        }
+      }
+    },
+    {
+      "sequence": 7,
+      "revision": 7,
+      "requestHash": "10826e8e7d39f56d9cf56335d94f27dc345271199bcfa758f0735b84040318c1",
+      "actorId": "bob",
+      "commandId": "command-7",
+      "fromRevision": 6,
+      "stateHash": "add6fe36e483292bd03a6151985029b6bce8b8fe0afefbea15714d8f088c03d5",
+      "inputs": [
+        {
+          "type": "decision",
+          "gameId": "sky-inherit-purge-bolster",
+          "expectedRevision": 6,
+          "playerId": "bob",
+          "decisionId": "d38",
+          "optionId": "o1",
+          "selections": []
+        }
+      ],
+      "facts": [
+        {
+          "seq": 14,
+          "type": "mode-chosen",
+          "actor": "bob",
+          "cards": [
+            {
+              "instanceId": "c16",
+              "cardId": "kylo-ren--force-majeure",
+              "incarnation": 2,
+              "visibility": 0
+            }
+          ],
+          "amount": null,
+          "audience": "public",
+          "mode": "remaining-hp"
+        },
+        {
+          "seq": 15,
+          "type": "damage",
+          "actor": "bob",
+          "cards": [
+            {
+              "instanceId": "c16",
+              "cardId": "kylo-ren--force-majeure",
+              "incarnation": 2,
+              "visibility": 0
+            },
+            {
+              "instanceId": "c1",
+              "cardId": "command-center",
+              "incarnation": 1,
+              "visibility": 0
+            }
+          ],
+          "amount": 7,
+          "audience": "public"
+        },
+        {
+          "seq": 16,
+          "type": "attack-ended",
+          "actor": null,
+          "cards": [
+            {
+              "instanceId": "c16",
+              "cardId": "kylo-ren--force-majeure",
+              "incarnation": 2,
+              "visibility": 0
+            },
+            {
+              "instanceId": "c1",
+              "cardId": "command-center",
+              "incarnation": 1,
+              "visibility": 0
+            }
+          ],
+          "amount": null,
+          "audience": "public"
+        }
+      ],
+      "timeline": {
+        "version": 1,
+        "sequence": 7,
+        "branch": 0,
+        "openAction": null,
+        "lastAction": {
+          "id": 6,
+          "start": 5,
+          "actor": "bob",
+          "round": 6,
+          "actionsTaken": 1
+        },
+        "parent": 6,
+        "action": {
+          "id": 6,
+          "start": 5,
+          "actor": "bob",
+          "round": 6,
+          "actionsTaken": 1
+        }
+      }
+    },
+    {
+      "sequence": 8,
+      "revision": 8,
+      "requestHash": "b2d5323a26a8814eabb46c07602bf3dd30506da10843310d661e4adb57797025",
+      "actorId": "alice",
+      "commandId": "command-8",
+      "fromRevision": 7,
+      "stateHash": "5d076bf2959c71b88a3513c03107d81c0679fdb203b680a3fe6dcafb4af7462c",
+      "inputs": [
+        {
+          "type": "decision",
+          "gameId": "sky-inherit-purge-bolster",
+          "expectedRevision": 7,
+          "playerId": "alice",
+          "decisionId": "d39",
+          "optionId": "o1",
+          "selections": []
+        }
+      ],
+      "facts": [
+        {
+          "seq": 17,
+          "type": "ability-used",
+          "actor": "alice",
+          "cards": [
+            {
+              "instanceId": "c2",
+              "cardId": "rey--all-the-jedi",
+              "incarnation": 1,
+              "visibility": 0
+            }
+          ],
+          "amount": null,
+          "audience": "public"
+        },
+        {
+          "seq": 18,
+          "type": "deployed",
+          "actor": "alice",
+          "cards": [
+            {
+              "instanceId": "c2",
+              "cardId": "rey--all-the-jedi",
+              "incarnation": 2,
+              "visibility": 0
+            }
+          ],
+          "amount": null,
+          "audience": "public"
+        },
+        {
+          "seq": 19,
+          "type": "triggered",
+          "actor": "alice",
+          "cards": [
+            {
+              "instanceId": "c2",
+              "cardId": "rey--all-the-jedi",
+              "incarnation": 2,
+              "visibility": 0
+            }
+          ],
+          "amount": null,
+          "audience": "public"
+        }
+      ],
+      "timeline": {
+        "version": 1,
+        "sequence": 8,
+        "branch": 0,
+        "openAction": {
+          "id": 8,
+          "start": 7,
+          "actor": "alice",
+          "round": 6,
+          "actionsTaken": 2
+        },
+        "lastAction": {
+          "id": 6,
+          "start": 5,
+          "actor": "bob",
+          "round": 6,
+          "actionsTaken": 1
+        },
+        "parent": 7,
+        "action": {
+          "id": 8,
+          "start": 7,
+          "actor": "alice",
+          "round": 6,
+          "actionsTaken": 2
+        }
+      }
+    },
+    {
+      "sequence": 9,
+      "revision": 9,
+      "requestHash": "0c97e99f1da8dc4b985c41274d1c6dac9bb02ad237b24f1a5ab5bc0d53f15cd0",
+      "actorId": "alice",
+      "commandId": "command-9",
+      "fromRevision": 8,
+      "stateHash": "c19af003039370ba5c494808f1fdf8de5a393576a0312a55adec9f9fcedc4b43",
+      "inputs": [
+        {
+          "type": "decision",
+          "gameId": "sky-inherit-purge-bolster",
+          "expectedRevision": 8,
+          "playerId": "alice",
+          "decisionId": "d41",
+          "optionId": "o0",
+          "selections": [
+            "c12"
+          ]
+        }
+      ],
+      "facts": [
+        {
+          "seq": 20,
+          "type": "purged",
+          "actor": "alice",
+          "cards": [
+            {
+              "instanceId": "c2",
+              "cardId": "rey--all-the-jedi",
+              "incarnation": 2,
+              "visibility": 0
+            },
+            {
+              "instanceId": "c12",
+              "cardId": "luke-skywalker--like-my-father-before-me",
+              "incarnation": 1,
+              "visibility": 0
+            }
+          ],
+          "amount": 1,
+          "audience": "public"
+        },
+        {
+          "seq": 21,
+          "type": "triggered",
+          "actor": "alice",
+          "cards": [
+            {
+              "instanceId": "c2",
+              "cardId": "rey--all-the-jedi",
+              "incarnation": 2,
+              "visibility": 0
+            }
+          ],
+          "amount": null,
+          "audience": "public"
+        }
+      ],
+      "timeline": {
+        "version": 1,
+        "sequence": 9,
+        "branch": 0,
+        "openAction": {
+          "id": 8,
+          "start": 7,
+          "actor": "alice",
+          "round": 6,
+          "actionsTaken": 2
+        },
+        "lastAction": {
+          "id": 6,
+          "start": 5,
+          "actor": "bob",
+          "round": 6,
+          "actionsTaken": 1
+        },
+        "parent": 8,
+        "action": {
+          "id": 8,
+          "start": 7,
+          "actor": "alice",
+          "round": 6,
+          "actionsTaken": 2
+        }
+      }
+    },
+    {
+      "sequence": 10,
+      "revision": 10,
+      "requestHash": "7e0723bee05b90282074f1c8708c1a20222bf93615ceea31e0ca31354eb7bab4",
+      "actorId": "alice",
+      "commandId": "command-10",
+      "fromRevision": 9,
+      "stateHash": "f6437f315284041059ff481767b26e395bc36af94b1306979afc9bfcdbb8938a",
+      "inputs": [
+        {
+          "type": "decision",
+          "gameId": "sky-inherit-purge-bolster",
+          "expectedRevision": 9,
+          "playerId": "alice",
+          "decisionId": "d44",
+          "optionId": "o0",
+          "selections": [
+            "c13"
+          ]
+        }
+      ],
+      "facts": [
+        {
+          "seq": 22,
+          "type": "purged",
+          "actor": "alice",
+          "cards": [
+            {
+              "instanceId": "c2",
+              "cardId": "rey--all-the-jedi",
+              "incarnation": 2,
+              "visibility": 0
+            },
+            {
+              "instanceId": "c13",
+              "cardId": "mace-windu--double-whammy",
+              "incarnation": 1,
+              "visibility": 0
+            }
+          ],
+          "amount": 1,
+          "audience": "public"
+        }
+      ],
+      "timeline": {
+        "version": 1,
+        "sequence": 10,
+        "branch": 0,
+        "openAction": {
+          "id": 8,
+          "start": 7,
+          "actor": "alice",
+          "round": 6,
+          "actionsTaken": 2
+        },
+        "lastAction": {
+          "id": 6,
+          "start": 5,
+          "actor": "bob",
+          "round": 6,
+          "actionsTaken": 1
+        },
+        "parent": 9,
+        "action": {
+          "id": 8,
+          "start": 7,
+          "actor": "alice",
+          "round": 6,
+          "actionsTaken": 2
+        }
+      }
+    },
+    {
+      "sequence": 11,
+      "revision": 11,
+      "requestHash": "73af07f7787e939c6f193f04f96819979b0183ea1982a968f57cd31f04c1030e",
+      "actorId": "alice",
+      "commandId": "command-11",
+      "fromRevision": 10,
+      "stateHash": "12f041f1af2883abcd5f0ad3a034dd492cc6a339f7e5cb25a524b1e881fb6b0a",
+      "inputs": [
+        {
+          "type": "decision",
+          "gameId": "sky-inherit-purge-bolster",
+          "expectedRevision": 10,
+          "playerId": "alice",
+          "decisionId": "d45",
+          "optionId": "o1",
+          "selections": []
+        }
+      ],
+      "facts": [
+        {
+          "seq": 23,
+          "type": "defeated",
+          "actor": "bob",
+          "cards": [
+            {
+              "instanceId": "c17",
+              "cardId": "battlefield-marine",
+              "incarnation": 1,
+              "visibility": 0
+            }
+          ],
+          "amount": null,
+          "audience": "public"
+        },
+        {
+          "seq": 24,
+          "type": "defeated",
+          "actor": "bob",
+          "cards": [
+            {
+              "instanceId": "c33",
+              "cardId": "experience",
+              "incarnation": 1,
+              "visibility": 0
+            }
+          ],
+          "amount": null,
+          "audience": "public"
+        },
+        {
+          "seq": 25,
+          "type": "defeated",
+          "actor": "bob",
+          "cards": [
+            {
+              "instanceId": "c34",
+              "cardId": "experience",
+              "incarnation": 1,
+              "visibility": 0
+            }
+          ],
+          "amount": null,
+          "audience": "public"
+        }
+      ],
+      "timeline": {
+        "version": 1,
+        "sequence": 11,
+        "branch": 0,
+        "openAction": null,
+        "lastAction": {
+          "id": 8,
+          "start": 7,
+          "actor": "alice",
+          "round": 6,
+          "actionsTaken": 2
+        },
+        "parent": 10,
+        "action": {
+          "id": 8,
+          "start": 7,
+          "actor": "alice",
+          "round": 6,
+          "actionsTaken": 2
+        }
+      }
+    }
+  ],
+  "summary": null
+}

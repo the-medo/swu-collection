@@ -59,6 +59,7 @@ function readTraits(
 ): readonly string[] {
   const current = state.cards[ref.instanceId];
   const card = current?.incarnation === ref.incarnation ? current : undefined;
+  if (card?.zone === 'purged') return cardPrintedTraits(state, ref);
   const departed = state.departedUnits.find(
     entry =>
       entry.reference.instanceId === ref.instanceId &&

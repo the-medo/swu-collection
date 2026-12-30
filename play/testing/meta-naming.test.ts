@@ -1,4 +1,5 @@
 import ic27Catalog from '../cards/ic27/catalog.json';
+import skyCatalog from '../cards/sky/catalog.json';
 import { expect, test } from 'bun:test';
 import { bundledCatalog } from '../cards/catalog.ts';
 const cardTitles = bundledCatalog.data.titles;
@@ -81,6 +82,7 @@ test('naming pins official full titles separately from supported behavior and ig
     Object.fromEntries([
       ...Object.entries(catalog).map(([id, c]) => [id, (c as { title: string }).title]),
       ...ic27Catalog.map(c => [c.cardId, c.title]),
+      ...skyCatalog.map(c => [c.cardId, c.title]),
     ]),
   );
   expect(cardTitle('no-glory--only-results')).toBe('No Glory, Only Results');

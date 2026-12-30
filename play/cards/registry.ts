@@ -1,3 +1,36 @@
+import { skyKyloRenForceMajeure } from './sky/kylo-ren--force-majeure.ts';
+import { skyReyAllTheJedi } from './sky/rey--all-the-jedi.ts';
+import { skyTombOfBane } from './sky/tomb-of-bane.ts';
+import { skyCovenEnclave } from './sky/coven-enclave.ts';
+import { skyTheImperialPalace } from './sky/the-imperial-palace.ts';
+import { skyCaretakerVillage } from './sky/caretaker-village.ts';
+import { skyGroguChildOfTwoWorlds } from './sky/grogu--child-of-two-worlds.ts';
+import { skyThrawnSLegionnaire } from './sky/thrawn-s-legionnaire.ts';
+import { skyAlbrekhSithAlchemist } from './sky/albrekh--sith-alchemist.ts';
+import { skySupportingUaTt } from './sky/supporting-ua-tt.ts';
+import { skyKyloRenSLightsaberWatchYourFingers } from './sky/kylo-ren-s-lightsaber--watch-your-fingers.ts';
+import { skyAnakinSkywalkerSmallFry } from './sky/anakin-skywalker--small-fry.ts';
+import { skyLukeSkywalkerLikeMyFatherBeforeMe } from './sky/luke-skywalker--like-my-father-before-me.ts';
+import { skyTrudgenTrophyCollector } from './sky/trudgen--trophy-collector.ts';
+import { skyGeneralHuxMaliciousCompliance } from './sky/general-hux--malicious-compliance.ts';
+import { skyNightBuzzardFloatingDungeon } from './sky/night-buzzard--floating-dungeon.ts';
+import { skyShmiSkywalkerDonTLookBack } from './sky/shmi-skywalker--don-t-look-back.ts';
+import { skyRoseTicoISavedYouDummy } from './sky/rose-tico--i-saved-you--dummy.ts';
+import { skyBash } from './sky/bash.ts';
+import { skyDarthVaderFueledByHate } from './sky/darth-vader--fueled-by-hate.ts';
+import { skyAnakinSkywalkerIMTakingHimNow } from './sky/anakin-skywalker--i-m-taking-him-now.ts';
+import { skyAdiGalliaRise } from './sky/adi-gallia--rise.ts';
+import { skyMaceWinduDoubleWhammy } from './sky/mace-windu--double-whammy.ts';
+import { skyTheSkywalkerLightsaberLegacyIgnited } from './sky/the-skywalker-lightsaber--legacy-ignited.ts';
+import { skyShuMaiCommerceGuildPresidente } from './sky/shu-mai--commerce-guild-presidente.ts';
+import { skyAdmiralOzzelInTheHotSeat } from './sky/admiral-ozzel--in-the-hot-seat.ts';
+import { skyAaylaSecuraLetItGuideYou } from './sky/aayla-secura--let-it-guide-you.ts';
+import { skyEzraBridgerFollowTheLight } from './sky/ezra-bridger--follow-the-light.ts';
+import { skyLukeSkywalkerSeeYouAroundKid } from './sky/luke-skywalker--see-you-around--kid.ts';
+import { skyLeiaOrganaStrongInTheForce } from './sky/leia-organa--strong-in-the-force.ts';
+import { skyLeiaSLightsaberFinishMyJourney } from './sky/leia-s-lightsaber--finish-my-journey.ts';
+import { skyKyloRenSHelmetReforged } from './sky/kylo-ren-s-helmet--reforged.ts';
+import { skyOshaReluctantDetective } from './sky/osha--reluctant-detective.ts';
 import { additions } from './release-1.6.ts';
 import { earlyComplete97ThLegionKeepingThePeaceOnSullust } from './sor/97th-legion--keeping-the-peace-on-sullust.ts';
 import { earlyCompleteAdmiralPiettCaptainOfTheExecutor } from './sor/admiral-piett--captain-of-the-executor.ts';
@@ -5026,6 +5059,41 @@ definitions.push(
   ic27AdmiralHoldoWeAreTheSpark,
 );
 definitions.push(...additions);
+definitions.push(
+  skyKyloRenForceMajeure,
+  skyReyAllTheJedi,
+  skyTombOfBane,
+  skyCovenEnclave,
+  skyTheImperialPalace,
+  skyCaretakerVillage,
+  skyGroguChildOfTwoWorlds,
+  skyThrawnSLegionnaire,
+  skyAlbrekhSithAlchemist,
+  skySupportingUaTt,
+  skyKyloRenSLightsaberWatchYourFingers,
+  skyAnakinSkywalkerSmallFry,
+  skyLukeSkywalkerLikeMyFatherBeforeMe,
+  skyTrudgenTrophyCollector,
+  skyGeneralHuxMaliciousCompliance,
+  skyNightBuzzardFloatingDungeon,
+  skyShmiSkywalkerDonTLookBack,
+  skyRoseTicoISavedYouDummy,
+  skyBash,
+  skyDarthVaderFueledByHate,
+  skyAnakinSkywalkerIMTakingHimNow,
+  skyAdiGalliaRise,
+  skyMaceWinduDoubleWhammy,
+  skyTheSkywalkerLightsaberLegacyIgnited,
+  skyShuMaiCommerceGuildPresidente,
+  skyAdmiralOzzelInTheHotSeat,
+  skyAaylaSecuraLetItGuideYou,
+  skyEzraBridgerFollowTheLight,
+  skyLukeSkywalkerSeeYouAroundKid,
+  skyLeiaOrganaStrongInTheForce,
+  skyLeiaSLightsaberFinishMyJourney,
+  skyKyloRenSHelmetReforged,
+  skyOshaReluctantDetective,
+);
 freeze(definitions);
 const registry = new Map(definitions.map(card => [card.cardId, card]));
 if (registry.size !== definitions.length) throw new Error('Duplicate Crossfire card definition');

@@ -96,7 +96,7 @@ export function GameCard({
       }[face.cardId]
     : undefined;
   const hp = face?.hp != null ? face.hp - card.damage : null;
-  const label = `${face?.name ?? 'Face-down resource'}, copy ${copy}${card.zone === 'captured' ? ', captured' : card.exhausted ? ', exhausted' : ', ready'}${card.damage ? `, ${card.damage} damage` : ''}${isUnit && face.sentinel ? ', Sentinel active' : ''}${available ? (targeting ? ', legal target' : ', action available') : ''}${face?.notes?.length ? `, Named: ${face.notes.join(', ')}` : ''}${face?.warnings?.length ? `, ${face.warnings.join(' ')}` : ''}`;
+  const label = `${face?.name ?? 'Face-down resource'}, copy ${copy}${card.zone === 'purged' ? ', permanently removed, inspect card' : card.zone === 'captured' ? ', captured' : card.exhausted ? ', exhausted' : ', ready'}${card.damage ? `, ${card.damage} damage` : ''}${isUnit && face.sentinel ? ', Sentinel active' : ''}${available ? (targeting ? ', legal target' : ', action available') : ''}${face?.notes?.length ? `, Named: ${face.notes.join(', ')}` : ''}${face?.warnings?.length ? `, ${face.warnings.join(' ')}` : ''}`;
   const content = (
     <Popover
       open={!!menu}
@@ -237,7 +237,7 @@ export function GameCard({
             >
               <FaceImage face={face} className="max-h-[65dvh] w-full" />
               <p className="mt-2 text-center text-xs">
-                {card.exhausted ? 'Exhausted' : 'Ready'}
+                {card.zone === 'purged' ? 'Purged' : card.exhausted ? 'Exhausted' : 'Ready'}
                 {combat && hp !== null ? ` · ${hp} / ${face.hp} HP` : ''} · Press I to inspect
               </p>
             </HoverCardContent>

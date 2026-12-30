@@ -88,7 +88,10 @@ export function BoardPosition({
   const [highlighted, highlight] = useState<string[]>([]);
   const [inspected, inspect] = useState<string | null>(null);
   const deckInspection = useCardInspection(view.privateDeckTop?.id ?? null, inspect);
-  const [pile, setPile] = useState<{ player: string; zone: 'resources' | 'discard' } | null>(null);
+  const [pile, setPile] = useState<{
+    player: string;
+    zone: 'resources' | 'discard' | 'purged';
+  } | null>(null);
   const board = useRef<HTMLDivElement>(null);
   const logTitle = useId();
   const [hiddenChoice, hideChoice] = useState<string | null>(null);
@@ -237,7 +240,8 @@ export function BoardPosition({
             : undefined
         }
         onSelect={id => {
-          if (resourceBack && !view.decision?.selection?.cards.includes(id) && !action)
+          if (card.zone === 'purged') inspect(id);
+          else if (resourceBack && !view.decision?.selection?.cards.includes(id) && !action)
             setPile({ player: card.controller, zone: 'resources' });
           else if (!readOnly) apply(pressCard(view, interaction, id, pending));
         }}
@@ -250,6 +254,18 @@ export function BoardPosition({
     const inspected = view.decision?.inspectedCards.find(c => c.id === id);
     if (card) {
       if (pile && card.zone === pile.zone && card.controller === pile.player) return null;
+      if (card.zone === 'discard' && view.decision?.effect === 'purge')
+        return (
+          <div
+            className="cf-purge-choice"
+            key={id}
+            role="group"
+            aria-label={card.owner === seat ? 'Your discard' : 'Their discard'}
+          >
+            {renderCard(card, false)}
+            <span>{card.owner === seat ? 'Your discard' : 'Their discard'}</span>
+          </div>
+        );
       return renderCard({ ...card, face: card.face ?? inspected?.face ?? null }, false);
     }
     if (!inspected) return null;
@@ -457,6 +473,8 @@ export function BoardPosition({
     const info = view.players.find(p => p.id === player)!;
     const hand = view.cards.filter(c => c.zone === 'hand' && c.controller === player);
     const discard = view.cards.filter(c => c.zone === 'discard' && c.owner === player);
+    const purged = view.cards.filter(c => c.zone === 'purged' && c.owner === player);
+    const removed = purged.at(-1)?.face;
     const resources = view.cards.filter(
       c => c.zone === 'resources' && c.controller === player && c.face?.kind !== 'player-token',
     );
@@ -468,19 +486,40 @@ export function BoardPosition({
         className={`cf-player-rail ${player === upper ? 'cf-opponent' : 'cf-own'}`}
         aria-label={`${label(player)} player area`}
       >
-        <div className="cf-supplies">
-          <button
-            className="cf-pile"
-            onClick={() => setPile({ player, zone: 'discard' })}
-            aria-label={`${label(player)} discard · ${discard.length} cards`}
-          >
-            <span className="cf-pile-art">
-              {top?.face ? <FaceImage face={top.face} className="h-full w-full" /> : <Layers />}
-            </span>
-            <span>
-              Discard <b>{discard.length}</b>
-            </span>
-          </button>
+        <div className="cf-supplies" data-purged={!!removed}>
+          <div className="cf-discard-column">
+            <button
+              className="cf-pile"
+              aria-haspopup="dialog"
+              data-available={discard.some(c => available.includes(c.id))}
+              onClick={() => setPile({ player, zone: 'discard' })}
+              aria-label={`${label(player)} discard · ${discard.length} cards`}
+            >
+              <span className="cf-pile-art">
+                {top?.face ? <FaceImage face={top.face} className="h-full w-full" /> : <Layers />}
+              </span>
+              <span>
+                Discard <b>{discard.length}</b>
+              </span>
+            </button>
+            {removed && (
+              <button
+                type="button"
+                className="cf-pile cf-purge"
+                aria-haspopup="dialog"
+                onClick={() => setPile({ player, zone: 'purged' })}
+                aria-label={`${label(player)} purged · ${purged.length} cards`}
+                title="Inspect cards permanently removed from the game"
+              >
+                <span className="cf-purge-art">
+                  <FaceImage face={removed} className="cf-purge-face" />
+                </span>
+                <span>
+                  Purged <b>{purged.length}</b>
+                </span>
+              </button>
+            )}
+          </div>
           <button
             className="cf-pile"
             disabled={!deckTop}
@@ -534,7 +573,18 @@ export function BoardPosition({
           <span className="cf-rail-name" title={label(player)}>
             {label(player)}
           </span>
-          <small>{info.handCount} cards in hand</small>
+          <small>
+            {info.handCount} cards in hand
+            {info.blankNextEvent && (
+              <span
+                className="cf-event-warning"
+                role="status"
+                title="The next event this player plays this round loses all abilities."
+              >
+                Next event blank
+              </span>
+            )}
+          </small>
           {!readOnly && connection && player === seat && typeof info.handRevealed === 'boolean' && (
             <label
               className="cf-hand-reveal"
@@ -791,8 +841,9 @@ export function BoardPosition({
                 {pile ? `${label(pile.player)} · ${words(pile.zone)}` : 'Cards'}
               </DialogTitle>
               <DialogDescription>
-                Click an available card to use it. Right-click, hold for 1 second, or press I to
-                inspect.
+                {pile?.zone === 'purged'
+                  ? 'These cards are permanently removed from the game. Select a card to inspect it.'
+                  : 'Click an available card to use it. Right-click, hold for 1 second, or press I to inspect.'}
               </DialogDescription>
             </DialogHeader>
             <div className="cf-pile-cards">
@@ -802,7 +853,7 @@ export function BoardPosition({
                     c =>
                       c.zone === pile.zone &&
                       c.face?.kind !== 'player-token' &&
-                      (pile.zone === 'discard' ? c.owner : c.controller) === pile.player,
+                      (pile.zone === 'resources' ? c.controller : c.owner) === pile.player,
                   )
                   .map(c => renderCard(c, false))}
             </div>

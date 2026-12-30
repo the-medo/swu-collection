@@ -1,6 +1,7 @@
 export type Aspect = 'Vigilance' | 'Command' | 'Aggression' | 'Cunning' | 'Heroism' | 'Villainy';
 export type Arena = 'ground' | 'space';
 export type CardFilter = {
+  sharesFriendlyLeaderName?: boolean;
   anyOf?: readonly CardFilter[];
   withoutAspects?: readonly Aspect[];
   costEquals?: NumericValue;
@@ -239,6 +240,7 @@ export type SimpleAbilities = Pick<
   | 'piloting'
   | 'exploit'
   | 'raid'
+  | 'bolster'
   | 'restore'
   | 'firstCombatDamage'
   | 'defenderCombatFirst'
@@ -246,6 +248,7 @@ export type SimpleAbilities = Pick<
   | 'enemyAbilityImmunity'
   | 'cannotReady'
   | 'cannotAttack'
+  | 'cannotAttackBases'
   | 'attackBothArenas'
   | 'attackTwoUnits'
   | 'friendlyUnitsEnterReady'
@@ -394,6 +397,16 @@ export type UnitOperation =
 // The initial effect vocabulary is deliberately small. New mechanics add typed
 // execution frames and conformance cases, never callbacks captured in live state.
 export type CardEffect =
+  | { kind: 'purge'; effects: readonly CardEffect[] }
+  | {
+      kind: 'inherit';
+      trait: string;
+      another?: boolean;
+      repeat?: boolean;
+      effects: readonly CardEffect[];
+    }
+  | { kind: 'use-inherited-abilities'; timing: 'played' | 'attack' }
+  | { kind: 'blank-next-event'; player: 'enemy' }
   | { kind: 'player-order'; self: readonly CardEffect[]; enemy: readonly CardEffect[] }
   | { kind: 'heal-bases'; amount: number; except?: string }
   | {
@@ -610,6 +623,7 @@ export type CardEffect =
   | { kind: 'plot-play' }
   | {
       kind: 'next-play';
+      copyOf?: string;
       uses?: number;
       discountIfSharesKeyword?: boolean;
       using?: 'plot' | 'smuggle';
@@ -1009,6 +1023,9 @@ export type ActionDefinition = {
   effects: readonly CardEffect[];
 };
 export type Abilities = {
+  bolster?: number;
+  friendlyAttackUsingRemainingHp?: boolean;
+  defendUsingRemainingHp?: boolean;
   enemyEventPlayDamage?: number;
   blankLeadersExceptEpic?: boolean;
   captureReplacement?: readonly CardEffect[];
@@ -1206,6 +1223,7 @@ export type TriggerDefinition = {
     | 'friendly-created'
     | 'friendly-entered'
     | 'host-combat-ended'
+    | 'combat-ended'
     | 'attached'
     | 'host-readied'
     | 'detached'

@@ -5,6 +5,7 @@ export const dedraMeeroNotWastingTime = {
   cardId: 'dedra-meero--not-wasting-time',
   name: 'Dedra Meero, Not Wasting Time',
   kind: 'leader',
+  unique: true,
   printedCost: 4,
   aspects: ['Aggression', 'Villainy'],
   traits: ['Imperial', 'Official'],

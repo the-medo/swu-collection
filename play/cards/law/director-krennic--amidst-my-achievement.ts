@@ -3,6 +3,7 @@ export const directorKrennic = {
   cardId: 'director-krennic--amidst-my-achievement',
   name: 'Director Krennic, Amidst My Achievement',
   kind: 'leader',
+  unique: true,
   printedCost: 7,
   aspects: ['Command', 'Villainy'],
   traits: ['Imperial', 'Official'],

@@ -51,6 +51,6 @@ export function inspectionCards(view: GameView, selected: string | null): Inspec
       else if (child.capturedBy === id) add(child.id, 'Captured');
     }
   }
-  add(root);
+  add(root, visible.get(root)?.zone === 'purged' ? 'Purged' : undefined);
   return result;
 }

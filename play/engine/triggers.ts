@@ -20,6 +20,30 @@ export function triggerDefinitions(
   origins?: readonly AbilityOrigin[],
 ): readonly TriggerDefinition[] {
   const abilities = origins ? abilitiesFrom(state, origins) : activeAbilities(state, card);
+  const bolster: TriggerDefinition[] = abilities.bolster
+    ? [
+        {
+          id: 'bolster',
+          timing: 'friendly-entered',
+          excludeSelf: true,
+          optional: true,
+          effects: [
+            {
+              kind: 'on-unit',
+              target: 'source',
+              operation: { kind: 'defeat' },
+              ifYouDo: [
+                {
+                  kind: 'on-unit',
+                  target: 'subject',
+                  operation: { kind: 'give-token', token: 'experience', count: abilities.bolster },
+                },
+              ],
+            },
+          ],
+        },
+      ]
+    : [];
   const plot: TriggerDefinition[] =
     card.zone === 'resources' && abilities.keywords?.includes('Plot')
       ? [{ id: 'plot', timing: 'leader-deployed', effects: [{ kind: 'plot-play' }] }]
@@ -71,6 +95,7 @@ export function triggerDefinitions(
     ...shielded,
     ...support,
     ...restore,
+    ...bolster,
     ...saboteur,
   ];
 }
@@ -220,6 +245,11 @@ function triggerUseKey(state: GameState, trigger: Trigger, ability: TriggerDefin
   ]);
 }
 export function triggerAvailable(state: GameState, trigger: Trigger) {
+  if (trigger.abilityId === 'bolster') {
+    const unit = state.cards[trigger.source.instanceId];
+    if (!unit || unit.incarnation !== trigger.source.incarnation || !isUnit(state, unit))
+      return false;
+  }
   const ability = triggerDefinitions(state, trigger.source, trigger.abilities).find(
     a => a.id === trigger.abilityId,
   );

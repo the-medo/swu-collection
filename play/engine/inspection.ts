@@ -2,6 +2,7 @@ import { instanceDefinition } from './instance-definition.ts';
 import { smuggleOptions } from './smuggle.ts';
 import type { CatalogContext } from '../cards/catalog.ts';
 import { matchingUnits } from './targets.ts';
+import { matchingInPlayCards } from './in-play.ts';
 import { contextController } from './bindings.ts';
 import { activeAbilities } from './abilities.ts';
 import { numericValue } from './values.ts';
@@ -57,6 +58,13 @@ export function matchesCard(
         printedCost(state, ref) <= numericValue(state, context, filter.costAtMost))) &&
     (!filter.withoutTrait || !cardTraits(state, ref).includes(filter.withoutTrait)) &&
     (!filter.notName || cardPrintedTitle(state, ref) !== filter.notName) &&
+    (!filter.sharesFriendlyLeaderName ||
+      matchingInPlayCards(
+        state,
+        contextController(context),
+        { controller: 'friendly', roles: ['leader'] },
+        context,
+      ).some(leader => cardPrintedTitle(state, leader) === cardPrintedTitle(state, ref))) &&
     (!filter.sharesFriendlyUnitAspect ||
       matchingUnits(state, contextController(context), { controller: 'friendly' }, context).some(
         unit => cardAspects(state, unit).some(a => cardAspects(state, ref).includes(a)),

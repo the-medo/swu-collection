@@ -78,6 +78,9 @@ import {
   combatAmount,
   inCombat,
   combatOrderIntents,
+  attackerDealsFirst,
+  combatStatChoice,
+  multiDefenderOrder,
   attackDefenders,
   type Attack,
 } from './combat.ts';
@@ -197,6 +200,7 @@ import type {
 import { collectRegroupEffects, scheduleRegroup } from './delayed.ts';
 import { finishSearch, randomBounds, searchOwner } from './search.ts';
 import { actionIntents, frameIntents, decisionContext, frameSelection } from './actions.ts';
+import { purgeCards, useInheritedAbilities } from './purge.ts';
 import {
   arenaSources,
   declaredTriggerObservers,
@@ -238,6 +242,7 @@ function endGame(
   source?: CardInstance,
 ) {
   state.phase = 'ended';
+  for (const id of state.seats) delete state.players[id]!.blankNextEvent;
   state.result = { winner, reason };
   state.attacks = [];
   state.delayedEffects = [];
@@ -663,6 +668,18 @@ function draw(state: GameState, players: string[], amount: number, regroup = fal
   dealDamage(state, missing, null);
 }
 
+function defenseEndingSources(state: GameState, attack: Attack) {
+  if (!supportsEngine('1.6.0', state.versions.engine)) return [];
+  return attackDefenders(attack).flatMap(ref => {
+    const unit = instance(state, ref.instanceId);
+    if (!inCombat(state, attack, unit, ref)) return [];
+    const origins = abilityOrigins(state, unit);
+    return triggerDefinitions(state, unit, origins).some(t => t.timing === 'combat-ended')
+      ? [{ source: structuredClone(unit), origins }]
+      : [];
+  });
+}
+
 function attackingAssignments(state: GameState, attack: Attack, defenderRef = attack.defender) {
   const attacker = instance(state, attack.attacker.instanceId),
     defender = instance(state, defenderRef.instanceId);
@@ -1075,7 +1092,9 @@ function playFromZone(
         source =>
           source.controller !== actor && effectiveAbilities(state, source).blankFirstEnemyEvent,
       );
-    if (!namedAbilityLoss(state, playedSource) && !blanked)
+    const blankNext = state.players[actor]!.blankNextEvent;
+    delete state.players[actor]!.blankNextEvent;
+    if (!namedAbilityLoss(state, playedSource) && !blanked && !blankNext)
       state.execution.frames.unshift(...effectFrames(actor, playedSource, definition.effects));
   } else if (definition.kind === 'upgrade' || intent.piloting) {
     if (!intent.target || (definition.kind === 'upgrade' && definition.token))
@@ -1316,6 +1335,14 @@ function applyEffect(
   }
   const target = intent?.kind === 'target' ? instance(state, intent.card) : null;
   switch (effect.kind) {
+    case 'inherit':
+    case 'purge':
+      purgeCards(state, frame, effect, selections);
+      maintenance(state, [], [], playerId);
+      break;
+    case 'use-inherited-abilities':
+      useInheritedAbilities(state, frame, effect.timing);
+      break;
     case 'player-order': {
       const ordered =
         state.activePlayer === playerId
@@ -1634,7 +1661,13 @@ function applyEffect(
           phase: state.phase,
         });
       break;
-    case 'next-play':
+    case 'blank-next-event':
+      // Multiple instructions referring to the next event all expire with that play.
+      state.players[opponent(state, playerId)]!.blankNextEvent = true;
+      break;
+    case 'next-play': {
+      const copyOf = effect.copyOf && boundReference(frame, effect.copyOf, state);
+      if (effect.copyOf && !copyOf) break;
       if (state.phase === 'action' || state.phase === 'regroup')
         state.playModifiers.push({
           id: allocateId(state, 'p'),
@@ -1642,6 +1675,7 @@ function applyEffect(
           playerId,
           filter: structuredClone(effect.filter),
           discount: numericValue(state, frame, effect.discount ?? 0),
+          ...(copyOf ? { copyOf: copyOf.cardId } : {}),
           ...(effect.uses ? { remainingUses: effect.uses } : {}),
           ...(frame.values?.['bounty-context'] !== undefined
             ? { bounty: frame.values['bounty-context'] }
@@ -1656,6 +1690,7 @@ function applyEffect(
           phase: state.phase,
         });
       break;
+    }
     case 'play-card':
       if (intent?.kind === 'play') {
         const playedHost = intent.target ? reference(instance(state, intent.target)) : undefined;
@@ -4436,7 +4471,7 @@ export function settle(state: GameState): void {
       );
       break;
     }
-    if (frame.kind === 'combat-order') {
+    if (frame.kind === 'combat-order' || frame.kind === 'combat-stat') {
       prompt(state, frame, frame.playerId, 'effect');
       break;
     }
@@ -4816,6 +4851,8 @@ export function settle(state: GameState): void {
           frame.effect.kind === 'look-deck' ||
           frame.effect.kind === 'heal-own-base' ||
           frame.effect.kind === 'next-play' ||
+          frame.effect.kind === 'use-inherited-abilities' ||
+          frame.effect.kind === 'blank-next-event' ||
           frame.effect.kind === 'grant-keyword-until-source-leaves' ||
           frame.effect.kind === 'phase-play-cost' ||
           frame.effect.kind === 'damage-defender' ||
@@ -4922,6 +4959,7 @@ export function settle(state: GameState): void {
         state.execution.pendingTriggers.push(...frame.triggers);
         break;
       case 'expire-round':
+        for (const id of state.seats) delete state.players[id]!.blankNextEvent;
         state.lastingEffects = state.lastingEffects.filter(e => e.expires.kind !== 'round');
         maintenance(state, [], [], null);
         break;
@@ -4990,6 +5028,7 @@ export function settle(state: GameState): void {
         flushTriggers(state);
         break;
       case 'begin-action':
+        for (const id of state.seats) delete state.players[id]!.blankNextEvent;
         state.playModifiers = [];
         state.playRestrictions = [];
         state.grantedPlays = [];
@@ -5047,8 +5086,18 @@ export function settle(state: GameState): void {
           collectTriggers(state, 'regroup-ready', abilitySources(state));
         break;
       case 'end-attack': {
-        const attack = state.attacks.pop();
+        const attack = state.attacks.at(-1);
         if (!attack || attack.id !== frame.attackId) throw new Error('Invalid attack completion');
+        // Even when the attacker left before damage the defense ends (v8
+        // §§6.3.3c, 6.3.4b). Otherwise keep the pre-damage defenders, including
+        // any defeated by combat damage (§§6.3.5, 7.6.16).
+        const participants = attack.ending
+          ? [
+              { source: attack.ending.source, origins: attack.ending.abilities },
+              ...(attack.ending.defenders ?? []),
+            ]
+          : defenseEndingSources(state, attack);
+        state.attacks.pop();
         state.lastingEffects = state.lastingEffects.filter(
           e => e.expires.kind !== 'attack' || e.expires.attackId !== attack.id,
         );
@@ -5064,11 +5113,17 @@ export function settle(state: GameState): void {
               removed =>
                 removed.instanceId === ref.instanceId && removed.incarnation === ref.incarnation,
             )
-          )
+          ) {
             collectTriggers(state, 'host-combat-ended', attachedUpgrades(state, unit), undefined, {
               bindings: { attacker: attack.attacker, defender: attack.defender },
             });
+          }
         }
+        for (const participant of participants)
+          collectTriggers(state, 'combat-ended', [participant.source], undefined, {
+            origins: participant.origins,
+            bindings: { attacker: attack.attacker, defender: attack.defender },
+          });
         if (attack.ending) {
           const source = attack.ending.source;
           const damage = attack.combatDamage.filter(
@@ -5148,6 +5203,11 @@ export function settle(state: GameState): void {
         if (!attack?.additionalDefender) throw new Error('Missing multi-unit combat');
         const attacker = instance(state, attack.attacker.instanceId);
         if (!inCombat(state, attack, attacker, attack.attacker)) break;
+        const choice = combatStatChoice(state, frame);
+        if (choice) {
+          state.execution.frames.unshift(choice, frame);
+          break;
+        }
         const responding = (frame.stage === 'attacker' ? frame.simultaneous : frame.late).flatMap(
           ref => {
             const unit = instance(state, ref.instanceId);
@@ -5169,6 +5229,11 @@ export function settle(state: GameState): void {
       case 'combat-response': {
         const attack = state.attacks.find(a => a.id === frame.attackId);
         if (!attack) throw new Error('Missing combat response attack');
+        const choice = combatStatChoice(state, frame);
+        if (choice) {
+          state.execution.frames.unshift(choice, frame);
+          break;
+        }
         const attacker = instance(state, attack.attacker.instanceId),
           defender = instance(state, attack.defender.instanceId);
         if (
@@ -5206,18 +5271,6 @@ export function settle(state: GameState): void {
         const attacker = instance(state, attack.attacker.instanceId),
           defender = instance(state, attack.defender.instanceId);
         if (!inCombat(state, attack, attacker, attack.attacker)) break;
-        if (combatReplacementIntents(state, attack).length) {
-          state.execution.frames.unshift(
-            {
-              kind: 'combat-replacement',
-              attackId: attack.id,
-              playerId: attacker.controller,
-              source: structuredClone(attacker),
-            },
-            frame,
-          );
-          break;
-        }
         const orderFrame = {
           kind: 'combat-order' as const,
           attackId: attack.id,
@@ -5237,29 +5290,32 @@ export function settle(state: GameState): void {
           else if (effectiveAbilities(state, defender).combatDamageLast)
             attack.order = 'attacker-first';
         }
+        const choice = combatStatChoice(state, frame);
+        if (choice) {
+          state.execution.frames.unshift(choice, frame);
+          break;
+        }
+        if (combatReplacementIntents(state, attack).length) {
+          state.execution.frames.unshift(
+            {
+              kind: 'combat-replacement',
+              attackId: attack.id,
+              playerId: attacker.controller,
+              source: structuredClone(attacker),
+            },
+            frame,
+          );
+          break;
+        }
+        const defenders = defenseEndingSources(state, attack);
         attack.ending = {
           source: structuredClone(attacker),
           abilities: abilityOrigins(state, attacker),
           observers: triggerObservers(state, 'friendly-attack-ended', attacker.controller),
+          ...(defenders.length ? { defenders } : {}),
         };
         if (attack.additionalDefender) {
-          const a = effectiveAbilities(state, attacker);
-          const first = attack.attackerFirst || a.firstCombatDamage;
-          const early: import('./model.ts').CardReference[] = [],
-            simultaneous: import('./model.ts').CardReference[] = [],
-            late: import('./model.ts').CardReference[] = [];
-          for (const ref of attackDefenders(attack)) {
-            const unit = instance(state, ref.instanceId);
-            if (!inCombat(state, attack, unit, ref)) continue;
-            const last = effectiveAbilities(state, unit).combatDamageLast;
-            if (
-              attack.order === 'defender-first' ||
-              (a.combatDamageLast && !(attack.order === 'attacker-first' && (first || last)))
-            )
-              early.push(ref);
-            else if (attack.order === 'attacker-first' || first || last) late.push(ref);
-            else simultaneous.push(ref);
-          }
+          const { early, simultaneous, late } = multiDefenderOrder(state, attack);
           state.execution.frames.unshift({
             kind: 'multi-combat',
             attackId: attack.id,
@@ -5299,10 +5355,7 @@ export function settle(state: GameState): void {
         const assignments = attackDefenders(attack).flatMap(ref =>
           attackingAssignments(state, attack, ref),
         );
-        const first =
-          attack.order === 'attacker-first' ||
-          (attack.order === undefined &&
-            (attack.attackerFirst || effectiveAbilities(state, attacker).firstCombatDamage));
+        const first = attackerDealsFirst(state, attack);
         if (unitDefender && first)
           state.execution.frames.unshift({ kind: 'combat-response', attackId: attack.id });
         if (unitDefender && !first)
@@ -5967,6 +6020,19 @@ function applyIntent(
         { bindings: { attacker: attack.attacker, replacement: reference(card) } },
       ),
     );
+    return;
+  }
+  if (frame.kind === 'combat-stat') {
+    const attack = state.attacks.find(a => a.id === frame.attackId);
+    if (
+      !attack ||
+      intent.kind !== 'choose-mode' ||
+      (intent.mode !== 'power' && intent.mode !== 'remaining-hp')
+    )
+      throw new IllegalInput();
+    (attack.damageChoices ??= []).push({ unit: reference(frame.source), stat: intent.mode });
+    fact(state, 'mode-chosen', actor, [frame.source]);
+    state.facts.at(-1)!.mode = intent.mode;
     return;
   }
   if (frame.kind === 'combat-order') {

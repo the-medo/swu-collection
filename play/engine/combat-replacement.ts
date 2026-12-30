@@ -53,6 +53,7 @@ export function combatReplacementIntents(state: GameState, attack: Attack): Inte
     const definition = cardDefinition(state, card.cardId);
     return (
       card.owner === attacker.controller &&
+      card.zone !== 'purged' &&
       definition.kind === 'unit' &&
       !!definition.handCombatReplacement &&
       matchesUnit(state, attacker, attacker.controller, definition.handCombatReplacement.attacker, {
@@ -133,6 +134,7 @@ export function replaceAttacker(state: GameState, frame: Extract<Frame, { kind: 
   attack.grantedAbilities = [];
   attack.attackerFirst = false;
   delete attack.damageStat;
+  delete attack.damageChoices;
   delete attack.swapRaidRestore;
   delete attack.order;
   recordUnitEntry(state, replacement);

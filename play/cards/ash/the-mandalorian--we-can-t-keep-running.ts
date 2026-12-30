@@ -5,6 +5,7 @@ export const theMandalorianWeCanTKeepRunning = {
   cardId: 'the-mandalorian--we-can-t-keep-running',
   name: "The Mandalorian, We Can't Keep Running",
   kind: 'leader',
+  unique: true,
   aspects: ['Aggression', 'Heroism'],
   traits: ['Mandalorian'],
   printedCost: 6,
