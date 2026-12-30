@@ -6,6 +6,7 @@ import { serializeSignedCookie } from 'better-call';
 import { verifyOAuthQueryParams } from '@better-auth/oauth-provider';
 import {
   MCP_AUTH_SCOPES,
+  MCP_SCOPE_DESCRIPTIONS,
   MCP_DEFAULT_SCOPES,
   MCP_DECK_SCOPE,
   MCP_SCOPE,
@@ -170,6 +171,7 @@ try {
   await expect(page.getByRole('button', { name: 'Allow access', exact: true })).toBeEnabled();
   await checkBrowserSignature();
   await expect(page.getByText('Read your saved decks', { exact: false })).toHaveCount(0);
+  await expect(page.getByText('Read your recorded game', { exact: false })).toHaveCount(0);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.evaluate(() => document.documentElement.classList.remove('dark'));
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -185,6 +187,17 @@ try {
   await expect(page.getByText('Create and edit article drafts', { exact: false })).toBeVisible();
   await expect(page.getByText('Publish article drafts', { exact: false })).toBeVisible();
   await expect(page.getByText('Upload images to your account', { exact: false })).toBeVisible();
+  for (const scope of [
+    'tournaments:read',
+    'prices:read',
+    'games:read',
+    'teams:stats:read',
+    'replays:read',
+    'collections:write',
+    'decks:history',
+  ] as const) {
+    await expect(page.getByText(MCP_SCOPE_DESCRIPTIONS[scope], { exact: true })).toBeVisible();
+  }
   const cardOnly = page.getByRole('button', { name: 'Allow card access only', exact: true });
   await expect(cardOnly).toBeEnabled();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

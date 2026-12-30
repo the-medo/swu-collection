@@ -102,23 +102,29 @@ export function updateVersionNote(
   // independent of newer card edits and the original snapshot timestamp.
   return editDeck(id, userId, undefined, async (tx, parent) => {
     if (parent.cardPoolId) deckError(409, 'Card-pool decks do not support versions.');
-    const saved = and(
-      eq(version.deckId, id),
-      eq(version.id, versionId),
-      isNotNull(version.savedAt),
-    );
-    const [row] = await tx.select({ note: version.changeNote }).from(version).where(saved);
-    if (!row) deckError(404, 'Saved version not found');
-    if (row.note !== input.expectedChangeNote)
-      deckError(409, 'Someone changed this note. Review their update before saving.');
-    assertTextAllowed(input.changeNote, 'changeNote', 'Version note');
-    const [updated] = await tx
-      .update(version)
-      .set({ changeNote: input.changeNote || null })
-      .where(saved)
-      .returning({ id: version.id, changeNote: version.changeNote });
-    return updated;
+    return changeVersionNote(tx, id, versionId, input);
   });
+}
+
+// The caller has locked and authorized the normal parent.
+export async function changeVersionNote(
+  tx: DeckTransaction,
+  id: string,
+  versionId: string,
+  input: UpdateVersionNote,
+) {
+  const saved = and(eq(version.deckId, id), eq(version.id, versionId), isNotNull(version.savedAt));
+  const [row] = await tx.select({ note: version.changeNote }).from(version).where(saved);
+  if (!row) deckError(404, 'Saved version not found');
+  if (row.note !== input.expectedChangeNote)
+    deckError(409, 'Someone changed this note. Review their update before saving.');
+  assertTextAllowed(input.changeNote, 'changeNote', 'Version note');
+  const [updated] = await tx
+    .update(version)
+    .set({ changeNote: input.changeNote || null })
+    .where(saved)
+    .returning({ id: version.id, changeNote: version.changeNote });
+  return updated;
 }
 
 async function readableParent(tx: DeckTransaction, id: string, viewerId?: string) {

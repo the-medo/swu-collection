@@ -1,5 +1,10 @@
 import { useRef, useState } from 'react';
 import {
+  BarChart3,
+  CirclePlay,
+  Coins,
+  FolderSync,
+  Trophy,
   ArrowLeft,
   ArrowUpRight,
   BookOpenText,
@@ -14,7 +19,7 @@ import {
   Search,
   UserRound,
 } from 'lucide-react';
-import { directoryPath, type McpTool, type useMcpDirectory } from '@/api/mcp/useMcpDirectory';
+import { type McpTool, type useMcpDirectory } from '@/api/mcp/useMcpDirectory';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
@@ -25,29 +30,19 @@ const groups = {
   'All tools': LayoutGrid,
   Cards: GalleryVerticalEnd,
   Decks: Layers3,
+  Tournaments: Trophy,
   Collections: Library,
+  Prices: Coins,
+  Statistics: BarChart3,
+  Replays: CirclePlay,
+  'Local projects': FolderSync,
   'Sealed pools': Boxes,
   Canvas: PanelsTopLeft,
   Articles: BookOpenText,
   Account: UserRound,
 };
 
-function category(name: string): keyof typeof groups {
-  if (name.includes('article')) return 'Articles';
-  if (name.includes('canvas')) return 'Canvas';
-  if (name.includes('pool')) return 'Sealed pools';
-  if (
-    name.includes('collection') ||
-    name === 'get_card_ownership' ||
-    name === 'get_deck_missing_cards'
-  )
-    return 'Collections';
-  if (name.includes('deck')) return 'Decks';
-  if (name.includes('mcp')) return 'Account';
-  return 'Cards';
-}
-
-function ToolBrowser({ tools }: { tools: McpTool[] }) {
+function ToolBrowser({ tools, url, live }: { tools: McpTool[]; url: string; live: boolean }) {
   const [group, setGroup] = useState('All tools');
   const [query, setQuery] = useState('');
   const [mode, setMode] = useState('All');
@@ -59,10 +54,10 @@ function ToolBrowser({ tools }: { tools: McpTool[] }) {
   const needle = query.trim().toLowerCase();
   const matches = tools.filter(
     tool =>
-      (group === 'All tools' || category(tool.name) === group) &&
+      (group === 'All tools' || tool.group === group) &&
       (mode === 'All' || (mode === 'Read') === tool.readOnly) &&
-      [tool.name, tool.description, ...tool.scopes, ...tool.fields].some(value =>
-        value.toLowerCase().includes(needle),
+      [tool.name, tool.description, ...tool.scopes, ...tool.conditions, ...tool.fields].some(
+        value => value.toLowerCase().includes(needle),
       ),
   );
   const current = matches.find(tool => tool.name === selected) ?? matches[0];
@@ -102,18 +97,19 @@ function ToolBrowser({ tools }: { tools: McpTool[] }) {
               <Icon size={16} />
               {name}
               <small className="ml-auto hidden @min-[60rem]:block">
-                {name === 'All tools'
-                  ? tools.length
-                  : tools.filter(t => category(t.name) === name).length}
+                {name === 'All tools' ? tools.length : tools.filter(t => t.group === name).length}
               </small>
             </button>
           ))}
         </div>
+        <p className="mt-auto px-2 pt-3 text-xs text-muted-foreground">
+          {live ? 'Live directory' : 'Site snapshot'} · {tools[0]?.release.slice(0, 8)}
+        </p>
         <a
-          href={directoryPath}
+          href={url}
           target="_blank"
           rel="noreferrer"
-          className="mt-auto flex w-fit items-center gap-2 p-2 text-xs text-muted-foreground hover:text-foreground"
+          className="flex w-fit items-center gap-2 p-2 text-xs text-muted-foreground hover:text-foreground"
         >
           <FileJson size={15} />
           Tools JSON
@@ -220,7 +216,7 @@ function ToolBrowser({ tools }: { tools: McpTool[] }) {
             Back to tools
           </Button>
           <div className="flex items-center justify-between text-xs text-muted-foreground">
-            {category(current.name)}
+            {current.group}
             <ToolAccess tool={current} />
           </div>
           <div className="my-4 flex items-center justify-between gap-2">
@@ -250,7 +246,7 @@ export function ToolDirectory({ directory }: { directory: ReturnType<typeof useM
         Loading tools…
       </p>
     );
-  if (!directory.data?.length)
+  if (!directory.data?.tools.length)
     return (
       <div className="mcp-panel flex flex-wrap items-center gap-3">
         <p role="status">
@@ -265,5 +261,5 @@ export function ToolDirectory({ directory }: { directory: ReturnType<typeof useM
         </Button>
       </div>
     );
-  return <ToolBrowser tools={directory.data} />;
+  return <ToolBrowser {...directory.data} />;
 }

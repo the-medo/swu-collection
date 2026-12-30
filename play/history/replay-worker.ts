@@ -1,3 +1,4 @@
+import { participantReview } from './participant-review.ts';
 import { practiceCheckpoint } from './practice.ts';
 import { encodeState } from '../engine/checkpoint.ts';
 import { stateDigest } from '../storage/integrity.ts';
@@ -18,6 +19,11 @@ port.on('message', async (message: ReplayWork) => {
     return;
   }
   try {
+    if (message.kind === 'participant-review') {
+      const value = await participantReview(cache, message.gameId, message.request);
+      port.postMessage({ id: message.id, ok: true, value });
+      return;
+    }
     if (message.kind === 'practice') {
       const saved = await cache.seek(message.gameId, {
         kind: 'position',

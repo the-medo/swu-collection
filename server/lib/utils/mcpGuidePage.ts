@@ -36,7 +36,7 @@ export async function renderMcpGuidePage(template: string) {
           <li>Try asking “${firstQuestion}”</li>
         </ol>
         <p>Use <code>tools/list</code> for current schemas. Never put tokens in chat or project files.</p>
-        <p><a href="${guidePath}">Agent guide</a> · <a href="${directoryPath}">Tools (JSON)</a> · <a href="${projectPath}" download="AGENTS.md">Project rules</a></p>
+        <p><a href="${guidePath}">Agent guide</a> · <a href="${directoryPath}">Tools (JSON)</a> · <a href="${projectPath}" download="AGENTS.md">Project rules</a> · <a href="${mcpGuide.workspacePath}">Offline data guide</a></p>
       </main>
     </noscript></div>`,
     );

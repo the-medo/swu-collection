@@ -1,3 +1,12 @@
+import { createReplayTools } from '../owner/replays.ts';
+import { createStatisticsTools } from '../owner/statistics.ts';
+import { createCollectionEditTools } from '../owner/collections.ts';
+import { createInventoryTools } from '../inventory.ts';
+import { createPriceTools } from '../prices.ts';
+import { createAnalysisTools } from '../deck-analysis.ts';
+import { createWorkspaceTools } from '../workspace.ts';
+import type { McpRepository } from '../database.ts';
+import { createTournamentTools } from '../tournaments/tools.ts';
 import { createCanvasTools, type CanvasTools } from '../canvases.ts';
 import { createAccountTools } from './account.ts';
 import type { AccountRepository } from '../account.ts';
@@ -12,6 +21,14 @@ import { createCatalogTools } from './catalog.ts';
 import type { DeckRepository } from '../decks.ts';
 
 export type McpTool =
+  | ReturnType<typeof createReplayTools>[number]
+  | ReturnType<typeof createStatisticsTools>[number]
+  | ReturnType<typeof createCollectionEditTools>[number]
+  | ReturnType<typeof createInventoryTools>[number]
+  | ReturnType<typeof createPriceTools>[number]
+  | ReturnType<typeof createAnalysisTools>[number]
+  | ReturnType<typeof createWorkspaceTools>[number]
+  | ReturnType<typeof createTournamentTools>[number]
   | ReturnType<typeof createCanvasTools>[number]
   | ReturnType<typeof createArticleTools>[number]
   | ReturnType<typeof createCatalogTools>[number]
@@ -22,6 +39,7 @@ export type McpTool =
 export type McpToolName = McpTool['name'];
 export function createToolRegistry(
   services: DeckRepository & {
+    library?: McpRepository['library'];
     canvases?: CanvasTools;
     articleServices?: ArticleServices;
     collections?: CollectionRepository;
@@ -29,9 +47,20 @@ export function createToolRegistry(
     account?: AccountRepository;
     deckWriting?: DeckWritingRepository;
   },
+  options: { connected?: boolean; disabled?: readonly string[] } = {},
 ) {
-  const tools = [
+  const definitions = [
     ...createCatalogTools(services),
+    ...(services.library ? createReplayTools() : []),
+    ...(services.library ? createStatisticsTools() : []),
+    ...(services.library ? createCollectionEditTools(services.library.database) : []),
+    ...(services.library ? createInventoryTools(services.library.database) : []),
+    ...(services.library ? createPriceTools(services.library.database) : []),
+    ...(services.library ? createAnalysisTools(services.library.database) : []),
+    ...(services.library
+      ? createWorkspaceTools(services.library.database, services.library.resource)
+      : []),
+    ...(services.library ? createTournamentTools(services.library.database) : []),
     ...(services.canvases ? createCanvasTools(services.canvases) : []),
     ...(services.account ? createAccountTools(services.account) : []),
     ...(services.cardPools ? createCardPoolTools(services.cardPools) : []),
@@ -39,6 +68,13 @@ export function createToolRegistry(
     ...(services.collections ? createCollectionTools(services.collections) : []),
     ...(services.articleServices ? createArticleTools(services.articleServices) : []),
   ];
+  const disabled = new Set(options.disabled);
+  for (const name of disabled)
+    if (!definitions.some(tool => tool.name === name))
+      throw new Error('Unknown MCP_DISABLED_TOOLS entry.');
+  const tools = definitions.filter(
+    tool => !disabled.has(tool.name) && (options.connected !== false || !('connected' in tool)),
+  );
   const byName = new Map<string, McpTool>();
   for (const tool of tools) {
     if (byName.has(tool.name)) throw new Error('Duplicate MCP tool registration.');

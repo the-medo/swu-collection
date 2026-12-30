@@ -140,7 +140,12 @@ export function PermissionsButton() {
           {
             icon: LockKeyhole,
             title: 'Decide when to allow edits',
-            text: 'Reading a deck and editing it require different permissions. Ask to see changes before saving. Publishing articles or sharing a Canvas requires additional access.',
+            text: 'Deck history, deck edits and collection edits use separate permissions. Check the preview and destination before saving.',
+          },
+          {
+            icon: FileText,
+            title: 'Keep personal data private',
+            text: 'Game statistics, team summaries and replays each need permission. A downloaded copy of your games can remain after you disconnect.',
           },
           {
             icon: ShieldCheck,
@@ -288,6 +293,12 @@ export function AgentButton({ compact = false }: { compact?: boolean }) {
               icon: Download,
               name: 'Project instructions',
               detail: 'Review these rules before adding AGENTS.md',
+            },
+            {
+              href: mcpGuide.workspacePath,
+              icon: Code2,
+              name: 'Offline data guide',
+              detail: 'Sync cards, results and your own statistics',
             },
           ].map(({ href, icon: Icon, name, detail }) => (
             <a

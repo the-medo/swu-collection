@@ -5,18 +5,30 @@ import { isMcpGuidePath, renderMcpGuidePage } from '../../server/lib/utils/mcpGu
 import { mcpGuide } from '../../shared/mcp/publicGuide.ts';
 
 const expect = baseExpect.configure({ timeout: 10_000 });
-const origin = 'https://swubase.test';
+const origin = 'https://swubase.com';
 const dist = resolve(import.meta.dir, '../dist');
 const shell = await Bun.file(resolve(dist, 'index.html')).text();
 const browser = await chromium.launch();
 const context = await browser.newContext({
+  serviceWorkers: 'block',
   viewport: { width: 375, height: 720 },
   permissions: ['clipboard-read', 'clipboard-write'],
 });
 const errors: string[] = [];
 let failDirectory = false;
+let live = false;
+const snapshot = await Bun.file(resolve(dist, '.' + mcpGuide.directoryPath)).json();
 await context.route('**/*', async route => {
   const url = new URL(route.request().url());
+  if (url.href === mcpGuide.serverDirectory) {
+    if (!live) return route.abort();
+    expect(route.request().headers().cookie).toBeUndefined();
+    expect(route.request().headers().referer).toBeUndefined();
+    return route.fulfill({
+      headers: { 'access-control-allow-origin': origin },
+      json: snapshot.filter((tool: { name: string }) => tool.name !== 'analyze_replay'),
+    });
+  }
   if (url.origin !== origin) return route.abort();
   const path = url.pathname;
   if (path === '/api/auth/get-session') return route.fulfill({ json: null });
@@ -73,6 +85,9 @@ try {
   const prompt = await page.evaluate(() => navigator.clipboard.readText());
   expect(prompt).toContain('Vader and Boba Fett pilots');
   expect(prompt).toContain('winning Lando lists');
+  await button('search_tournament_decks').click();
+  await expect(page.getByRole('dialog')).toContainText('tournaments:read');
+  await page.keyboard.press('Escape');
   await button('get_deck').click();
   await expect(page.getByRole('dialog')).toContainText('decks:read');
   await page.keyboard.press('Escape');
@@ -83,7 +98,19 @@ try {
   await page.goBack();
   await expect(page.getByText('Disruptive Burst', { exact: true })).toBeVisible();
 
+  await page.getByRole('link', { name: /Review a loss/ }).click();
+  await expect(button('Copy prompt')).toBeVisible();
+  await button('analyze_replay').click();
+  await expect(page.getByRole('dialog')).toContainText('replays:read');
+  await page.keyboard.press('Escape');
   await section('Your project').click();
+  await expect(page.getByRole('link', { name: /Setup and offline examples/ })).toHaveAttribute(
+    'href',
+    mcpGuide.workspacePath,
+  );
+  const starter = page.waitForEvent('download');
+  await page.getByRole('link', { name: /Download starter/ }).click();
+  expect((await starter).suggestedFilename()).toBe('swu.mjs');
   const download = page.waitForEvent('download');
   await page.getByRole('link', { name: 'Get project rules' }).click();
   expect((await download).suggestedFilename()).toBe('AGENTS.md');
@@ -96,6 +123,11 @@ try {
   await expect(button('Try again')).toBeVisible();
   failDirectory = false;
   await button('Try again').click();
+  await page.getByRole('button', { name: /^Tournaments/ }).click();
+  await expect(page.getByRole('button', { name: /^search_tournament_decks/ })).toBeVisible();
+  await page.getByRole('button', { name: /^Replays/ }).click();
+  await expect(page.getByRole('button', { name: /^analyze_replay/ })).toBeVisible();
+  await page.getByRole('button', { name: /^All tools/ }).click();
   const search = page.getByRole('searchbox', { name: 'Search tools' });
   await search.fill('get_deck_missing_cards');
   await page.getByRole('button', { name: /^get_deck_missing_cards/ }).click();
@@ -115,6 +147,16 @@ try {
   ).toBe(true);
   await section('Overview').click();
   await expect(page).toHaveURL(origin + '/mcp');
+  live = true;
+  await page.goto(origin + '/mcp?mcpTab=tools');
+  await expect(page.getByText(/^Live directory/)).toBeVisible();
+  await expect(page.getByRole('link', { name: /Tools JSON/ })).toHaveAttribute(
+    'href',
+    mcpGuide.serverDirectory,
+  );
+  await section('Examples').click();
+  await expect(page.getByRole('link', { name: /Review a loss/ })).toHaveCount(0);
+  await expect(button('search_tournament_decks')).toBeVisible();
   expect(errors).toEqual([]);
   console.log('SWUBase MCP guide browser checks passed.');
 } catch (error) {

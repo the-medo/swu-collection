@@ -9,6 +9,9 @@ import {
 } from '@aws-sdk/client-s3';
 import { maxRecordingBytes, type Replay } from '../../../shared/karabast/recording.ts';
 
+// A known missing or damaged recording is distinct from a transport error.
+export class RecordingUnavailable extends Error {}
+
 export interface Archive {
   get(id: string, signal?: AbortSignal): Promise<Buffer>;
   put(id: string, payload: Buffer, signal?: AbortSignal): Promise<void>;
@@ -30,8 +33,14 @@ export function archiveClient(client: S3Client, bucket: string): Archive {
       );
     },
     async get(id, signal) {
-      const response = await client.send(new GetObjectCommand(path(id)), options(signal));
-      if (!response.Body) throw Error('Missing replay object');
+      const response = await client
+        .send(new GetObjectCommand(path(id)), options(signal))
+        .catch(error => {
+          if (error instanceof Error && error.name === 'NoSuchKey')
+            throw new RecordingUnavailable('Missing replay object');
+          throw error;
+        });
+      if (!response.Body) throw new RecordingUnavailable('Missing replay object');
       return Buffer.from(await response.Body.transformToByteArray());
     },
     async remove(id) {
@@ -86,8 +95,19 @@ export async function decodePayload(
     row.payload ??
     (row.objectId && row.digest ? await (archive ?? privateArchive()).get(row.objectId) : null);
   if (!payload || (row.digest && digest(payload) !== row.digest))
-    throw Error('Replay integrity check failed');
+    throw new RecordingUnavailable('Replay integrity check failed');
   // Stored data also includes the server's UID map.
-  const text = await promisify(gunzip)(payload, { maxOutputLength: 3 * maxRecordingBytes });
-  return { replay: JSON.parse(text.toString()) as Replay, payload };
+  try {
+    const text = await promisify(gunzip)(payload, { maxOutputLength: 3 * maxRecordingBytes });
+    return { replay: JSON.parse(text.toString()) as Replay, payload };
+  } catch (error) {
+    if (
+      error instanceof SyntaxError ||
+      (error instanceof Error &&
+        'code' in error &&
+        ['Z_DATA_ERROR', 'Z_BUF_ERROR', 'ERR_BUFFER_TOO_LARGE'].includes(String(error.code)))
+    )
+      throw new RecordingUnavailable('Unreadable replay payload');
+    throw error;
+  }
 }

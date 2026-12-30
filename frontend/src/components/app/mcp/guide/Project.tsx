@@ -1,3 +1,4 @@
+import { mcpGuide } from '../../../../../../shared/mcp/publicGuide.ts';
 import { useState } from 'react';
 import {
   ArrowDownToLine,
@@ -98,14 +99,32 @@ export function Project() {
           <h2 className="mt-3! text-2xl!">Give your agent a folder.</h2>
           <p className="mt-3 max-w-lg text-pretty text-muted-foreground">
             Create a folder just for Star Wars Unlimited. Add these instructions so your agent knows
-            where to look for saved cards, tournament results and your own notes.
+            where to look for saved cards and tournament results. Save your personal statistics only
+            if you choose to.
           </p>
           <div className="mt-5 flex w-fit flex-wrap items-center gap-2">
             <ProjectDownload />
             <AgentButton compact />
           </div>
           <p className="mt-3 text-xs text-muted-foreground">
-            AGENTS.md · Plain text · Review it before use
+            Review the rules before adding them to AGENTS.md.
+          </p>
+          <p className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] font-medium text-(--mcp-accent)">
+            <a
+              className="underline underline-offset-4"
+              href={mcpGuide.workspacePath}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Setup and offline examples
+            </a>
+            <a
+              className="inline-flex items-center gap-1 underline underline-offset-4"
+              href={mcpGuide.starterPath}
+              download="swu.mjs"
+            >
+              <ArrowDownToLine size={14} /> Download starter · Node 22+
+            </a>
           </p>
         </div>
         <div className="mx-auto w-3/5 @2xl:w-full">
@@ -118,7 +137,7 @@ export function Project() {
             <RefreshCw size={16} />
             Sync demo{' '}
             <span className="rounded-md border px-1.5 py-0.5 text-[10px] text-muted-foreground">
-              Planned
+              Sample data
             </span>
           </div>
           <h2 className="mt-4! text-[clamp(25px,3.8cqw,46px)]! tracking-[-.05em]!">

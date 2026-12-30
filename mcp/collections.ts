@@ -36,8 +36,8 @@ export const missingCardsInput = z.object({
   includeLeadersAndBase: z.boolean().default(true),
 });
 type Selection = z.infer<typeof ownershipInput>;
-const typeNames = { 1: 'collection', 2: 'wantlist', 3: 'card-list' } as const;
-const columns = {
+export const typeNames = { 1: 'collection', 2: 'wantlist', 3: 'card-list' } as const;
+export const columns = {
   id: collection.id,
   title: collection.title,
   collectionType: collection.collectionType,
@@ -52,38 +52,39 @@ const cardIdentity = (cardId: string) => ({
   catalogAvailable: Boolean(getOfficialCard(cardId)),
 });
 
-export function createCollectionRepository(database: Database) {
-  async function selected(
-    db: Database,
-    userId: string,
-    input: Pick<Selection, 'collectionIds' | 'forDecksOnly'>,
-  ) {
-    // Explicit selections must be owned collections, even if a foreign one is public.
-    if (input.collectionIds) {
-      const ids = [...new Set(input.collectionIds)];
-      const found = await db
-        .select({ id: collection.id })
-        .from(collection)
-        .where(
-          and(
-            eq(collection.userId, userId),
-            eq(collection.collectionType, 1),
-            inArray(collection.id, ids),
-          ),
-        );
-      if (found.length !== ids.length)
-        throw new ToolFailure(
-          'Collection not found or unavailable to your account. Select normal collections only.',
-          404,
-        );
-    }
-    return and(
-      eq(collection.userId, userId),
-      eq(collection.collectionType, 1),
-      input.forDecksOnly ? eq(collection.forDecks, true) : undefined,
-      input.collectionIds ? inArray(collection.id, input.collectionIds) : undefined,
-    )!;
+export async function selected(
+  db: Database,
+  userId: string,
+  input: Pick<Selection, 'collectionIds' | 'forDecksOnly'>,
+) {
+  // Explicit selections must be owned collections, even if a foreign one is public.
+  if (input.collectionIds) {
+    const ids = [...new Set(input.collectionIds)];
+    const found = await db
+      .select({ id: collection.id })
+      .from(collection)
+      .where(
+        and(
+          eq(collection.userId, userId),
+          eq(collection.collectionType, 1),
+          inArray(collection.id, ids),
+        ),
+      );
+    if (found.length !== ids.length)
+      throw new ToolFailure(
+        'Collection not found or unavailable to your account. Select normal collections only.',
+        404,
+      );
   }
+  return and(
+    eq(collection.userId, userId),
+    eq(collection.collectionType, 1),
+    input.forDecksOnly ? eq(collection.forDecks, true) : undefined,
+    input.collectionIds ? inArray(collection.id, input.collectionIds) : undefined,
+  )!;
+}
+
+export function createCollectionRepository(database: Database) {
   return {
     async list(userId: string, input: z.infer<typeof collectionListInput>) {
       const type =
@@ -260,6 +261,7 @@ export function createCollectionRepository(database: Database) {
             }));
           return {
             deckId: input.deckId,
+            reference: result.reference,
             boards: [...boardIds].sort(),
             includeLeadersAndBase: input.includeLeadersAndBase,
             forDecksOnly: input.forDecksOnly,

@@ -66,7 +66,7 @@ function Header() {
 export default function McpPage() {
   const { mcpTab = 'overview', mcpExample = 'lando' } = Route.useSearch();
   const directory = useMcpDirectory();
-  const count = directory.data?.length;
+  const count = directory.data?.tools.length;
   const guide = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
@@ -81,7 +81,9 @@ export default function McpPage() {
     {
       id: 'tools',
       name: 'Tools',
-      detail: count ? `${count} available tools` : 'Browse tools',
+      detail: count
+        ? `${count} ${directory.data?.live ? 'available' : 'documented'} tools`
+        : 'Browse tools',
       icon: LayoutGrid,
     },
   ] as const;
@@ -117,7 +119,7 @@ export default function McpPage() {
           </div>
         </div>
         {mcpTab === 'overview' && <Overview count={count} />}
-        {mcpTab === 'examples' && <Examples active={mcpExample} tools={directory.data} />}
+        {mcpTab === 'examples' && <Examples active={mcpExample} tools={directory.data?.tools} />}
         {mcpTab === 'project' && <Project />}
         {mcpTab === 'tools' && <ToolDirectory directory={directory} />}
       </div>

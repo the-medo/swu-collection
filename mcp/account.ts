@@ -1,3 +1,4 @@
+import { accountKey } from './data.ts';
 import { z } from 'zod';
 import { and, asc, count, countDistinct, eq, gt, gte, lte, sql } from 'drizzle-orm';
 import type { Database } from '../server/lib/creators/types.ts';
@@ -66,6 +67,7 @@ export function createAccountRepository(
         return {
           account: { displayName: current.displayName },
           clientId: actor.clientId,
+          accountKey: accountKey(actor, resource),
           resource,
           asOf: current.asOf.toISOString(),
           permissions: MCP_RESOURCE_SCOPES.map(scope => ({

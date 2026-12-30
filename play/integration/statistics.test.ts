@@ -1,3 +1,4 @@
+import { ParticipantReplays } from '../../server/lib/crossfire/participantReplays.ts';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import postgres from 'postgres';
@@ -301,3 +302,62 @@ test('an export failure leaves no partial player rows or receipt, and archived h
   await publishStatistics(sql, await store.readHistory(history.gameId));
   expect(await results(root)).toHaveLength(2);
 });
+
+test('participant replay worker restricts both perspectives to finished games and rechecks access', async () => {
+  const service = new ParticipantReplays(sql, url!);
+  await sql`UPDATE deck_card SET card_id=${ids.trooper} WHERE deck_id=${b.deckId} AND board=1`;
+  try {
+    const root = await start(1);
+    const filter = { lobbyId: root };
+    expect(await service.list(principal(a), filter)).toEqual([]);
+    const history = await finish(root, 'p2', true);
+    const [one] = await service.list(principal(a), filter),
+      [two] = await service.list(principal(b), filter);
+    expect(one).toMatchObject({ quality: 'complete', outcome: 'win', deckId: a.deckId });
+    expect(two).toMatchObject({ quality: 'complete', outcome: 'loss', deckId: b.deckId });
+    const result = await service.review(principal(a), one!);
+    expect(
+      result.steps.some(step =>
+        step.events.some(e => e.kind === 'play' && e.cardId === ids.marine),
+      ),
+    ).toBe(true);
+    const position = result.steps.find(step => step.phase === 'action')!.position;
+    const left = await service.review(principal(a), one!, position),
+      right = await service.review(principal(b), two!, position);
+    expect(left.steps).toHaveLength(position + 1);
+    expect(right.steps).toHaveLength(position + 1);
+    expect(result.truncated).toBe(false);
+    expect(left.cards?.yourHand).toEqual(Array(4).fill(ids.marine));
+    expect(left.cards?.yourResources).toEqual([ids.marine, ids.marine]);
+    expect(right.cards?.yourHand).toEqual(Array(4).fill(ids.trooper));
+    expect(right.cards?.yourResources).toEqual([ids.trooper, ids.trooper]);
+    expect(JSON.stringify(left)).not.toContain(ids.trooper);
+    expect(
+      right.steps
+        .filter(s => s.position <= position)
+        .flatMap(s => s.events)
+        .some(e => e.targets?.includes(ids.marine)),
+    ).toBe(false);
+    for (const text of [JSON.stringify(left), JSON.stringify(right)])
+      for (const field of [
+        history.gameId,
+        root,
+        a.userId,
+        b.userId,
+        'instanceId',
+        'privateDeckTop',
+        'checkpoint',
+        'epoch',
+        'journal',
+      ])
+        expect(text).not.toContain(field);
+    await expect(service.review(principal(a), two!)).rejects.toThrow();
+    await sql`UPDATE public."user" SET role='user' WHERE id=${a.userId}`;
+    await expect(service.review(principal(a), one!)).rejects.toThrow();
+    await expect(service.list(principal(a), filter)).rejects.toThrow();
+  } finally {
+    await sql`UPDATE public."user" SET role='crossfire' WHERE id=${a.userId}`;
+    await sql`UPDATE deck_card SET card_id=${ids.marine} WHERE deck_id=${b.deckId} AND board=1`;
+    await service.stop();
+  }
+}, 20000);

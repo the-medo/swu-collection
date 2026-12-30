@@ -1,3 +1,4 @@
+import { operationMac } from './owner/client.ts';
 import { previewCard } from '../server/db/schema/preview_card.ts';
 import { canvas } from '../server/db/schema/canvas.ts';
 import { createPreviewCardPayloadTemplate } from '../server/lib/cards/previewCardPayload.ts';
@@ -6,7 +7,7 @@ import { PDFDocument } from 'pdf-lib';
 import { toolSuccess } from './tools/results.ts';
 import { createCanvasTools } from './canvases.ts';
 import { blankCanvas } from '../shared/types/canvas.ts';
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { afterAll, beforeAll, expect, test, spyOn } from 'bun:test';
 import postgres from 'postgres';
 import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { and, eq, inArray } from 'drizzle-orm';
@@ -153,6 +154,7 @@ beforeAll(async () => {
   for (const [key, value] of Object.entries({
     BETTER_AUTH_URL: authServer.url.origin,
     MCP_RESOURCE_URL: resource,
+    MCP_OPERATIONS_SECRET: crypto.randomUUID() + crypto.randomUUID(),
     BETTER_AUTH_COOKIE_PREFIX: userId,
   })) {
     oldEnv[key] = process.env[key];
@@ -554,6 +556,39 @@ test.skipIf(!enabled)(
             'get_cards',
             'list_my_decks',
             'get_deck',
+            'get_workspace_guide',
+            'get_sync_manifest',
+            'read_dataset_page',
+            'search_tournament_decks',
+            'get_tournament_results',
+            'get_meta_breakdown',
+            'get_matchup_stats',
+            'get_card_popularity',
+            'get_card_prices',
+            'estimate_deck_cost',
+            'list_deck_versions',
+            'analyze_deck',
+            'compare_decks',
+            'preview_deck_edit',
+            'save_deck_version',
+            'update_deck_version_note',
+            'get_collection',
+            'resolve_card_printings',
+            'create_collection',
+            'update_collection',
+            'preview_collection_edit',
+            'preview_deck_wantlist',
+            'apply_collection_edit',
+            'get_multi_deck_missing_cards',
+            'find_buildable_decks',
+            'list_my_games',
+            'get_my_game_stats',
+            'get_my_deck_stats',
+            'list_my_teams',
+            'get_team_stats',
+            'list_my_replays',
+            'get_replay_timeline',
+            'analyze_replay',
             'get_my_mcp_access',
             'get_my_mcp_usage',
             'list_my_card_pools',
@@ -1559,6 +1594,10 @@ test.skipIf(!enabled)(
         'select role from team_member',
         "update deck set user_id = 'unauthorized' where false",
         'delete from deck where false',
+        'select note from deck_version_card where false',
+        'select note from game_result where false',
+        'select payload from karabast_recording where false',
+        'select * from play.journal_history where false',
         "update deck_card set note = 'unauthorized' where false",
         "update card_pool_deck_cards set location = 'trash' where false",
       ]) {
@@ -1941,4 +1980,223 @@ test.skipIf(!enabled)(
       await client.close();
     }
   },
+);
+
+test.skipIf(!enabled)(
+  'new permissions, both protocol eras, signed owner operations, client binding and immediate grant reduction',
+  async () => {
+    await sql`delete from mcp_tool_usage where user_id=${userId}`;
+    const consent = async (scopes: string[]) =>
+      sql`update oauth_consent set scopes=${sql.array(scopes)} where user_id=${userId} and client_id=${clientId}`;
+    await consent([...MCP_AUTH_SCOPES]);
+    const now = Math.floor(Date.now() / 1000);
+    const claims = {
+      sub: userId,
+      sid: sessionId,
+      azp: clientId,
+      scope: MCP_RESOURCE_SCOPES.join(' '),
+      iat: now,
+      exp: now + 300,
+    };
+    const sign = async (scope: string) =>
+      (
+        await signingAuth.api.signJWT({
+          body: { payload: { ...claims, scope, iss: issuer, aud: resource } },
+        })
+      ).token;
+    const full = await sign(claims.scope),
+      cards = await sign('cards:read');
+    const raw = (access: string, name: string, args: object = {}) =>
+      fetch(resource, {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer ' + access,
+          'Content-Type': 'application/json',
+          Accept: 'application/json, text/event-stream',
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'tools/call',
+          params: { name, arguments: args },
+        }),
+      });
+    const challenge = async (name: string, scope: string, args?: object) => {
+      const denied = await raw(cards, name, args);
+      expect(denied.status).toBe(403);
+      expect(denied.headers.get('WWW-Authenticate')).toContain(scope);
+    };
+    await challenge('search_tournament_decks', 'tournaments:read');
+    await challenge('create_collection', 'collections:write');
+    await challenge('list_deck_versions', 'decks:history');
+    await challenge('list_my_games', 'games:read');
+    await challenge('list_my_teams', 'teams:stats:read');
+    await challenge('list_my_replays', 'replays:read');
+    await challenge('get_card_prices', 'prices:read');
+    const batch = {
+      selections: [
+        { selection: { dataset: 'cards' } },
+        { selection: { dataset: 'games', month: '2026-03' } },
+      ],
+    };
+    await challenge('get_sync_manifest', 'games:read', batch);
+    const requestId = crypto.randomUUID(),
+      title = 'Synthetic MCP wantlist ' + requestId;
+    try {
+      for (const mode of ['legacy', 'auto'] as const) {
+        const client = new Client(
+          { name: 'expansion-test', version: '1.0' },
+          { versionNegotiation: { mode } },
+        );
+        await client.connect(
+          new StreamableHTTPClientTransport(new URL(resource), {
+            requestInit: { headers: { Authorization: 'Bearer ' + full } },
+          }),
+        );
+        try {
+          const call = async (name: string, args: Record<string, unknown> = {}) => {
+            const response = await client.callTool({ name, arguments: args });
+            expect(response.isError, JSON.stringify(response.structuredContent)).toBeFalsy();
+            return response.structuredContent;
+          };
+          expect(await call('get_workspace_guide')).toHaveProperty('instructions');
+          expect(await call('get_sync_manifest', batch)).toMatchObject({
+            entries: [{ status: 'changed' }, { status: 'removed' }],
+          });
+          expect(await call('get_my_game_stats')).toMatchObject({ games: { played: 0 } });
+          expect(await call('list_my_teams')).toHaveProperty('teams');
+          expect(await call('list_my_replays', { source: 'karabast' })).toMatchObject({ total: 0 });
+          expect(await call('search_tournament_decks', { limit: 1 })).toBeTruthy();
+          expect(
+            await call('create_collection', { requestId, type: 'wantlist', title }),
+          ).toHaveProperty('collectionId');
+        } finally {
+          await client.close();
+        }
+      }
+      expect(
+        await sql`select id from collection where user_id=${userId} and title=${title}`,
+      ).toHaveLength(1);
+      const envelope = {
+        claims,
+        expires: now + 30,
+        audience: resource,
+        operation: 'list_my_games',
+        input: {},
+      };
+      const request = (payload: object, mac?: string, headers: Record<string, string> = {}) => {
+        const body = JSON.stringify(payload);
+        return fetch(authServer.url.origin + '/api/mcp/operations', {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-mcp-operation': mac ?? operationMac(process.env.MCP_OPERATIONS_SECRET!, body),
+            ...headers,
+          },
+          body,
+        });
+      };
+      expect((await request(envelope)).status).toBe(200);
+      expect((await request(envelope, 'forged')).status).toBe(403);
+      expect((await request({ ...envelope, expires: now - 1 })).status).toBe(403);
+      expect((await request({ ...envelope, audience: issuer })).status).toBe(403);
+      expect((await request({ ...envelope, claims: { ...claims, azp: 'different' } })).status).toBe(
+        403,
+      );
+      expect((await request({ ...envelope, claims: { ...claims, sid: 'expired' } })).status).toBe(
+        403,
+      );
+      expect((await request(envelope, undefined, { origin: authServer.url.origin })).status).toBe(
+        403,
+      );
+      expect((await request({ ...envelope, input: { userId: foreignUserId } })).status).toBe(400);
+      expect((await request({ ...envelope, operation: 'get_cards' })).status).toBe(403);
+
+      // Exercise a real transaction after the envelope expires and a live scope
+      // revocation between saving the receipt and committing the outer write.
+      const { runOperation } = await import('../server/lib/mcp/operations.ts');
+      const { collectionOperations } = await import('../server/lib/mcp/collectionEdits.ts');
+      const key = process.env.MCP_OPERATIONS_SECRET!;
+      const clock = spyOn(Date, 'now').mockReturnValue(now * 1000);
+      try {
+        const { statisticsOperations } = await import('../server/lib/mcp/statistics.ts');
+        const slow = JSON.stringify({ ...envelope, expires: now + 1 });
+        await expect(
+          runOperation(
+            database,
+            resource,
+            new URL(issuer).origin,
+            key,
+            tx => {
+              const [list] = statisticsOperations(tx, resource);
+              return [
+                {
+                  ...list,
+                  async run(args, ctx) {
+                    const value = await list.run(args, ctx);
+                    clock.mockReturnValue((now + 2) * 1000);
+                    return value;
+                  },
+                },
+              ];
+            },
+            slow,
+            operationMac(key, slow),
+          ),
+        ).rejects.toMatchObject({ status: 504 });
+        for (const revoke of [false, true]) {
+          clock.mockReturnValue(now * 1000);
+          const input = { requestId: crypto.randomUUID(), title, type: 'wantlist' };
+          const body = JSON.stringify({
+            ...envelope,
+            operation: 'create_collection',
+            expires: now + 1,
+            input,
+          });
+          const run = () =>
+            runOperation(
+              database,
+              resource,
+              new URL(issuer).origin,
+              key,
+              tx => {
+                const [create] = collectionOperations(tx);
+                return [
+                  {
+                    ...create,
+                    async run(args, ctx) {
+                      const value = await create.run(args, ctx);
+                      if (revoke) await consent(['cards:read']);
+                      clock.mockReturnValue((now + 2) * 1000);
+                      return value;
+                    },
+                  },
+                ];
+              },
+              body,
+              operationMac(key, body),
+            );
+          if (revoke) await expect(run()).rejects.toMatchObject({ status: 403 });
+          else expect(JSON.parse(await run())).toHaveProperty('collectionId');
+          expect(
+            await sql`select request_id from mcp_mutation where request_id=${input.requestId} and user_id=${userId}`,
+          ).toHaveLength(revoke ? 0 : 1);
+          expect(
+            await sql`select id from collection where user_id=${userId} and title=${title}`,
+          ).toHaveLength(2);
+        }
+      } finally {
+        clock.mockRestore();
+      }
+      await consent(['cards:read']);
+      expect((await request(envelope)).status).toBe(403);
+      expect((await raw(full, 'list_my_games')).status).toBe(403);
+      expect((await raw(full, 'create_collection')).status).toBe(403);
+      expect((await raw(full, 'get_workspace_guide')).status).toBe(200);
+    } finally {
+      await sql`delete from collection where user_id=${userId} and title=${title}`;
+      await consent([...MCP_AUTH_SCOPES]);
+    }
+  },
+  30000,
 );

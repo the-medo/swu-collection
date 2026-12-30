@@ -29,7 +29,7 @@ export function ToolAccess({ tool }: { tool: McpTool }) {
 }
 
 export function ToolDetails({ tool, showExample }: { tool: McpTool; showExample?: boolean }) {
-  const example = showExample && conversations.find(c => c.tools[0] === tool.name);
+  const example = showExample && conversations.find(c => c.tools.includes(tool.name));
   return (
     <div className="min-w-0 space-y-5 divide-y text-sm wrap-anywhere [&>div]:pb-5">
       <p className="pb-5 text-muted-foreground">{tool.description}</p>
@@ -46,9 +46,11 @@ export function ToolDetails({ tool, showExample }: { tool: McpTool; showExample?
           ))}
         </div>
         {tool.conditional && (
-          <p className="mt-2 text-xs text-muted-foreground">
-            Some inputs require additional permissions.
-          </p>
+          <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
+            {tool.conditions.map(text => (
+              <li key={text}>{text}</li>
+            ))}
+          </ul>
         )}
       </div>
       <div>
@@ -66,6 +68,14 @@ export function ToolDetails({ tool, showExample }: { tool: McpTool; showExample?
             : 'No input fields.'}
         </div>
       </div>
+      {tool.example && (
+        <div>
+          <h3 className="mb-2 text-sm!">Example input</h3>
+          <pre className="rounded-lg bg-muted/50 p-3 text-xs whitespace-pre-wrap break-words">
+            {JSON.stringify(tool.example, null, 2)}
+          </pre>
+        </div>
+      )}
       {example && (
         <section>
           <h3 className="flex items-center gap-2 text-sm!">

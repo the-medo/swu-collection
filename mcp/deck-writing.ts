@@ -11,7 +11,13 @@ import { createDeckJsonExport, createDeckTextExport } from '../server/lib/decks/
 import { assertDeckTextAllowed } from '../server/lib/moderation/content.ts';
 import { articleCatalog } from './articles/catalog.ts';
 import { mutation, readMutationReceipt, type ArticleActor } from './articles/receipts.ts';
-import { createDeckRepository, deckColumns, deckRevision, type DeckRow } from './decks.ts';
+import {
+  createDeckRepository,
+  deckColumns,
+  deckRevision,
+  versionById,
+  type DeckRow,
+} from './decks.ts';
 import { ToolFailure } from './tools/results.ts';
 import type { CardList } from '../lib/swu-resources/types.ts';
 
@@ -133,7 +139,7 @@ function validateCards(cards: Card[], catalog: CardList) {
         );
     }
 }
-async function snapshot(db: Database, userId: string, id: string) {
+export async function snapshot(db: Database, userId: string, id: string) {
   const result = await createDeckRepository(db).getDeck(userId, id);
   if (!result) throw new ToolFailure('Deck not found or unavailable to your account.', 404);
   if ('tooLarge' in result)
@@ -152,6 +158,119 @@ async function owned(db: Database, actor: ArticleActor, id: string, lock = false
     .where(and(eq(deck.id, id), eq(deck.userId, actor.userId)));
   const rows = lock ? await query.for('update') : await query;
   if (!rows.length) throw new ToolFailure('Deck not found or unavailable to your account.', 404);
+}
+
+export const deckPatch = z
+  .strictObject({
+    fields: deckUpdateInput.shape.fields.optional(),
+    cards: deckCardsUpdateInput.shape.cards.optional(),
+  })
+  .refine(value => !!value.fields || !!value.cards, 'Supply fields or cards to edit.');
+type DeckInput = { deck: DeckRow; contents: Card[] };
+
+export function planDeckEdit(
+  before: DeckInput,
+  input: z.infer<typeof deckPatch>,
+  catalog: CardList,
+) {
+  const changedCards: NonNullable<Saved['changedCards']> = [];
+  const changedFields: string[] = [];
+  const changes = metadata(input.fields ?? {});
+  const next = { ...before.deck, ...changes };
+  if (input.fields) {
+    validateMetadata(next, catalog);
+    for (const key of Object.keys(changes) as (keyof typeof changes)[])
+      if (before.deck[key] !== changes[key]) changedFields.push(key);
+  }
+  const assignments = (input.cards ?? []).map(card => ({ ...card, board: boards[card.board] }));
+  validateCards(assignments, catalog);
+  const merged = new Map(before.contents.map(card => [`${card.board}:${card.cardId}`, card]));
+  for (const change of assignments) {
+    const key = `${change.board}:${change.cardId}`;
+    const previous = merged.get(key)?.quantity ?? 0;
+    if (previous === change.quantity) continue;
+    changedCards.push({
+      cardId: change.cardId,
+      board: change.board,
+      before: previous,
+      after: change.quantity,
+    });
+    if (change.quantity === 0) merged.delete(key);
+    else merged.set(key, change);
+  }
+  if (merged.size > 500)
+    throw new ToolFailure('This deck exceeds 500 card rows. Remove cards before adding more.', 413);
+  return {
+    deck: next,
+    contents: [...merged.values()],
+    changedFields,
+    changedCards,
+    changes,
+    assignments,
+  };
+}
+
+// The caller holds the owner's parent lock and verified the expected revision.
+export async function persistDeckEdit(
+  tx: Database,
+  actor: ArticleActor,
+  plan: ReturnType<typeof planDeckEdit>,
+  catalog: CardList,
+) {
+  const { changedCards, changedFields, contents, assignments, changes } = plan;
+  let row = plan.deck;
+  // Also remove legacy zero rows, which normal reads intentionally omit.
+  for (const change of assignments)
+    if (change.quantity === 0)
+      await tx
+        .delete(deckCard)
+        .where(
+          and(
+            eq(deckCard.deckId, row.id),
+            eq(deckCard.cardId, change.cardId),
+            eq(deckCard.board, change.board),
+          ),
+        );
+  for (const change of changedCards)
+    if (change.after > 0)
+      await tx
+        .insert(deckCard)
+        .values({
+          deckId: row.id,
+          cardId: change.cardId,
+          board: change.board,
+          quantity: change.after,
+          note: '',
+        })
+        .onConflictDoUpdate({
+          target: [deckCard.deckId, deckCard.cardId, deckCard.board],
+          set: { quantity: change.after },
+        });
+  if (changedCards.length || changedFields.length) {
+    const [updated] = await tx
+      .update(deck)
+      .set({
+        ...changes,
+        updatedAt: sql`greatest(clock_timestamp(), ${deck.updatedAt} + interval '1 millisecond')`,
+      })
+      .where(and(eq(deck.id, row.id), eq(deck.userId, actor.userId)))
+      .returning(deckColumns);
+    if (!updated) throw new ToolFailure('Deck not found or unavailable to your account.', 404);
+    row = updated;
+    if (changedFields.length) {
+      const information = await tx
+        .update(deckInformation)
+        .set(buildDeckMetadata(row, catalog))
+        .where(eq(deckInformation.deckId, row.id))
+        .returning({ deckId: deckInformation.deckId });
+      if (!information.length)
+        throw new ToolFailure(
+          'Deck metadata is missing. Open and save the deck in SWUBASE before retrying.',
+          409,
+        );
+    }
+  }
+  return { deck: row, contents };
 }
 
 export function createDeckWritingRepository(
@@ -223,96 +342,13 @@ export function createDeckWritingRepository(
           'Deck changed. Read it again, reconcile your edits, and use a new requestId.',
           409,
         );
-      const changedCards: NonNullable<Saved['changedCards']> = [];
-      const changedFields: string[] = [];
-      let row = before.deck;
-      let contents = before.contents;
-      if ('cards' in input) {
-        const changes = input.cards.map(card => ({ ...card, board: boards[card.board] }));
-        validateCards(changes, catalog);
-        const merged = new Map(contents.map(card => [`${card.board}:${card.cardId}`, card]));
-        for (const change of changes) {
-          const key = `${change.board}:${change.cardId}`;
-          const previous = merged.get(key)?.quantity ?? 0;
-          if (previous === change.quantity && change.quantity !== 0) continue;
-          // Also remove legacy zero rows, which normal reads intentionally omit.
-          if (change.quantity === 0) {
-            await tx
-              .delete(deckCard)
-              .where(
-                and(
-                  eq(deckCard.deckId, row.id),
-                  eq(deckCard.cardId, change.cardId),
-                  eq(deckCard.board, change.board),
-                ),
-              );
-            if (previous === 0) continue;
-          }
-          changedCards.push({
-            cardId: change.cardId,
-            board: change.board,
-            before: previous,
-            after: change.quantity,
-          });
-          if (change.quantity === 0) {
-            merged.delete(key);
-          } else {
-            merged.set(key, change);
-            await tx
-              .insert(deckCard)
-              .values({ ...change, deckId: row.id, note: '' })
-              .onConflictDoUpdate({
-                target: [deckCard.deckId, deckCard.cardId, deckCard.board],
-                set: { quantity: change.quantity },
-              });
-          }
-        }
-        contents = [...merged.values()];
-        if (contents.length > 500)
-          throw new ToolFailure(
-            'This deck exceeds 500 card rows. Remove cards before adding more.',
-            413,
-          );
-      } else {
-        const changes = metadata(input.fields);
-        const next = { ...row, ...changes };
-        validateMetadata(next, catalog);
-        for (const key of Object.keys(changes) as (keyof typeof changes)[])
-          if (row[key] !== changes[key]) changedFields.push(key);
-        if (changedFields.length) {
-          const [updated] = await tx
-            .update(deck)
-            .set(changes)
-            .where(and(eq(deck.id, row.id), eq(deck.userId, actor.userId)))
-            .returning(deckColumns);
-          row = updated!;
-          const information = await tx
-            .update(deckInformation)
-            .set(buildDeckMetadata(row, catalog))
-            .where(eq(deckInformation.deckId, row.id))
-            .returning({ deckId: deckInformation.deckId });
-          if (!information.length)
-            throw new ToolFailure(
-              'Deck metadata is missing. Open and save the deck in SWUBASE before retrying.',
-              409,
-            );
-        }
-      }
-      if (changedCards.length || changedFields.length) {
-        const [updated] = await tx
-          .update(deck)
-          .set({
-            updatedAt: sql`greatest(clock_timestamp(), ${deck.updatedAt} + interval '1 millisecond')`,
-          })
-          .where(and(eq(deck.id, row.id), eq(deck.userId, actor.userId)))
-          .returning(deckColumns);
-        row = updated!;
-      }
+      const planned = planDeckEdit(before, input, catalog);
+      const saved = await persistDeckEdit(tx, actor, planned, catalog);
       return {
-        deckId: row.id,
-        revision: deckRevision({ deck: row, contents }),
-        changedCards,
-        changedFields,
+        deckId: saved.deck.id,
+        revision: deckRevision(saved),
+        changedCards: planned.changedCards,
+        changedFields: planned.changedFields,
       };
     });
   }
@@ -337,10 +373,13 @@ export function createDeckWritingRepository(
     },
     duplicate(actor: ArticleActor, input: z.infer<typeof deckDuplicateInput>) {
       return write(actor, 'duplicate_deck', input, async (tx, catalog) => {
+        const version = await versionById(tx, input.sourceDeckId);
         await tx
           .select({ id: deck.id })
           .from(deck)
-          .where(and(eq(deck.id, input.sourceDeckId), deckReadAccess(actor.userId)))
+          .where(
+            and(eq(deck.id, version?.deckId ?? input.sourceDeckId), deckReadAccess(actor.userId)),
+          )
           .for('share');
         const source = await snapshot(tx, actor.userId, input.sourceDeckId);
         if (deckRevision(source) !== input.expectedRevision)
@@ -422,11 +461,12 @@ export function createDeckWritingRepository(
       return {
         deckId: input.deckId,
         revision: deckRevision(result),
+        reference: result.reference,
         format: input.format,
         data,
         missingCardIds,
         previewCardIds,
-        maybeboardIncluded: input.format === 'native',
+        maybeboardIncluded: input.format === 'native' && result.reference.kind === 'parent',
         warning:
           input.format === 'native'
             ? 'Native cards use logical SWUBASE IDs and preserve all boards. Pass fields/cards to create_deck with a new requestId; unknown archived cards must be resolved first.'

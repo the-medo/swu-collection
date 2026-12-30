@@ -1,6 +1,10 @@
+import { deckVersion } from '../server/db/schema/deck_version.ts';
+import { savedCards } from '../server/lib/decks/versionCards.ts';
+import { versionMetadata } from '../server/lib/decks/versionState.ts';
+import type { DeckReference } from '../types/DeckVersion.ts';
 import { inputHash } from './articles/receipts.ts';
 import { z } from 'zod';
-import { and, asc, count, desc, eq, gt, ilike, or } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, ilike, inArray, or } from 'drizzle-orm';
 import type { Database } from '../server/lib/creators/types.ts';
 import { deck } from '../server/db/schema/deck.ts';
 import { deckReadAccess } from '../server/lib/decks/deckFolderAccess.ts';
@@ -37,7 +41,9 @@ export const deckListInput = z.strictObject({
   offset: z.number().int().min(0).max(10_000).default(0),
 });
 export const deckGetInput = z.strictObject({
-  deckId: z.guid().describe('Deck UUID from list_my_decks or a SWUBASE /decks/ URL.'),
+  deckId: z
+    .guid()
+    .describe('Parent deck UUID, open version or saved version UUID from a SWUBase /decks/ link.'),
 });
 export const deckColumns = {
   id: deck.id,
@@ -54,6 +60,20 @@ export const deckColumns = {
   updatedAt: deck.updatedAt,
 };
 export type DeckRow = Pick<typeof deck.$inferSelect, keyof typeof deckColumns>;
+
+export async function versionById(db: Database, id: string) {
+  const [ref] = await db
+    .select({
+      id: deckVersion.id,
+      deckId: deckVersion.deckId,
+      number: deckVersion.number,
+      savedAt: deckVersion.savedAt,
+      metadata: deckVersion.metadata,
+    })
+    .from(deckVersion)
+    .where(eq(deckVersion.id, id));
+  return ref;
+}
 
 export function createDeckRepository(database: Database) {
   return {
@@ -91,12 +111,35 @@ export function createDeckRepository(database: Database) {
     async getDeck(userId: string, deckId: string) {
       return database.transaction(
         async tx => {
-          const [row] = await tx
+          const version = await versionById(tx, deckId);
+          const [parent] = await tx
             .select(deckColumns)
             .from(deck)
-            .where(and(eq(deck.id, deckId), deckReadAccess(userId)))
+            .where(and(eq(deck.id, version?.deckId ?? deckId), deckReadAccess(userId)))
             .limit(1);
-          if (!row) return null;
+          if (!parent || (parent.cardPoolId && version)) return null;
+          const reference: DeckReference = {
+            deckId: parent.id,
+            versionId: version?.id ?? null,
+            number: version?.number ?? null,
+            kind: !version ? 'parent' : version.savedAt ? 'saved' : 'open',
+          };
+          const row = version
+            ? {
+                ...parent,
+                ...(version.metadata ? versionMetadata(version.metadata) : {}),
+                id: version.id,
+                updatedAt: version.savedAt ?? parent.updatedAt,
+              }
+            : parent;
+          if (version?.savedAt) {
+            const saved = await savedCards(tx, [version.id], { omitNotes: true });
+            const contents = saved
+              .get(version.id)!
+              .map(({ cardId, board, quantity }) => ({ cardId, board, quantity }));
+            if (contents.length > 500) return { tooLarge: true as const };
+            return { deck: row, reference, contents };
+          }
           if (!row.cardPoolId) {
             const contents = await tx
               .select({
@@ -105,11 +148,17 @@ export function createDeckRepository(database: Database) {
                 quantity: deckCard.quantity,
               })
               .from(deckCard)
-              .where(and(eq(deckCard.deckId, row.id), gt(deckCard.quantity, 0)))
+              .where(
+                and(
+                  eq(deckCard.deckId, parent.id),
+                  gt(deckCard.quantity, 0),
+                  version ? inArray(deckCard.board, [1, 2]) : undefined,
+                ),
+              )
               .orderBy(asc(deckCard.board), asc(deckCard.cardId))
               .limit(501);
             if (contents.length > 500) return { tooLarge: true as const };
-            return { deck: row, contents };
+            return { deck: row, contents, reference };
           }
           const pool = await tx
             .select({
@@ -139,7 +188,7 @@ export function createDeckRepository(database: Database) {
             row.id,
             cards,
           ).sort((a, b) => a.board - b.board || a.cardId.localeCompare(b.cardId));
-          return { deck: row, contents, physical: pool };
+          return { deck: row, contents, reference, physical: pool };
         },
         { isolationLevel: 'repeatable read', accessMode: 'read only' },
       );
@@ -195,7 +244,11 @@ export function deckRevision(result: {
 }
 
 export function deckDetails(
-  result: { deck: DeckRow; contents: { cardId: string; board: number; quantity: number }[] },
+  result: {
+    deck: DeckRow;
+    reference?: DeckReference;
+    contents: { cardId: string; board: number; quantity: number }[];
+  },
   websiteOrigin: string,
 ) {
   const entry = (card: (typeof result.contents)[number]) => ({
@@ -204,6 +257,7 @@ export function deckDetails(
   });
   return {
     ...deckSummary(result.deck, websiteOrigin),
+    reference: result.reference,
     revision: deckRevision(result),
     description: result.deck.description.slice(0, 4000),
     descriptionTruncated: result.deck.description.length > 4000,
@@ -225,6 +279,8 @@ export function deckDetails(
     ],
     boardMapping: result.deck.cardPoolId
       ? 'Card-pool deck location maps to main; pool and trash map to sideboard. Official leaders/bases and selected leader/base IDs are omitted; other unknown IDs are retained with unverified type.'
-      : 'Main, sideboard and maybeboard retain their saved board numbers.',
+      : result.reference?.versionId
+        ? 'Versions contain main and sideboard. Only the parent has a maybeboard.'
+        : 'Main, sideboard and maybeboard retain their saved board numbers.',
   };
 }

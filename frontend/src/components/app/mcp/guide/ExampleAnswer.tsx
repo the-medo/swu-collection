@@ -25,7 +25,7 @@ function Lando() {
       </p>
       <table className="w-full text-center text-xs tabular-nums @xl:text-[13px]">
         <caption className="pb-2 text-left text-xs text-muted-foreground">
-          Sample comparison · Three winning lists supplied by link
+          Sample comparison · Three recent tournament winners
         </caption>
         <thead className="text-muted-foreground">
           <tr>
@@ -62,8 +62,8 @@ function Lando() {
         though it can’t undo Boba’s deployment damage.
       </p>
       <p className="rounded-lg bg-(--mcp-sage) p-2.5 text-xs">
-        Use SWUBase deck links today. Automatic tournament discovery is planned. This example leaves
-        your deck unchanged.
+        Three lists show what other players chose. There are too few recorded pilot matchups here to
+        estimate a win rate. I’ve left your deck unchanged.
       </p>
     </>
   );
@@ -113,6 +113,10 @@ function TradeList() {
           </div>
         ))}
       </div>
+      <p className="rounded-lg bg-(--mcp-sage) p-2.5 text-xs">
+        I found standard non-foil printings for all five. Four have prices totaling €3.40. One has
+        no quote. Should I save a private “Sabine for locals” wantlist and send you the link?
+      </p>
       <CopyButton text={list} label="Copy trade list" />
     </>
   );
@@ -221,23 +225,28 @@ export function ExampleAnswer({ example }: { example: Example }) {
       return (
         <>
           <p>
-            <b>Yes, on action 6.</b> Their base had 3 HP left and no Sentinel in space. Your ready
-            Green Squadron A-Wing could attack for 3 with Raid 2.
+            <b>Review round 4, position 26.</b> Their base had 3 HP left. Your Green Squadron A-Wing
+            was ready when you took initiative.
           </p>
           <ol className="space-y-4 border-l-2 border-(--mcp-edge) pl-3">
             {[
               'Your opponent played a ground unit.',
-              'You claimed initiative instead of attacking for 1 + 2.',
+              'You claimed initiative. Your A-Wing was still ready.',
               'Your opponent destroyed your base.',
             ].map((action, i) => (
               <li key={action}>
                 <span className="block text-xs text-muted-foreground">
-                  Round 4 · Action {5 + i}
+                  Round 4 · Position {25 + i}
                 </span>
                 {action}
               </li>
             ))}
           </ol>
+          <p className="rounded-lg bg-(--mcp-sage) p-2.5 text-xs">
+            One line to test is attacking first. With Raid 2 the A-Wing could deal 3 damage if it
+            can reach the base. Check targeting restrictions and effects at position 25 before
+            calling this a missed win.
+          </p>
         </>
       );
   }

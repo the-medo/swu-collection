@@ -1,6 +1,6 @@
 import { db } from '../db';
 import { collection as collectionTable } from '../db/schema/collection.ts';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 
 /**
  * Updates the `updatedAt` column of a collection to the current time.
@@ -14,7 +14,10 @@ export async function updateCollectionUpdatedAt(
   try {
     await (transaction ?? db)
       .update(collectionTable)
-      .set({ updatedAt: new Date() })
+      // Revisions must advance even if two edits complete within one JS millisecond.
+      .set({
+        updatedAt: sql`greatest(clock_timestamp(), ${collectionTable.updatedAt} + interval '1 millisecond')`,
+      })
       .where(eq(collectionTable.id, collectionId));
   } catch (e) {
     // A caller's transaction must roll back when its sync timestamp cannot be updated.

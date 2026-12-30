@@ -20,14 +20,16 @@ COPY frontend/src/lib/deckImageStyle.ts ./frontend/src/lib/
 COPY shared ./shared
 COPY types ./types
 COPY lib ./lib
+COPY server/lib/decks/versionCards.ts server/lib/decks/versionState.ts server/lib/decks/groupRows.ts ./server/lib/decks/
 COPY server/lib/decks/transformCardPoolDeckCards.ts server/lib/decks/deckFolderAccess.ts server/lib/decks/metadata.ts server/lib/decks/deckExport.ts ./server/lib/decks/
 COPY server/lib/creators ./server/lib/creators
+COPY server/lib/search/matching.ts ./server/lib/search/
 COPY server/lib/cards ./server/lib/cards
 COPY server/lib/melee ./server/lib/melee
 COPY server/lib/moderation ./server/lib/moderation
 COPY server/lib/user-files ./server/lib/user-files
 COPY server/lib/canvases/backgrounds.ts server/lib/canvases/shareStorage.ts server/lib/canvases/recoverPrintings.ts ./server/lib/canvases/
-COPY server/auth/accountRestriction.ts ./server/auth/accountRestriction.ts
+COPY server/auth/accountRestriction.ts server/auth/mcpGrant.ts ./server/auth/
 COPY server/db/schema ./server/db/schema
 COPY server/db/lists.ts server/db/searchText.ts ./server/db/
 COPY server/db/json ./server/db/json

@@ -1,3 +1,4 @@
+import { mcpOperationsRoute } from './mcp/operations.ts';
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { verifyOAuthQueryParams } from '@better-auth/oauth-provider';
@@ -8,10 +9,9 @@ import { oauthClient } from '../db/schema/auth-schema.ts';
 import { mcpAuthorizationQuery } from '../../shared/mcp/authorization.ts';
 import { MCP_AUTH_SCOPES, MCP_SCOPE } from '../../shared/mcp/config.ts';
 
-export const mcpRoute = new Hono<AuthExtension>().get(
-  '/authorization',
-  zValidator('query', mcpAuthorizationQuery),
-  async c => {
+export const mcpRoute = new Hono<AuthExtension>()
+  .route('/operations', mcpOperationsRoute)
+  .get('/authorization', zValidator('query', mcpAuthorizationQuery), async c => {
     c.header('Cache-Control', 'no-store');
     if (!mcpResourceUrl) return c.json({ message: 'MCP is not enabled.' }, 404);
     if (!c.get('user')) return c.json({ message: 'Sign in to continue.' }, 401);
@@ -67,5 +67,4 @@ export const mcpRoute = new Hono<AuthExtension>().get(
         scopes,
       },
     });
-  },
-);
+  });

@@ -1,4 +1,6 @@
 import { expect, test } from 'bun:test';
+import { nativeReviewLimit } from '../../shared/types/replay-review.ts';
+import { participantReview } from '../history/participant-review.ts';
 import { HistoryCache } from '../history/cache.ts';
 import { historyFixture } from './history-fixture.ts';
 import { position } from './helpers.ts';
@@ -156,4 +158,38 @@ test('least recently used games are evicted and malformed histories fail without
   const invalid = new HistoryCache(async () => ({ history: corrupt, key }));
   await expect(invalid.seek(a.history.gameId, { kind: 'end' })).rejects.toThrow('integrity');
   expect(invalid.stats().games).toBe(0);
+});
+
+test('participant review stops at the requested position and marks a longer branch as partial', async () => {
+  const setup = position();
+  setup.players[0].id = 'p1';
+  setup.players[1].id = 'p2';
+  setup.activePlayer = 'p1';
+  setup.initiative = { holder: 'p1' };
+  const game = historyFixture(setup.gameId, scenario(setup).state);
+  game.choose('pass');
+  game.undo(0, 'p1', 'p2');
+  game.choose('take-initiative');
+  game.finish();
+  const id = game.history.gameId;
+  const cache = new HistoryCache(async () => ({ history: game.history, key }));
+  const request = { seat: 'p1' as const, bookmarks: [] };
+  const real = await participantReview(cache, id, request);
+  expect(real.steps.flatMap(step => step.events).some(e => e.kind === 'pass')).toBe(false);
+  expect(real.steps.flatMap(step => step.events).some(e => e.kind === 'initiative')).toBe(true);
+  const first = await cache.seek(id, { kind: 'start' });
+  let seeks = 0;
+  const long = {
+    seek: async () => {
+      seeks++;
+      return first;
+    },
+  };
+  const targeted = await participantReview(long, id, { ...request, position: 2 });
+  expect(seeks).toBe(3);
+  expect(targeted.cards).toBeDefined();
+  const limited = await participantReview(long, id, request);
+  expect(limited.truncated).toBe(true);
+  expect(limited.steps).toHaveLength(nativeReviewLimit);
+  expect(limited.limitations.join(' ')).toContain('watch link');
 });

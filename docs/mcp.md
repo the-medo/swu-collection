@@ -1,9 +1,10 @@
 # SWUBASE MCP
 
 The separate Bun/Hono service lives in `mcp/` and exposes Streamable HTTP at
-**`https://mcp.swubase.com/mcp`**. Its tools provide card/deck discovery,
-collection ownership checks, deck editing, sealed-pool assistance, account/usage
-reports, and authenticated article and Canvas authoring.
+**`https://mcp.swubase.com/mcp`**. Its tools cover cards, tournament results,
+meta analysis, deck history and editing, inventory and prices, personal and
+team statistics, participant replay review, sealed pools, account access,
+articles and Canvas authoring.
 
 The [public MCP page](https://swubase.com/mcp) includes setup, example conversations,
 an [agent guide](../frontend/public/mcp/guide.md), and a filterable tool directory.
@@ -13,7 +14,40 @@ Connected clients should use `tools/list` for live input schemas.
 After `bun run --cwd frontend build`, run `bun frontend/tests/mcp-guide.browser.ts`
 to check the public guide in Chromium with isolated API fixtures.
 
-The four original discovery tools are read-only; see
+## Data, analysis and editing
+
+The [agent guide](../frontend/public/mcp/guide.md) covers complete player workflows.
+See the [workspace guide](../frontend/public/mcp/workspace.md) for a local project,
+verified files, offline charts and removal. The optional [Node starter](../frontend/public/mcp/swu.mjs)
+stores data in the player’s chosen directory. The tool service receives no local paths.
+The official descriptor at `/api/cards/official/manifest.json` and the immutable
+gzip asset are public. The checksum covers the decoded UTF-8 bytes.
+Use `get_sync_manifest` and `read_dataset_page` for bounded exports. Check both the
+filtered event index and each chosen event. Game months are private and keyed by
+account, client, resource and effective grant. A failed request never means removal.
+
+| Area | Consent in addition to the base connection |
+| --- | --- |
+| Workspace | Official cards and optional previews use `cards:read`. Every selection in a batch must be authorized. |
+| Events and meta | `tournaments:read` for finalized public results, winning lists, matchups and card popularity. Private Melee data remains separate. |
+| Decks | `decks:read` for analysis, comparisons and individual references. `decks:history` for history and change notes. Saving and editing notes also require `decks:write` and ownership of the parent. |
+| Inventory | `collections:read` and, for deck inputs, `decks:read`. Tournament candidates also require `tournaments:read`. Creating and editing lists requires `collections:write`. |
+| Prices | `prices:read` for stored quotes. Estimates also need `decks:read` and missing-only estimates need `collections:read`. Report currencies and missing coverage separately. |
+| Games | `games:read` for personal results and private exports. Deck statistics also need `decks:read`. Only `replays:read` enables replay references and participant views. |
+| Teams | `teams:stats:read` for current memberships and aggregate statistics. Small groups are suppressed. |
+
+An open deck version follows its parent. A saved version fixes the main deck and
+sideboard. Use the edit preview before applying swaps. For photos, the agent
+resolves printing details in its client and submits structured data only. Show
+the proposed collection or wantlist edits before committing. Reuse an identical
+`requestId` and payload after a timeout. Conflicts require a new review. Private
+notes, raw recordings and opponents’ hidden cards stay outside tool results.
+Replay review is limited to finished games, the caller’s authorized perspective
+and the surviving history after undo. Neither analysis nor pricing verifies legality.
+
+## Original discovery and authoring
+
+The four original discovery tools are read-only. See
 [article authoring](mcp-articles.md) for the 22 article, template and image tools:
 
 | Tool            | Scope        | Behaviour                                                                                                                                                                                 |
@@ -385,9 +419,10 @@ production. No automatic cleanup of abandoned client registrations is included;
 review their retention with an owner/admin connection.
 `cards:read`, `decks:read`, `decks:write`, `collections:read`, `card-pools:read`, `usage:read`, `articles:read`, `articles:write`,
 `articles:publish`, `images:read`, `images:write`, `melee:read`,
-`canvases:read`, `canvases:write`, `canvases:publish` and optional
-`offline_access` are available;
-client-credentials grants are disabled. Dynamic registration preserves the full
+`canvases:read`, `canvases:write`, `canvases:publish`, `tournaments:read`,
+`decks:history`, `collections:write`, `prices:read`, `games:read`,
+`teams:stats:read`, `replays:read` and optional `offline_access` are available.
+Client-credentials grants are disabled. Dynamic registration preserves the full
 supported capability set even when SDK clients submit only the initial card
 scopes; user consent still determines which scopes tokens may use. See
 [Better Auth registration scopes](https://better-auth.com/docs/plugins/oauth-provider#dynamic-client-registration-scopes). Dynamic client names are self-reported and shown with their client ID.
@@ -410,6 +445,40 @@ SDK 2.3.1. The SDK serves both 2025 and 2026 protocol formats in stateless mode.
 The [Better Auth MCP documentation](https://better-auth.com/docs/plugins/mcp) and
 [MCP server guide](https://modelcontextprotocol.io/docs/develop/build-server)
 describe the underlying authorization and transport.
+
+## Enabling connected operations on an existing installation
+
+1. Reapply [the restricted grants](../mcp/deploy/grants.sql) as the database
+   owner. The additions read version snapshots, change notes and stored price
+   columns. The MCP role cannot read private card notes, game records or replay
+   payloads, and cannot write versions or collection rows. No new migration is needed
+   for these tools.
+2. Keep `MCP_RESOURCE_URL` identical in both runtimes. The MCP issuer must be the
+   main app’s `BETTER_AUTH_URL` origin with `/api/auth` appended. Set a new random
+   `MCP_OPERATIONS_SECRET` of at least 32 characters on both services using runtime
+   secret storage. Generate it separately from Better Auth and database credentials.
+   Share the same value across replicas. Never place it in a frontend variable,
+   build argument, client configuration or tracked file.
+3. Roll out the main app with consent support and the service route before MCP.
+   Allow HTTPS from MCP to `POST /api/mcp/operations` on that exact issuer origin.
+   The main app authenticates the signed body and expiry, rechecks the live grant,
+   runs only explicitly registered handlers and checks access again before returning
+   a result. Browser cookies, browser origins and bearer headers are refused here.
+   Keep the body and `x-mcp-operation` header out of proxy logs.
+4. MCP omits connected tools when its secret is absent or too short. These tools
+   cover collection creation, previews and writes, version saves and note edits,
+   game and team statistics and replay review. Private game sync via the shared
+   manifest tools is unavailable in that mode. Direct reads and existing tools
+   remain usable. A mismatched key fails closed. Rotation expires pending
+   previews and cursors and changes the private workspace key. Sync the desired
+   months into the new partition after rotation.
+5. For staged availability set `MCP_DISABLED_TOOLS` on MCP to a comma-separated
+   list of registered names, for example `save_deck_version,apply_collection_edit,analyze_replay`.
+   An unknown name prevents startup. Verify `/tools.json` on the MCP host and
+   the authenticated `tools/list`. The website snapshot represents the build.
+   Check its release ID against the live directory. Reconnect for new permissions.
+   Native Crossfire review also requires the existing enabled Crossfire services
+   and participant access. Companion imports remain usable independently.
 
 ## First production rollout
 
@@ -503,7 +572,7 @@ MCP_CALLS_PER_MINUTE=60
 
 The image defaults to `0.0.0.0:3210`; setting the values explicitly makes the
 Coolify configuration visible. The service needs outbound HTTPS to the main
-app's JWKS endpoint and `images.swubase.com`, plus private PostgreSQL access. It needs no Better Auth secret,
+app's JWKS endpoint, the connected operations route when enabled, and `images.swubase.com`, plus private PostgreSQL access. It needs no Better Auth secret,
 Google/GitHub credentials, frontend build variables or public host-port mapping.
 For image uploads, also supply the existing image-storage runtime variables
 `R2_ENDPOINT`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`, with access to the
@@ -555,7 +624,7 @@ authenticated deployment webhook. Use the existing `COOLIFY_TOKEN`; keep
 Coolify Auto Deploy if GitHub Actions owns deployments, as described in
 [deployment.md](deployment.md).
 
-`mcp/` and `Dockerfile.mcp*` select only MCP. Root dependencies, shared contracts,
+`Dockerfile.mcp*` selects MCP. Most `mcp/` changes select only MCP. Shared handlers, schemas and helpers imported by the main app also select the main service. Root dependencies, shared contracts,
 auth, database schema and catalog changes also select MCP, as do the shared
 deck-access, metadata/export, card-pool conversion, creator, catalog, Melee, moderation and image
 services copied into the MCP image. The Canvas scene, card image helpers,
@@ -568,7 +637,7 @@ main app's migrations are verified. Crossfire uses the existing protected
 approval job; MCP is omitted from the automatic deployment matrix and requires
 a manual run for service `mcp` after verification. Re-running the push retains
 the MCP hold. A separate `Check MCP` workflow runs the
-focused typecheck and unit tests without database or production credentials.
+focused typecheck, unit tests, deployment selection tests and a Docker image build with an import smoke test without database or production credentials.
 OAuth, reconnect challenges, revocation, collection/deck privacy, write retries
 and conflicts, folder-sharing access and database grants are covered by the
 opt-in local database integration tests, which CI skips. The maintainer is selected
@@ -657,12 +726,11 @@ lifetime while its session and consent remain live.
 
 ## Adding or changing tools
 
-`mcp/tools/registry.ts` combines the card/deck definitions in
-`mcp/tools/catalog.ts`, collection definitions in `mcp/tools/collections.ts`,
-pool definitions in `mcp/tools/card-pools.ts`, account definitions in
-`mcp/tools/account.ts`, deck authoring/export definitions
-in `mcp/tools/deck-writing.ts`, and article
-definitions in `mcp/articles/tools.ts`.
+[The registry](../mcp/tools/registry.ts) combines direct tools with narrowly
+scoped operations defined in `mcp/owner/` and `mcp/deck-analysis.ts`.
+Use `bindOperation` to bind a connected handler on the main app. Keep shared
+imports in [deployment selection](../scripts/deploy/services.mjs) and the
+selective MCP image consistent. Rebuild the public directory after changes.
 Each `defineTool` declaration supplies its name, strict input schema, scopes,
 annotations, typed execution handler and explicit result-count function. Declare
 argument-dependent permissions through `additionalScopes`; both OAuth challenges
@@ -698,11 +766,15 @@ development Vite configuration includes this route. Start the existing app with
 ```bash
 bun --env-file=.env --env-file=.env.worktree run mcp:start
 bun run mcp:check
-SWUBASE_MCP_DB_TEST=1 bun --env-file=.env --env-file=.env.worktree test mcp/oauth.db.test.ts mcp/articles/repository.db.test.ts
+SWUBASE_MCP_DB_TEST=1 bun --env-file=.env --env-file=.env.worktree test mcp/oauth.db.test.ts
+SWUBASE_MCP_DB_TEST=1 bun --env-file=.env --env-file=.env.worktree test $(find mcp -name '*.db.test.ts' ! -name oauth.db.test.ts ! -name sanitization.db.test.ts)
 SWUBASE_MCP_DB_TEST=1 bun --env-file=.env --env-file=.env.worktree test mcp/sanitization.db.test.ts
 SWUBASE_MCP_DB_TEST=1 bun --env-file=.env --env-file=.env.worktree frontend/scripts/mcp-auth-smoke.ts
 node --test scripts/deploy/*.test.mjs
+docker build -f Dockerfile.mcp -t swubase-mcp:local-check .
 bun run --cwd frontend build
+bun frontend/tests/mcp-guide.browser.ts
+bun frontend/tests/mcp-workspace.browser.ts
 ```
 
 The DB integration test refuses a non-loopback or non-worktree database, uses

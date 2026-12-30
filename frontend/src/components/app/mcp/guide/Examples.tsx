@@ -11,8 +11,11 @@ import { conversations } from './prompts';
 import type { Example } from './search';
 
 export function Examples({ active, tools }: { active: Example; tools?: McpTool[] }) {
-  const example = conversations.find(item => item.id === active) ?? conversations[0];
-  const planned = example.id === 'replay';
+  const available = tools
+    ? conversations.filter(example => example.tools.every(name => tools.some(t => t.name === name)))
+    : conversations;
+  const example = available.find(item => item.id === active) ?? available[0];
+  if (!example) return <p className="mcp-panel">No examples are available for this release.</p>;
   return (
     <div className="grid gap-3.5 @5xl:grid-cols-[minmax(0,1fr)_288px]">
       <section className="mcp-panel mcp-tinted p-4! @2xl:p-5!">
@@ -29,20 +32,18 @@ export function Examples({ active, tools }: { active: Example; tools?: McpTool[]
               className="grid grid-cols-2 gap-1 @md:grid-cols-3 @2xl:grid-cols-1"
               aria-label="Example conversations"
             >
-              {conversations.map(({ id, icon: Icon, label, detail }) => (
+              {available.map(({ id, icon: Icon, label, detail }) => (
                 <GuideLink
                   key={id}
                   section="examples"
                   example={id}
-                  current={active === id}
+                  current={example.id === id}
                   className="mcp-choice flex items-center gap-2 rounded-xl border border-transparent px-2 py-2.5 @2xl:py-3"
                 >
                   <Icon className="hidden size-4 shrink-0 @xs:block @2xl:box-content @2xl:rounded-lg @2xl:border @2xl:bg-card @2xl:p-2" />
                   <span className="flex-1 text-[13px] font-semibold">
                     {label}
-                    <small className="mt-0.5 block text-[11px] font-normal">
-                      {id === 'replay' ? 'Planned' : detail}
-                    </small>
+                    <small className="mt-0.5 block text-[11px] font-normal">{detail}</small>
                   </span>
                   <ChevronRight className="hidden size-3.5 @3xl:block" />
                 </GuideLink>
@@ -56,17 +57,15 @@ export function Examples({ active, tools }: { active: Example; tools?: McpTool[]
             <div className="flex flex-wrap items-center justify-between gap-1 border-b bg-muted/15 px-3 py-2">
               <span className="flex items-center gap-2 text-xs font-medium">
                 <span className="size-2 rounded-full bg-(--mcp-accent) ring-4 ring-(--mcp-sage)" />
-                {planned ? 'Planned example' : 'Sample conversation'}
+                Sample conversation
               </span>
-              {!planned && (
-                <CopyButton
-                  text={example.prompt}
-                  label="Copy prompt"
-                  variant="secondary"
-                  className="bg-(--mcp-sage) text-(--mcp-accent)"
-                  size="xs"
-                />
-              )}
+              <CopyButton
+                text={example.prompt}
+                label="Copy prompt"
+                variant="secondary"
+                className="bg-(--mcp-sage) text-(--mcp-accent)"
+                size="xs"
+              />
             </div>
             <div className="space-y-4 p-3 @md:p-4">
               <div className="ml-auto flex max-w-[94%] items-start gap-2">
@@ -80,28 +79,22 @@ export function Examples({ active, tools }: { active: Example; tools?: McpTool[]
                   <img alt="" className="size-5 brightness-0 invert" src={emblem} />
                 </span>
                 <div className="min-w-0 flex-1 space-y-3">
-                  {planned ? (
-                    <p className="text-xs font-semibold text-(--mcp-gold)">
-                      Replay analysis isn’t available yet.
-                    </p>
-                  ) : (
-                    <div
-                      className="flex flex-wrap gap-1.5"
-                      aria-label="Tools for this example"
-                      role="group"
-                    >
-                      {example.tools.map(name => {
-                        const tool = tools?.find(item => item.name === name);
-                        return tool ? (
-                          <ToolButton key={name} tool={tool} />
-                        ) : (
-                          <code key={name} className="text-xs wrap-anywhere">
-                            {name}
-                          </code>
-                        );
-                      })}
-                    </div>
-                  )}
+                  <div
+                    className="flex flex-wrap gap-1.5"
+                    aria-label="Tools for this example"
+                    role="group"
+                  >
+                    {example.tools.map(name => {
+                      const tool = tools?.find(item => item.name === name);
+                      return tool ? (
+                        <ToolButton key={name} tool={tool} />
+                      ) : (
+                        <code key={name} className="text-xs wrap-anywhere">
+                          {name}
+                        </code>
+                      );
+                    })}
+                  </div>
                   <ExampleAnswer key={example.id} example={example.id} />
                 </div>
               </div>

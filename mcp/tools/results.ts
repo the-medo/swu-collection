@@ -102,6 +102,20 @@ export function toolException(error: unknown): ToolErrorResult {
       structuredContent: { ...result.structuredContent, code: 'validation_error', issues },
     };
   }
+  // Database drivers may wrap PostgreSQL failures. Keep both query text
+  // and bound values private while giving the caller a useful recovery path.
+  const source = error instanceof Error && error.cause ? error.cause : error;
+  const code = source && typeof source === 'object' && 'code' in source ? source.code : undefined;
+  if (code === '40001' || code === '40P01' || code === '55P03')
+    return toolFailure(
+      'Another edit is in progress. Refresh the affected data before retrying.',
+      409,
+    );
+  if (code === '57014' || (source instanceof Error && source.name === 'TimeoutError'))
+    return toolFailure(
+      'The operation timed out. Narrow the request or retry the identical write.',
+      504,
+    );
   // Never expose/log SQL, upstream responses, credentials or submitted content.
   console.error('[mcp] Tool execution failed.');
   return toolFailure('The tool is temporarily unavailable. Please retry later.', 503);

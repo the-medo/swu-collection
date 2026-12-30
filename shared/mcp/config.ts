@@ -29,8 +29,28 @@ export const MCP_RESOURCE_SCOPES = [
   MCP_IMAGE_READ_SCOPE,
   MCP_IMAGE_WRITE_SCOPE,
   MCP_MELEE_SCOPE,
+  'tournaments:read',
+  'decks:history',
+  'collections:write',
+  'prices:read',
+  'games:read',
+  'teams:stats:read',
+  'replays:read',
 ] as const;
 export const MCP_SCOPE_DESCRIPTIONS: Record<(typeof MCP_RESOURCE_SCOPES)[number], string> = {
+  'tournaments:read':
+    'Search public imported tournament decks, download results and analyze the meta.',
+  'decks:history':
+    'Browse version history and change notes. With deck write access, save new versions and edit change notes on your normal decks.',
+  'collections:write':
+    'Create private collections, wantlists and card lists. Edit titles, descriptions, deck ownership flags and card quantities on your lists, including public lists.',
+  'prices:read': 'Read stored market prices for individual card printings and estimate deck costs.',
+  'games:read':
+    'Read your recorded game and match results, analyze statistics and export your results to your agent. Downloaded copies can remain after disconnection.',
+  'teams:stats:read':
+    'Read your current team memberships and aggregate results for decks shared with those teams.',
+  'replays:read':
+    'Review your own finished Companion recordings and Crossfire games from your perspective, including visible card choices.',
   'card-pools:read':
     'Read your card pools, including private pools and their physical cards, plus public or link-accessible pools to propose limited decks.',
   'usage:read':
