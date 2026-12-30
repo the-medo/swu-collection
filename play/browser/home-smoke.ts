@@ -790,6 +790,7 @@ try {
     }),
   ).toBeVisible();
   await expect(page.locator('.cf-header-phase')).toHaveText('Disconnected');
+  await expect(page.getByRole('link', { name: 'Open replay' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Reconnect', exact: true })).toHaveCount(0);
   await shot('unavailable-game');
   await page.getByRole('button', { name: 'Leave game', exact: true }).last().click();
@@ -803,6 +804,9 @@ try {
   await expect(guestRunning.locator(`a[href="/crossfire/${lobby.id}"]`)).toHaveCount(0);
   await expect(page.getByText('Abandoned — incompatible version')).toBeVisible();
   await shot('closed-game-history');
+  await page.goto(origin + '/crossfire/' + lobby.id);
+  await expect(page.locator('.cf-header-phase')).toHaveText('Game closed');
+  await expect(page.getByRole('link', { name: 'Open replay' })).toBeVisible();
 
   // The accepted BO3 remains on the guest board. Conceding just this game keeps
   // the match open; leaving during sideboarding then forfeits the match.

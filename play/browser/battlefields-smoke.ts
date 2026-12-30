@@ -8,6 +8,7 @@ import { serializeSignedCookie } from 'better-call';
 import { defaultBattlefieldScene, type BattlefieldScene } from '../../shared/types/battlefield.ts';
 import { battlefieldSceneSchema } from '../../shared/types/battlefield.ts';
 import { ids } from '../testing/helpers.ts';
+import { checkLayout } from './board-layout.ts';
 import { BoardDriver } from './board-driver.ts';
 
 const url = process.env.CROSSFIRE_TEST_DATABASE_URL,
@@ -101,7 +102,12 @@ async function shot(page: Page, name: string) {
   await page.screenshot({ path: `${folder}/${name}.png`, fullPage: true });
   await copyFile(`${folder}/${name}.png`, `${served}/${name}.png`);
 }
-async function checkBoard(page: Page, ownSeat: string, viewerSeat: string | null = ownSeat) {
+async function checkBoard(
+  page: Page,
+  ownSeat: string,
+  viewerSeat: string | null = ownSeat,
+  expectUnits = true,
+) {
   await page.locator('.cf-player-battlefield').nth(1).waitFor();
   assert(
     (await page.locator('.cf-battlefield-lower').getAttribute('data-battlefield-seat')) === ownSeat,
@@ -132,40 +138,56 @@ async function checkBoard(page: Page, ownSeat: string, viewerSeat: string | null
     });
     assert(placed, 'Reveal my hand must be below the hand count and fit on screen');
   }
+  await checkLayout(
+    page,
+    (await page.locator('.cf-replay').count()) ? 'history' : viewerSeat ? 'player' : 'spectator',
+    expectUnits,
+  );
   const fits = await page.evaluate(() => {
+    const table = document.querySelector('.cf-table')!.getBoundingClientRect();
+    const menu = document.querySelector('.cf-action-band')!.getBoundingClientRect();
     return [
       ['lower', 'own'],
       ['upper', 'opponent'],
     ].every(([side, player]) => {
       const background = document.querySelector(`.cf-battlefield-${side}`)!.getBoundingClientRect();
+      const rail = document.querySelector(`.cf-player-rail.cf-${player}`)!.getBoundingClientRect();
       const space = document.querySelector(`.cf-space.cf-${player}`)!.getBoundingClientRect();
       const ground = document.querySelector(`.cf-ground.cf-${player}`)!.getBoundingClientRect();
       return (
-        Math.abs(background.left - space.left) < 2 &&
-        Math.abs(background.right - ground.right) < 2 &&
-        Math.abs(background.top - space.top) < 2 &&
-        Math.abs(background.bottom - ground.bottom) < 2
+        Math.abs(background.left - table.left) < 2 &&
+        Math.abs(background.right - table.right) < 2 &&
+        background.left <= space.left &&
+        background.right >= ground.right &&
+        background.top <= rail.top &&
+        background.bottom >= rail.bottom &&
+        background.top <= space.top &&
+        background.bottom >= ground.bottom &&
+        (side === 'upper'
+          ? Math.abs(background.top - table.top) < 2 && background.bottom <= menu.top + 1
+          : Math.abs(background.bottom - table.bottom) < 2 && background.top >= menu.bottom - 1)
       );
     });
   });
-  assert(fits, 'One continuous battlefield must cover both arenas');
+  assert(fits, 'One continuous battlefield must cover both arenas and the entire player rail');
   const joined = await page.evaluate(() => {
     const skies = document.querySelector('.cf-battlefield-skies')!;
     const background = skies.getBoundingClientRect();
+    const table = document.querySelector('.cf-table')!.getBoundingClientRect();
     const upper = document.querySelector('.cf-space.cf-opponent')!.getBoundingClientRect();
     const lower = document.querySelector('.cf-ground.cf-own')!.getBoundingClientRect();
     const menu = document.querySelector('.cf-action-band')!.getBoundingClientRect();
     const topSky = skies.querySelector('svg')!.getBoundingClientRect();
     const bottomSky = skies.querySelector('svg + svg')!.getBoundingClientRect();
     return (
-      Math.abs(background.left - upper.left) < 2 &&
-      Math.abs(background.right - lower.right) < 2 &&
-      Math.abs(background.top - upper.top) < 2 &&
-      Math.abs(background.bottom - lower.bottom) < 2 &&
+      Math.abs(background.left - table.left) < 2 &&
+      Math.abs(background.right - table.right) < 2 &&
+      Math.abs(background.top - table.top) < 2 &&
+      Math.abs(background.bottom - table.bottom) < 2 &&
       background.top < menu.top &&
       background.bottom > menu.bottom &&
-      Math.abs(topSky.top - upper.top) < 2 &&
-      Math.abs(bottomSky.bottom - lower.bottom) < 2 &&
+      Math.abs(topSky.top - table.top) < 2 &&
+      Math.abs(bottomSky.bottom - table.bottom) < 2 &&
       Math.abs(topSky.width - background.width) < 2 &&
       Math.abs(bottomSky.width - background.width) < 2 &&
       bottomSky.top <= menu.top &&
@@ -321,8 +343,8 @@ try {
   await b.getByRole('button', { name: 'Accept invitation and play', exact: true }).click();
   await a.goto(`${origin}/crossfire/${lobbyId}`);
   await Promise.all(drivers.slice(0, 2).map(d => d.ready()));
-  await checkBoard(a, 'p1');
-  await checkBoard(b, 'p2');
+  await checkBoard(a, 'p1', 'p1', false);
+  await checkBoard(b, 'p2', 'p2', false);
   for (const page of [a, b]) {
     const dismiss = page.getByRole('button', { name: 'Dismiss', exact: true });
     if (await dismiss.isVisible()) await dismiss.click();
@@ -437,6 +459,10 @@ try {
   await a.reload();
   await drivers[0]!.ready();
   await checkBoard(a, 'p1');
+  for (const width of [1024, 901, 768, 320, 360]) {
+    await a.setViewportSize({ width, height: 760 });
+    await checkBoard(a, 'p1');
+  }
   await a.setViewportSize({ width: 390, height: 844 });
   await checkBoard(a, 'p1');
   await shot(a, 'battlefields-mobile');
@@ -444,6 +470,9 @@ try {
     await a.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
     'Mobile board overflow',
   );
+  await a.setViewportSize({ width: 667, height: 375 });
+  await checkBoard(a, 'p1');
+  await shot(a, 'battlefields-short');
   await a.setViewportSize({ width: 844, height: 390 });
   await checkBoard(a, 'p1');
   // Stress the same menu with more content than its landscape band can fit.
@@ -479,7 +508,7 @@ try {
   await a.locator('.cf-player-battlefield').nth(1).waitFor();
   await shot(a, 'battlefields-replay');
   await a.getByRole('combobox', { name: 'Player at bottom' }).selectOption('p2');
-  await checkBoard(a, 'p2', 'p1');
+  await checkBoard(a, 'p2', 'p1', false);
 
   // Older games and players without a saved layout still render. Override only
   // this browser's cosmetic response; the admitted game and snapshots stay intact.

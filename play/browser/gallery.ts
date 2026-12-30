@@ -20,6 +20,7 @@ import {
   type ServerMessage,
 } from '../view/types.ts';
 import { continuationCases } from '../testing/continuations.ts';
+import { checkLayout } from './board-layout.ts';
 
 const database = new URL(process.env.CROSSFIRE_TEST_DATABASE_URL ?? 'http://invalid');
 if (
@@ -78,14 +79,17 @@ try {
   }
   const policy = { allowSpectators: true, handsToPlayers: false, handsToSpectators: false };
   const created = await contexts[0]!.request.post(origin + '/api/crossfire/lobbies', {
-    data: { deckId: users[0]!.deck, policy },
+    data: { deckId: users[0]!.deck, policy, bestOf: 1 },
     headers: { Origin: origin },
   });
   assert(created.ok(), `Create: ${created.status()} ${await created.text()}`);
   const lobbyId = (await created.json()).data.id;
   const joined = await contexts[1]!.request.post(
     origin + `/api/crossfire/lobbies/${lobbyId}/join`,
-    { data: { deckId: users[1]!.deck, acceptedPolicy: policy }, headers: { Origin: origin } },
+    {
+      data: { deckId: users[1]!.deck, acceptedPolicy: policy, acceptedBestOf: 1 },
+      headers: { Origin: origin },
+    },
   );
   assert(joined.ok(), `Join: ${joined.status()} ${await joined.text()}`);
   const gameId = (await joined.json()).data.gameId;
@@ -180,6 +184,13 @@ try {
   }
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await ready();
+  await page.getByRole('button', { name: 'Report a problem' }).click();
+  const draft = page.getByLabel('Short title');
+  await draft.fill('Report in progress');
+  await position(state);
+  assert((await draft.inputValue()) === 'Report in progress', 'New snapshot lost report draft');
+  await page.keyboard.press('Escape');
+  await draft.waitFor({ state: 'hidden' });
   assert(
     await page
       .locator('.cf-header [data-crossfire-logo] img')
@@ -295,10 +306,28 @@ try {
     await position(sample);
     for (const viewport of [
       { width: 390, height: 844 },
+      { width: 667, height: 375 },
       { width: 844, height: 390 },
     ]) {
       await page.setViewportSize(viewport);
       await ready();
+      await checkLayout(page, 'player', true);
+      if (viewport.width === 667 && sample === initialPosition) {
+        assert(
+          await page
+            .locator('.cf-own.cf-ground .cf-attached-stack:has(.cf-upgrade-underlay)')
+            .evaluate(stack => {
+              const arena = stack.closest('.cf-arena-cards')!.getBoundingClientRect();
+              const box = stack.getBoundingClientRect();
+              return box.top >= arena.top && box.bottom <= arena.bottom + 1;
+            }),
+          'A single upgrade with two token groups must fit in the short arena',
+        );
+        await capture(
+          '01e-short',
+          'Short landscape view with attached upgrades and grouped tokens.',
+        );
+      }
       const collisions = await page
         .locator('.cf-host-card > .cf-card:has(.cf-damage)')
         .evaluateAll(cards =>
@@ -334,7 +363,7 @@ try {
   await detail(
     '.cf-header',
     '01d-toolbar',
-    'Undo leads in yellow; Bookmark is blue. Compact utility controls and the red problem report sit at the right.',
+    'The live toolbar sits above match activity. Undo is yellow, Bookmark is blue and Report is red.',
   );
   await detail(
     '.cf-own.cf-command',
@@ -344,7 +373,7 @@ try {
   await detail(
     '.cf-own.cf-ground',
     '01b-upgrade-tokens',
-    'Full-size upgrade strips sit beneath the host. Grouped Shield and Experience buttons overlay it; HP shows remaining health.',
+    'Upgrades peek below the unit. Grouped Shields and Experience sit above its art. HP shows remaining health.',
   );
   await detail(
     '.cf-own.cf-space',
@@ -1345,7 +1374,7 @@ try {
     'Chat and game events share a single pane, with player-colored borders and distinct chat backgrounds.',
   );
   await detail(
-    '.cf-log-rail',
+    '.cf-log-body',
     '71a-activity-detail',
     'Messages keep their place between game events after refresh.',
   );

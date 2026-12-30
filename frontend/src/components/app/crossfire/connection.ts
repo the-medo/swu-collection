@@ -82,6 +82,8 @@ const denied: Record<number, string> = {
  * viewer handles are stored in Query, browser storage, URLs or telemetry. */
 export class CrossfireConnection {
   readonly store = new Store<CrossfireConnectionState>(initial());
+  // Unsent text stays local to the session across snapshots and drawer changes.
+  readonly chatDraft = new Store('');
   readonly #schedule: NonNullable<ConnectionDependencies['schedule']>;
   #socket?: Socket;
   #abort?: AbortController;
@@ -147,6 +149,7 @@ export class CrossfireConnection {
     this.#detach();
     this.#pending = undefined;
     this.#chatPending = undefined;
+    this.chatDraft.setState(() => '');
     this.store.setState(() => initial());
   }
   reconnect() {
@@ -157,7 +160,10 @@ export class CrossfireConnection {
   #halt(notice: string, keepPending = false) {
     this.#running = false;
     this.#detach();
-    if (!keepPending) this.#pending = undefined;
+    if (!keepPending) {
+      this.#pending = undefined;
+      this.chatDraft.setState(() => '');
+    }
     this.#chatPending = undefined;
     this.#patch({
       chat: [],

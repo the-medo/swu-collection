@@ -167,6 +167,17 @@ try {
       .catch(() => {});
   }
   const [a, b] = pages as [Page, Page];
+  let disconnect: () => Promise<void>;
+  await a.routeWebSocket(
+    url => url.pathname.includes('/crossfire/'),
+    socket => {
+      const server = socket.connectToServer();
+      disconnect = async () => {
+        await socket.close();
+        await server.close();
+      };
+    },
+  );
   await a.getByRole('radio', { name: /Best of 3/ }).check();
   await shot(a, 'matches-create');
   const moveMarine = (page: Page) =>
@@ -215,6 +226,14 @@ try {
     'Last-copy move lost keyboard focus',
   );
   await shot(a, 'matches-sideboard');
+  const oldPosition = await a.locator('.cf-match').elementHandle();
+  await disconnect!();
+  await oldPosition!.waitForElementState('hidden');
+  await a.locator('.cf-match').waitFor();
+  assert(
+    (await moveFireBack(a).getAttribute('data-quantity')) === '2',
+    'Reconnect lost the unsubmitted sideboard draft',
+  );
   // Navigation preserves the unsubmitted draft and does not ready either player.
   await a.getByRole('button', { name: 'Match result', exact: true }).click();
   await sideboarding(a).click();

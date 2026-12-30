@@ -107,13 +107,15 @@ contain small metadata only and stop polling after start/cancellation.
 The board renders only the server's permitted cards, counts, decisions and logs.
 Base/leader areas, two arenas, hands, resources and discard include current
 attachments, pilot upgrades and tokens supplied by the view. Hidden hands render anonymous card backs from counts; hidden cards have no
-catalog image lookup. The match route uses the full window: space on the left,
-ground on the right, bases and leaders in the middle, hands along the outer
-edges and a separate game-log rail. The log opens in a focus-managed sheet on
-narrow screens. The waiting invitation retains its own back link; leaving the
-match restores the regular application navigation. Player labels appear only on the
-right of the hands: You for the participant's own seat, the opponent's public
-display name for the other seat, and both public display names for spectators.
+catalog image lookup. The live table fills the window height. Space is on the left,
+ground on the right and bases and leaders in the middle. Each battlefield extends
+behind its player's hand, deck and supplies to the central action band. Arena units
+show the top of the printed art with their current stats, grouped tokens above and
+upgrade strips below. Hands, previews, inspection and pile dialogs retain the full
+card art. The waiting invitation retains its own back link. Leaving the match restores
+regular navigation. The label at the right of each hand shows You for the participant's
+own seat, the opponent's public display name for the other seat, and both public
+display names for spectators.
 Long names truncate with the full name available on hover.
 
 Initiative appears in the holder's ground arena: top-right on the lower player's
@@ -123,12 +125,15 @@ fill and glow, a Claimed label and a brief pulse when it appears;
 reduced-motion preferences disable the pulse. The compact marker straddles the
 arena corner without reserving any card space, including on narrow screens.
 
-The live toolbar groups its controls at the right, starting with yellow Undo and blue Bookmark.
-Replay and the narrow-screen activity toggle follow; match/rematch, resync, the
-red problem report and leave controls sit at the right. Compact icon buttons keep
-accessible names and tooltips. Narrow screens place the toolbar below the game
-heading. The [match result dialog](matches.md) opens after a game ends and can be
-dismissed without losing access to the finished board.
+The right rail starts with the live heading, connection status and toolbar above
+Match activity. Keyboard focus reaches the toolbar, table and then the log in that
+order. Narrow screens place the toolbar above the table and open activity in a
+focus-managed sheet. The controls retain accessible names and tooltips.
+Replay and saved reports have their own navigation and share the same table.
+The [match result dialog](matches.md) opens after a game ends and can be dismissed
+without losing access to the finished board. Toolbar dialogs and unsent chat stay
+in memory for the current game across projection resets. A new snapshot still
+resets inspection, selections and other state tied to the previous card handles.
 
 The browser-only [interaction controller](../../frontend/src/components/app/crossfire/interaction.ts)
 keeps local selection separate from committed game state. Clicking a card with

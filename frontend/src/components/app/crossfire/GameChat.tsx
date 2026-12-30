@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { useStore } from '@tanstack/react-store';
 import { Send } from 'lucide-react';
 import { Button } from '@/components/ui/button.tsx';
@@ -6,13 +5,13 @@ import { Textarea } from '@/components/ui/textarea.tsx';
 import type { CrossfireConnection } from './connection.ts';
 export function GameChat({ connection }: { connection: CrossfireConnection }) {
   const state = useStore(connection.store),
-    [text, setText] = useState('');
+    text = useStore(connection.chatDraft);
   return (
     <section className="cf-chat" aria-label="Player chat">
       <form
         onSubmit={event => {
           event.preventDefault();
-          if (connection.sendChat(text)) setText('');
+          if (connection.sendChat(text)) connection.chatDraft.setState(() => '');
         }}
       >
         <Textarea
@@ -21,7 +20,7 @@ export function GameChat({ connection }: { connection: CrossfireConnection }) {
           maxLength={1000}
           rows={2}
           placeholder="Message your opponent…"
-          onChange={event => setText(event.target.value)}
+          onChange={event => connection.chatDraft.setState(() => event.target.value)}
         />
         {state.chatError && <p role="alert">{state.chatError}</p>}
         <Button

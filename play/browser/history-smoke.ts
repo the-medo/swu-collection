@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { getCookies } from 'better-auth/cookies';
 import { serializeSignedCookie } from 'better-call';
 import { mkdir, copyFile } from 'node:fs/promises';
+import { checkLayout } from './board-layout.ts';
 import { galleryBoard } from './gallery-scenarios.ts';
 import { scenario } from '../testing/scenario.ts';
 import { historyFixture } from '../testing/history-fixture.ts';
@@ -92,6 +93,15 @@ try {
   const page = await context.newPage();
   page.setDefaultTimeout(20_000);
   page.on('pageerror', error => errors.push(error.message));
+  async function prepareBoardShot() {
+    await page.locator('.cf-match').waitFor();
+    await page.mouse.move(0, 0);
+    const dismiss = page.getByRole('button', { name: 'Dismiss', exact: true });
+    if (await dismiss.isVisible()) await dismiss.click();
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    await page.waitForTimeout(300);
+    await checkLayout(page, 'history');
+  }
   const frames: any[] = [];
   page.on('websocket', ws =>
     ws.on('framereceived', frame => {
@@ -132,6 +142,8 @@ try {
     await other.waitForTimeout(700);
     if (await other.getByRole('button', { name: 'Dismiss', exact: true }).count())
       await other.getByRole('button', { name: 'Dismiss', exact: true }).click();
+    const composer = page.getByRole('textbox', { name: 'Message to opponent' });
+    await composer.fill('Could we review that interaction after the game?');
     await page.getByRole('button', { name: 'Undo', exact: true }).click();
     await other.getByRole('button', { name: 'Allow undo', exact: true }).waitFor();
     if (await other.getByRole('button', { name: 'Dismiss', exact: true }).count())
@@ -140,15 +152,18 @@ try {
     await mkdir(served, { recursive: true });
     await other.waitForTimeout(700);
     await other.screenshot({ path: `${folder}/history-undo-pending.png` });
+    const toolbar = await page.locator('.cf-live-header').elementHandle();
     await other.getByRole('button', { name: 'Allow undo', exact: true }).click();
     await page.getByRole('dialog').waitFor({ state: 'hidden' });
     await page.waitForTimeout(700);
+    assert(await toolbar!.evaluate(header => header.isConnected), 'Undo replaced the live toolbar');
     await page.screenshot({ path: `${folder}/history-undo-accepted.png` });
     if (await page.getByRole('button', { name: 'Dismiss', exact: true }).count())
       await page.getByRole('button', { name: 'Dismiss', exact: true }).click();
-    await page
-      .getByRole('textbox', { name: 'Message to opponent' })
-      .fill('Could we review that interaction after the game?');
+    assert(
+      (await composer.inputValue()) === 'Could we review that interaction after the game?',
+      'Undo lost the unsent chat message',
+    );
     await page.getByRole('button', { name: 'Send', exact: true }).click();
     await other
       .getByText('Could we review that interaction after the game?', { exact: true })
@@ -189,6 +204,7 @@ try {
   );
   await mkdir(folder, { recursive: true });
   await mkdir(served, { recursive: true });
+  await prepareBoardShot();
   await page.screenshot({ path: `${folder}/history-replay.png` });
   await seek('Go to latest position');
   await page.getByRole('combobox', { name: 'Replay branch' }).selectOption({ index: 1 });
@@ -199,6 +215,7 @@ try {
   await page.reload();
   await page.getByTestId('crossfire-replay').waitFor();
   await page.setViewportSize({ width: 430, height: 900 });
+  await prepareBoardShot();
   await page.screenshot({ path: `${folder}/history-mobile.png` });
   assert(
     !frames.some(f => f.type === 'replay' && ('checkpoint' in f || 'journal' in f || 'state' in f)),
@@ -271,6 +288,7 @@ try {
   await page.getByRole('dialog').waitFor({ state: 'hidden' });
   await page.goto(`${origin}/crossfire`);
   const reports = page.getByRole('region', { name: 'Your problem reports' });
+  await page.getByRole('tab', { name: 'Bug reports', exact: true }).click();
   await reports.getByText('Review target interaction', { exact: true }).waitFor();
   const reportPath = await reports
     .getByRole('link', { name: 'Open report', exact: true })
@@ -317,11 +335,13 @@ try {
     (await outsider.request.get(endpoint)).ok(),
     'Existing admin permission cannot open the report',
   );
-  await sql`UPDATE "user" SET role=NULL WHERE id=${users[1]!.id}`;
+  await sql`UPDATE "user" SET role='crossfire' WHERE id=${users[1]!.id}`;
   assert(
     (await outsider.request.get(endpoint)).status() === 404,
     'Revoked reviewer retains report access',
   );
+  await sql`UPDATE "user" SET role=NULL WHERE id=${users[1]!.id}`;
+  assert((await outsider.request.get(endpoint)).status() === 403, 'Crossfire role gate missing');
   await outsider.close();
   await reports.getByRole('link', { name: 'Open report', exact: true }).click();
   await page.getByTestId('crossfire-report').waitFor();
@@ -329,6 +349,7 @@ try {
   await page.waitForTimeout(1000);
   if (await page.getByRole('button', { name: 'Dismiss', exact: true }).count())
     await page.getByRole('button', { name: 'Dismiss', exact: true }).click();
+  await prepareBoardShot();
   await page.screenshot({ path: `${folder}/report-inspector-desktop.png` });
   await page.reload();
   await page.getByTestId('crossfire-report').waitFor();
@@ -336,9 +357,11 @@ try {
   if (await page.getByRole('button', { name: 'Dismiss', exact: true }).count())
     await page.getByRole('button', { name: 'Dismiss', exact: true }).click();
   await page.waitForTimeout(600);
+  await prepareBoardShot();
   await page.screenshot({ path: `${folder}/report-inspector-mobile.png` });
   await page.setViewportSize({ width: 1600, height: 1000 });
   await page.goto(`${origin}/crossfire`);
+  await page.getByRole('tab', { name: 'Bug reports', exact: true }).click();
   await reports.getByText('Review target interaction', { exact: true }).waitFor();
   await reports.getByRole('link', { name: 'Open reported position' }).click();
   await page.getByTestId('crossfire-replay').waitFor();

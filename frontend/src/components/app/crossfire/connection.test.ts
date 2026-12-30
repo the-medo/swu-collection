@@ -500,6 +500,7 @@ test('chat retry uses its durable identity, catch-up acknowledges it, and revoca
   expect(f.client.sendChat('Before catch-up')).toBe(false);
   first.receive({ type: 'chat', gameId: 'game-browser', replace: true, messages: [] });
   expect(f.client.sendChat('Hello')).toBe(true);
+  f.client.chatDraft.setState(() => 'Unsent');
   const original = first.sent.at(-1)!,
     request = JSON.parse(original);
   first.disconnect();
@@ -510,6 +511,8 @@ test('chat retry uses its durable identity, catch-up acknowledges it, and revoca
   second.receive(snapshot());
   second.receive({ type: 'chat', gameId: 'game-browser', replace: true, messages: [] });
   expect(second.sent.at(-1)).toBe(original);
+  expect(f.client.chatDraft.state).toBe('Unsent');
+  expect(second.sent.join('')).not.toContain('Unsent');
   const entry = {
     id: request.id,
     sequence: 1,
@@ -523,6 +526,7 @@ test('chat retry uses its durable identity, catch-up acknowledges it, and revoca
   expect(f.client.store.state.chatPending).toBe(false);
   second.disconnect(4403);
   expect(f.client.store.state.chat).toEqual([]);
+  expect(f.client.chatDraft.state).toBe('');
   expect(f.timers.size).toBe(0);
   f.client.stop();
 });

@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import { LayoutGroup } from 'motion/react';
 import { Link } from '@tanstack/react-router';
-import { ArrowRight, Coins, Flag, Layers, Mountain, Orbit, Swords, X } from 'lucide-react';
+import { ArrowRight, Coins, Flag, Layers, Swords, X } from 'lucide-react';
 import { Button } from '@/components/ui/button.tsx';
 import { Checkbox } from '@/components/ui/checkbox.tsx';
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from '@/components/ui/sheet.tsx';
@@ -15,7 +15,6 @@ import {
 import type { GameView, VisibleCard } from '../../../../../play/view/types.ts';
 import { GameCard, FaceImage } from './GameCard.tsx';
 import { CardBack } from './CardBack.tsx';
-import { CrossfireLogo } from './CrossfireLogo.tsx';
 import { TokenGroup } from './TokenGroup.tsx';
 import { Hand } from './Hand.tsx';
 import { BoardBattlefields } from './BoardBattlefields.tsx';
@@ -91,6 +90,7 @@ export function BoardPosition({
   const deckInspection = useCardInspection(view.privateDeckTop?.id ?? null, inspect);
   const [pile, setPile] = useState<{ player: string; zone: 'resources' | 'discard' } | null>(null);
   const board = useRef<HTMLDivElement>(null);
+  const logTitle = useId();
   const [hiddenChoice, hideChoice] = useState<string | null>(null);
   const allocating = !readOnly && !!view.decision?.selection?.allocation;
   const boardTarget = !readOnly && isBoardTargetChoice(view);
@@ -342,32 +342,31 @@ export function BoardPosition({
                     </div>
                   ))}
                 <div className="cf-host-card">{renderCard(card)}</div>
-                {[
-                  ...new Set(
-                    view.cards
-                      .filter(c => c.attachedTo === card.id && c.face?.token)
-                      .map(c => c.face!.cardId),
-                  ),
-                ].map(type => (
-                  <TokenGroup
-                    key={type}
-                    type={type}
-                    cards={view.cards.filter(
-                      c => c.attachedTo === card.id && c.face?.cardId === type,
-                    )}
-                    available={available}
-                    highlighted={highlighted}
-                    selections={interaction.selections}
-                    renderCard={c => renderCard(c, false)}
-                    inspect={inspect}
-                  />
-                ))}
+                <div className="cf-unit-tokens">
+                  {[
+                    ...new Set(
+                      view.cards
+                        .filter(c => c.attachedTo === card.id && c.face?.token)
+                        .map(c => c.face!.cardId),
+                    ),
+                  ].map(type => (
+                    <TokenGroup
+                      key={type}
+                      type={type}
+                      cards={view.cards.filter(
+                        c => c.attachedTo === card.id && c.face?.cardId === type,
+                      )}
+                      available={available}
+                      highlighted={highlighted}
+                      selections={interaction.selections}
+                      renderCard={c => renderCard(c, false)}
+                      inspect={inspect}
+                    />
+                  ))}
+                </div>
               </div>
             </div>
           ))}
-          {!cards.length && (
-            <span className="cf-empty-arena">{zone === 'space' ? <Orbit /> : <Mountain />}</span>
-          )}
         </div>
       </section>
     );
@@ -554,18 +553,20 @@ export function BoardPosition({
     );
   }
   const source = view.cards.find(c => c.id === interaction.source);
-  const activityRail = (
-    <aside className="cf-log-rail" aria-label="Match activity">
+  const activity = (
+    <>
       <div className="cf-log-heading">
         <span>
           <span className="cf-status-dot" />
           Match activity
         </span>
       </div>
-      <div className="cf-round-marker">
-        ROUND {view.round}
-        <span>{words(view.phase)} phase</span>
-      </div>
+      {(readOnly || logOpen) && (
+        <div className="cf-round-marker">
+          ROUND {view.round}
+          <span>{words(view.phase)} phase</span>
+        </div>
+      )}
       {!readOnly && seat && connection ? (
         <ConnectedGameLog
           connection={connection}
@@ -595,11 +596,7 @@ export function BoardPosition({
           ))}
         </details>
       )}
-      <div className="cf-log-footer">
-        <CrossfireLogo dark />
-        CROSSFIRE<span>SWUBASE</span>
-      </div>
-    </aside>
+    </>
   );
   return (
     <LayoutGroup id={view.epoch}>
@@ -610,9 +607,9 @@ export function BoardPosition({
         data-view-revision={view.revision}
       >
         <div className="cf-table">
+          <BoardBattlefields battlefields={battlefields} upper={upper} lower={lower} />
           {rail(upper)}
           <div className="cf-battlefield">
-            <BoardBattlefields battlefields={battlefields} upper={upper} lower={lower} />
             {arena(upper, 'space')}
             {command(upper)}
             {arena(upper, 'ground')}
@@ -750,17 +747,12 @@ export function BoardPosition({
             </div>
           )}
           {rail(lower)}
-          <p className="cf-table-help">
-            {!readOnly && (
-              <>
-                Click a card to act <span>·</span>{' '}
-              </>
-            )}
-            Hover to preview <span>·</span>
-            Right-click, hold for 1 second, or press I to inspect <span>·</span> Esc to cancel
-          </p>
         </div>
-        {activityRail}
+        {!logOpen && (
+          <aside className={readOnly ? 'cf-log-rail' : 'cf-log-body'} aria-label="Match activity">
+            {activity}
+          </aside>
+        )}
         <Sheet
           open={logOpen}
           onOpenChange={open => {
@@ -769,16 +761,21 @@ export function BoardPosition({
         >
           <SheetContent
             className="cf-mobile-log p-0"
+            aria-labelledby={logTitle}
             onCloseAutoFocus={e => {
               e.preventDefault();
               document.querySelector<HTMLButtonElement>('[aria-label="Toggle game log"]')?.focus();
             }}
           >
-            <SheetTitle className="sr-only">Game log</SheetTitle>
+            <SheetTitle id={logTitle} className="sr-only">
+              Game log
+            </SheetTitle>
             <SheetDescription className="sr-only">
               Match activity and scheduled abilities.
             </SheetDescription>
-            {activityRail}
+            <aside className="cf-log-rail" aria-label="Match activity">
+              {activity}
+            </aside>
           </SheetContent>
         </Sheet>
         <CardInspection view={view} selected={inspected} inspect={inspect} />

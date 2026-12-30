@@ -18,11 +18,11 @@ import './sideboarding.css';
 export function MatchControls({
   sessionId,
   lobbyId,
-  ended,
+  ended: viewEnded,
 }: {
   sessionId: string;
   lobbyId: string;
-  ended: boolean;
+  ended?: boolean;
 }) {
   const query = useMatch(sessionId, lobbyId),
     mutation = useMatchReady(sessionId, lobbyId);
@@ -30,12 +30,14 @@ export function MatchControls({
   const [screen, setScreen] = useState<'result' | 'sideboard'>('result');
   const [dismissedResult, setDismissedResult] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
+  const match = query.data;
+  const game = match?.games.find(g => g.lobbyId === lobbyId);
+  const ended = viewEnded ?? game?.finished ?? false;
   const open = opened || (ended && !dismissedResult);
   const setOpen = (value: boolean) => {
     setOpened(value);
     if (!value && ended) setDismissedResult(true);
   };
-  const match = query.data;
   // Single-game rematches become available only after the current game ends.
   if (!ended && (!match || match.bestOf === 1)) return null;
   const nextId =
@@ -43,7 +45,6 @@ export function MatchControls({
     (match && match.currentLobbyId !== lobbyId ? match.currentLobbyId : null);
   const sideboarding = match?.status === 'sideboarding' && !nextId;
   const showSideboard = sideboarding && screen === 'sideboard';
-  const game = match?.games.find(g => g.lobbyId === lobbyId);
   const matchComplete = match?.bestOf === 3 && match.status === 'complete';
   const winner =
     match?.exit?.status === 'forfeit'
