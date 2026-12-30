@@ -1,4 +1,5 @@
 import { attackDefenders } from './combat.ts';
+import { copyEntryChoices } from './unit-entry.ts';
 import { cardDefinition as entryDefinition } from '../cards/catalog.ts';
 import { assertRegroupReady } from './regroup-ready.ts';
 import { combatReplacementIntents } from './combat-replacement.ts';
@@ -204,8 +205,18 @@ export function decodeState(json: string): GameState {
         card.controller !== item.playerId ||
         card.copiedCardId ||
         physical?.kind !== 'unit' ||
-        !physical.copyOnEntry ||
-        (copied && copied.kind !== 'unit') ||
+        (!physical.copyOnEntry && !physical.gainPlayedOnEntry) ||
+        (copied && (!physical.copyOnEntry || copied.kind !== 'unit')) ||
+        (item.playedFrom &&
+          (!physical.gainPlayedOnEntry ||
+            item.choice !== null ||
+            !copyEntryChoices(state, item).some(
+              target =>
+                target.instanceId === item.playedFrom!.instanceId &&
+                target.cardId === item.playedFrom!.cardId &&
+                target.incarnation === item.playedFrom!.incarnation &&
+                target.visibility === item.playedFrom!.visibility,
+            ))) ||
         (item.play &&
           (item.play.playerId !== item.playerId ||
             state.roundHistory.plays[item.play.roundPlayIndex]?.card.instanceId !==

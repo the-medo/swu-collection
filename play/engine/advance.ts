@@ -1,4 +1,5 @@
 import { remainingHpRecord } from './remaining-hp.ts';
+import { withQueries } from './queries.ts';
 import { consolidateMultiExcess } from './excess-damage.ts';
 import { additionalDefenderTargets } from './actions.ts';
 import { instanceDefinition } from './instance-definition.ts';
@@ -53,6 +54,7 @@ import {
 import {
   finishPilotAttachment,
   attachablePilots,
+  canAttachSelf,
   detachablePilots,
   attachPilot,
   detachPilot,
@@ -150,7 +152,12 @@ import {
 import { conditionMatches } from './conditions.ts';
 import { cannotReady, modifyUnit } from './lasting.ts';
 import { matchingUnits, matchesUnit } from './targets.ts';
-import { abilityOrigins, effectiveAbilities, supportOrigins } from './effective-abilities.ts';
+import {
+  abilityOrigins,
+  readAbilityOrigins,
+  effectiveAbilities,
+  supportOrigins,
+} from './effective-abilities.ts';
 import { deployCondition, hitPoints, payAbilityCosts, unitProfile } from './abilities.ts';
 import {
   attach,
@@ -252,8 +259,13 @@ function endGame(
 // an ability that previously allowed the unit to survive at zero HP.
 function rememberRemainingHp(state: GameState, playerId: string | null, initializeOnly = false) {
   if (!supportsEngine('1.5.0', state.versions.engine)) return;
-  for (const card of arenaSources(state)) {
-    const next = remainingHpRecord(state, card, playerId);
+  const measured = withQueries(state, () =>
+    arenaSources(state).map(card => ({
+      card,
+      next: remainingHpRecord(state, card, playerId),
+    })),
+  );
+  for (const { card, next } of measured) {
     const previous = card.remainingHpChange;
     if (
       !previous ||
@@ -262,7 +274,7 @@ function rememberRemainingHp(state: GameState, playerId: string | null, initiali
     ) {
       const reducers = !previous
         ? new Set(
-            abilityOrigins(state, card)
+            readAbilityOrigins(state, card)
               .filter(
                 origin =>
                   (!origin.suppressed || origin.profile === 'aura') &&
@@ -289,6 +301,7 @@ function rememberRemainingHp(state: GameState, playerId: string | null, initiali
       else delete previous.sourceBonuses;
     }
   }
+  return measured;
 }
 function defeatBy(
   state: GameState,
@@ -316,7 +329,7 @@ function maintenance(
   responsible: string | null = state.activePlayer,
 ) {
   reconcilePrintedStats(state);
-  rememberRemainingHp(state, responsible);
+  const measured = rememberRemainingHp(state, responsible);
   const defeated = state.seats.filter(id => {
     const base = instance(state, state.players[id]!.base);
     return base.damage >= hitPoints(cardDefinition(state, base.cardId));
@@ -332,17 +345,19 @@ function maintenance(
     return;
   }
   // V8 maintenance: unattached upgrades before lethal units; repeat after removals.
-  defeatUpgrades(state, orphanUpgrades(state));
+  const orphans = orphanUpgrades(state);
+  defeatUpgrades(state, orphans);
   if (hasUpgradeWork(state)) return;
-  const lethal = [
-    ...new Map(
-      [
-        ...sacrificed,
-        ...arenaSources(state).filter(
+  // The damage threshold was just measured on this board. Removing an
+  // upgrade can change it, so re-query after any such maintenance.
+  const defeatedUnits =
+    measured && !orphans.length
+      ? measured.filter(({ next }) => next.remaining <= 0 && !next.survived).map(({ card }) => card)
+      : arenaSources(state).filter(
           card => card.damage >= unitStats(state, card).hp && !survivesZeroHp(state, card),
-        ),
-      ].map(c => [c.instanceId, c]),
-    ).values(),
+        );
+  const lethal = [
+    ...new Map([...sacrificed, ...defeatedUnits].map(c => [c.instanceId, c])).values(),
   ];
   if (lethal.length) {
     defeatUnits(
@@ -790,13 +805,15 @@ function beginAttack(
         duration: 'attack',
         loseAbilities: true,
       });
-  if (rules.preventDamage)
+  if (rules.preventDamage || rules.preventIncomingCombatDamage)
     modifyUnit(state, rules.source ?? attacker, attacker, {
       kind: 'modify',
       power: 0,
       hp: 0,
       duration: 'attack',
-      preventAllDamage: true,
+      ...(rules.preventDamage
+        ? { preventAllDamage: true }
+        : { preventCombatDamage: 'incoming' as const }),
     });
   if (rules.cannotAttackBases)
     modifyUnit(state, rules.source ?? attacker, attacker, {
@@ -856,6 +873,9 @@ function beginAttack(
     abilitySources(state).filter(c => c.controller === actor),
     attacker,
   );
+  for (const { source, origins } of declaredTriggerObservers(state, 'enemy-attack'))
+    if (source.controller !== actor)
+      collectTriggers(state, 'enemy-attack', [source], attacker, { origins });
   state.execution.frames.unshift(
     { kind: 'flush-triggers' },
     { kind: 'combat', attackId: attack.id },
@@ -897,7 +917,13 @@ function playFromZone(
     throw new IllegalInput();
   if (definition.kind !== 'unit' && definition.kind !== 'upgrade' && definition.kind !== 'event')
     throw new IllegalInput();
-  const granted = from === 'discard' && grantedDiscardPlay(state, card, actor);
+  // A grant authorizes a normal play action. A card effect that plays
+  // from discard is a separate permission with its own cost and timing.
+  // Match the admission and Credit paths while retaining earlier journals.
+  const granted =
+    from === 'discard' &&
+    (normalAction || !supportsEngine('1.6.0', state.versions.engine)) &&
+    grantedDiscardPlay(state, card, actor);
   if (
     granted &&
     (free !== granted.free ||
@@ -984,7 +1010,7 @@ function playFromZone(
     asUnit,
     whenDefeated:
       asUnit &&
-      triggerDefinitions(state, card, abilityOrigins(state, card)).some(
+      triggerDefinitions(state, card, readAbilityOrigins(state, card)).some(
         t => t.timing === 'defeated',
       ),
   });
@@ -1079,7 +1105,7 @@ function finishPlayedCard(
   if (card.copiedCardId) {
     const history = state.roundHistory.plays[entry.roundPlayIndex]!;
     history.card = structuredClone(card);
-    history.whenDefeated = triggerDefinitions(state, card, abilityOrigins(state, card)).some(
+    history.whenDefeated = triggerDefinitions(state, card, readAbilityOrigins(state, card)).some(
       t => t.timing === 'defeated',
     );
   }
@@ -1290,6 +1316,24 @@ function applyEffect(
   }
   const target = intent?.kind === 'target' ? instance(state, intent.card) : null;
   switch (effect.kind) {
+    case 'player-order': {
+      const ordered =
+        state.activePlayer === playerId
+          ? [...effect.self, ...effect.enemy]
+          : [...effect.enemy, ...effect.self];
+      state.execution.frames.unshift(...effectFrames(playerId, source, ordered, frame));
+      break;
+    }
+    case 'heal-bases': {
+      const excluded = effect.except && boundReference(frame, effect.except, state)?.instanceId;
+      const bases = state.seats
+        .map(id => instance(state, state.players[id]!.base))
+        .filter(base => base.instanceId !== excluded)
+        .map(base => ({ base, amount: healingAmount(state, base, effect.amount) }));
+      for (const { base, amount } of bases) base.damage -= amount;
+      for (const { base, amount } of bases) recordHealing(state, playerId, source, base, amount);
+      break;
+    }
     case 'each-player-discards': {
       const players = [state.activePlayer, opponent(state, state.activePlayer)].filter(
         p => state.players[p]!.hand.length >= effect.handSizeAtLeast,
@@ -1390,7 +1434,7 @@ function applyEffect(
       const self = boundUnit(state, frame, 'source');
       if (
         self &&
-        isUnit(state, self) &&
+        canAttachSelf(state, self) &&
         target &&
         target.instanceId !== self.instanceId &&
         matchesUnit(state, target, playerId, effect.filter, frame)
@@ -2194,9 +2238,17 @@ function applyEffect(
       }
       if (zone !== 'discard') {
         const type = zone === 'hand' ? 'returned-to-hand' : 'put-on-deck';
-        if (effect.from === 'resources') {
-          // Returning a private resource does not reveal its face. Both its
-          // selecting controller and its owner may retain the private reference.
+        // Pre-1.6 journals recorded the hand card on the public fact. Keep
+        // their exact facts for replay while protecting new private choices.
+        if (
+          effect.from === 'hand' &&
+          zone === 'deck' &&
+          supportsEngine('1.6.0', state.versions.engine)
+        ) {
+          fact(state, type, playerId, [source], 1);
+          fact(state, type, playerId, [source, card], 1, [card.owner]);
+        } else if (effect.from === 'resources') {
+          // Both the selecting controller and owner know a returned resource.
           fact(state, type, playerId, [source], 1);
           fact(state, type, playerId, [source, card], 1, [...new Set([playerId, card.owner])]);
         } else fact(state, type, playerId, [source, card]);
@@ -2577,6 +2629,7 @@ function applyEffect(
       break;
     }
     case 'damage-target': {
+      const actor = effect.player === 'enemy' ? opponent(state, playerId) : playerId;
       if (effect.target === 'defender' && (frame.groups?.defenders?.length ?? 0) > 1) {
         const dealer = effect.source ? boundUnit(state, frame, effect.source) : source;
         dealDamage(
@@ -2615,7 +2668,7 @@ function applyEffect(
               },
             ];
           }),
-          playerId,
+          actor,
           dealer ?? source,
         );
         break;
@@ -2649,7 +2702,7 @@ function applyEffect(
                 : {}),
             },
           ],
-          playerId,
+          actor,
           dealer ?? source,
         );
       }
@@ -2911,7 +2964,14 @@ function applyEffect(
     }
     case 'defeat-self-upgrade': {
       const current = sameIncarnation(state, source);
-      if (current) defeatUpgrade(state, current);
+      // Even a +0 HP token can sustain a host through its upgrade count.
+      // Settle after the instruction, never mid-batch inside defeatUpgrade.
+      if (
+        current &&
+        defeatUpgrade(state, current) &&
+        supportsEngine('1.6.0', state.versions.engine)
+      )
+        maintenance(state, [], [], playerId);
       break;
     }
     case 'defeat-target': {
@@ -3246,8 +3306,12 @@ function applyEffect(
       if (effect.kind === 'discard-captured') {
         move(state, card, 'discard');
         fact(state, 'discarded', playerId, [card]);
-      } else if (rescueCaptured(state, card) && effect.effects) {
-        state.execution.frames.unshift(...effectFrames(playerId, source, effect.effects, frame));
+      } else if (rescueCaptured(state, card)) {
+        if (effect.effects)
+          state.execution.frames.unshift(...effectFrames(playerId, source, effect.effects, frame));
+        // A rescued unit has entered play and can create a uniqueness
+        // conflict before the next instruction or action.
+        if (supportsEngine('1.6.0', state.versions.engine)) maintenance(state, [], [], playerId);
       }
       break;
     }
@@ -3338,6 +3402,7 @@ function applyEffect(
           {
             source,
             preventDamage: effect.preventDamage,
+            ...(effect.preventIncomingCombatDamage ? { preventIncomingCombatDamage: true } : {}),
             blankDefender: effect.blankDefender,
             defenderPowerModifier: numericValue(
               state,
@@ -3587,8 +3652,8 @@ function applyEffect(
             state.execution.frames.unshift(...next);
           maintenance(state, [], [], playerId);
           break;
-        case 'defeat-shields':
-          defeatUpgrades(
+        case 'defeat-shields': {
+          const removed = defeatUpgrades(
             state,
             attachedUpgrades(state, unit).filter(upgrade => {
               const d = cardDefinition(state, upgrade.cardId);
@@ -3597,7 +3662,10 @@ function applyEffect(
             source,
           );
           state.execution.frames.unshift(...next);
+          if (removed.length && supportsEngine('1.6.0', state.versions.engine))
+            maintenance(state, [], [], playerId);
           break;
+        }
         case 'give-token':
           state.execution.frames.unshift(
             planTokenCreation(
@@ -3636,13 +3704,17 @@ function applyEffect(
           supportOrigins(state, source),
         );
       break;
-    case 'draw-cards':
-      draw(
-        state,
-        [effect.player === 'enemy' ? opponent(state, playerId) : playerId],
-        Math.max(0, numericValue(state, frame, effect.amount)),
-      );
+    case 'draw-cards': {
+      const ref = effect.ownerOf ? boundReference(frame, effect.ownerOf, state) : undefined;
+      const owner = ref && state.cards[ref.instanceId]?.owner;
+      if (effect.ownerOf && !owner) break;
+      const players =
+        effect.player === 'each'
+          ? state.seats
+          : [owner ?? (effect.player === 'enemy' ? opponent(state, playerId) : playerId)];
+      draw(state, players, Math.max(0, numericValue(state, frame, effect.amount)));
       break;
+    }
     case 'damage-own-base':
       dealDamage(
         state,
@@ -3750,8 +3822,8 @@ function applyEffect(
           a.attacker.instanceId === source.instanceId &&
           a.attacker.incarnation === source.incarnation,
       );
-      if (attack)
-        defeatUpgrades(
+      if (attack) {
+        const removed = defeatUpgrades(
           state,
           attackDefenders(attack).flatMap(ref => {
             const defender = instance(state, ref.instanceId);
@@ -3764,6 +3836,9 @@ function applyEffect(
           }),
           source,
         );
+        if (removed.length && supportsEngine('1.6.0', state.versions.engine))
+          maintenance(state, [], [], playerId);
+      }
       break;
     }
     case 'heal-own-base': {
@@ -3772,6 +3847,8 @@ function applyEffect(
       const healed = healingAmount(state, base, numericValue(state, frame, effect.amount));
       base.damage -= healed;
       recordHealing(state, healingPlayer, source, base, healed);
+      if (healed > 0 && effect.ifYouDo)
+        state.execution.frames.unshift(...effectFrames(playerId, source, effect.ifYouDo, frame));
       break;
     }
     case 'damage-defender': {
@@ -4686,6 +4763,8 @@ export function settle(state: GameState): void {
             'resource-card',
             'schedule-regroup-operation',
           ].includes(frame.effect.kind) ||
+          frame.effect.kind === 'player-order' ||
+          frame.effect.kind === 'heal-bases' ||
           frame.effect.kind === 'prevent-base-healing' ||
           frame.effect.kind === 'lose-game' ||
           frame.effect.kind === 'pay-resources' ||
@@ -4809,6 +4888,33 @@ export function settle(state: GameState): void {
       state.execution.frames.shift();
       finishAction(state, state.activePlayer, true, frame.extraActions);
       continue;
+    }
+    // Expiring a health bonus can defeat a unit. Its defeat trigger can
+    // create another effect for the ending phase (Karis), or a bounty
+    // can lead to an attack that schedules a phase trigger. Finish the
+    // resulting cleanup before entering the next phase.
+    if (
+      (frame.kind === 'begin-regroup' ||
+        frame.kind === 'finish-regroup' ||
+        frame.kind === 'begin-action') &&
+      supportsEngine('1.6.0', state.versions.engine)
+    ) {
+      if (
+        state.phaseTriggers.length ||
+        state.lastingEffects.some(e => e.expires.kind === 'phase')
+      ) {
+        state.execution.frames.unshift({ kind: 'expire-phase' }, { kind: 'flush-triggers' });
+        continue;
+      }
+      // Round effects survive even an extra regroup. A trigger fired by
+      // expire-round can create another one just before the new round.
+      if (
+        frame.kind === 'begin-action' &&
+        state.lastingEffects.some(e => e.expires.kind === 'round')
+      ) {
+        state.execution.frames.unshift({ kind: 'expire-round' }, { kind: 'flush-triggers' });
+        continue;
+      }
     }
     state.execution.frames.shift();
     switch (frame.kind) {
@@ -5343,6 +5449,9 @@ function resolveDelayed(
       if (effect.operation === 'bottom') {
         fact(state, 'put-on-deck', effect.playerId, [effect.source, unit]);
         move(state, unit, 'deck');
+        // Keep the departure snapshot intact, then clear damage just
+        // like an immediate unit-to-deck effect.
+        if (supportsEngine('1.6.0', state.versions.engine)) unit.damage = 0;
       } else if (isUnit(state, unit)) defeatUnits(state, [unit], [], effect.source);
       else defeatUpgrade(state, unit);
       maintenance(state, [], [], effect.playerId);
@@ -5702,9 +5811,12 @@ function applyIntent(
         ? copyEntryChoices(state, frame).find(c => c.instanceId === intent.card)
         : undefined;
     if (!target && intent.kind !== 'decline-effect') throw new IllegalInput();
+    const definition = cardDefinition(state, frame.card.cardId);
+    const borrow = definition.kind === 'unit' && definition.gainPlayedOnEntry;
     state.execution.frames.unshift({
       ...frame,
-      choice: target ? (target.copiedCardId ?? target.cardId) : null,
+      choice: target && !borrow ? (target.copiedCardId ?? target.cardId) : null,
+      ...(target && borrow ? { playedFrom: reference(target) } : {}),
     });
     return;
   }
@@ -6301,12 +6413,19 @@ function applyIntent(
         activeAbilities(state, card).actions?.some(a => a.id === ability.id)
       )
         card.abilityUses[ability.id] = (card.abilityUses[ability.id] ?? 0) + 1;
-      const origin = abilityOrigins(state, card).find(
+      const origin = readAbilityOrigins(state, card).find(
         o => o.id !== 'self' && ability.id.startsWith(`${o.id}-`),
       );
       fact(state, 'ability-used', actor, [card, ...(origin ? [origin.card] : [])]);
       state.execution.frames.unshift(
-        ...effectFrames(actor, card, ability.effects, origin ? { origin } : {}),
+        // An opponent-only action belongs to the activating player. Preserve
+        // physical identity and control on the board, including across choices.
+        ...effectFrames(
+          actor,
+          ability.anyPlayer === 'opponents' ? paymentSource : card,
+          ability.effects,
+          origin ? { origin } : {},
+        ),
       );
       applyCardCosts(state, paymentSource, ability.costs, costSelections ?? []);
       if (sacrificed) {

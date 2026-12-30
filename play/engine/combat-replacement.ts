@@ -1,3 +1,4 @@
+import { inPlayCards } from './queries.ts';
 import { cardDefinition } from '../cards/catalog.ts';
 import { canPayAbilityCosts } from './abilities.ts';
 import { isUnit } from './attachments.ts';
@@ -19,7 +20,7 @@ export function combatReplacementPayment(state: GameState, card: CardInstance) {
     throw new Error('Missing hand combat replacement');
   const player = state.players[card.controller]!;
   const providers = new Set([player.base, player.leader]);
-  for (const unit of Object.values(state.cards))
+  for (const unit of inPlayCards(state))
     if (
       isUnit(state, unit) &&
       unit.controller === card.controller &&

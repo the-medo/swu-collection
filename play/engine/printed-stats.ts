@@ -1,7 +1,11 @@
 import { instanceDefinition } from './instance-definition.ts';
 import { unitProfile } from './abilities.ts';
 import { cardDefinition } from '../cards/catalog.ts';
-import { abilityOrigins, originAbilities, potentialAbilitySources } from './effective-abilities.ts';
+import {
+  readAbilityOrigins,
+  originAbilities,
+  potentialAbilitySources,
+} from './effective-abilities.ts';
 import { conditionMatches } from './conditions.ts';
 import { evaluate, type Evaluation } from './evaluation.ts';
 import { matchesUnit } from './targets.ts';
@@ -10,7 +14,7 @@ import type { CardInstance, GameState } from './model.ts';
 
 function activeProfiles(state: GameState, evaluation?: Evaluation) {
   return potentialAbilitySources(state, 'printedStats').flatMap(source =>
-    abilityOrigins(state, source, evaluation).flatMap(origin =>
+    readAbilityOrigins(state, source, evaluation).flatMap(origin =>
       origin.suppressed
         ? []
         : (originAbilities(state, origin)?.printedStats ?? []).flatMap((profile, index) => {

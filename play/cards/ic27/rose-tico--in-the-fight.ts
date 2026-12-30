@@ -1,6 +1,6 @@
 import { ic27Unit } from './define.ts';
 
-export const ic27RoseInTheFight = ic27Unit('rose--in-the-fight', {
+export const ic27RoseInTheFight = ic27Unit('rose-tico--in-the-fight', {
   keywords: ['Shielded'],
   triggers: [
     {

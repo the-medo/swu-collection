@@ -1,4 +1,5 @@
-import { supportsHandReveal } from '../engine/release.ts';
+import { withQueries } from '../engine/queries.ts';
+import { supportsHandReveal, supportsEngine } from '../engine/release.ts';
 import { instanceDefinition } from '../engine/instance-definition.ts';
 import { unitDefeatChoice } from '../engine/unit-defeat.ts';
 import { cardMarkers } from './card-markers.ts';
@@ -31,6 +32,20 @@ import { IllegalInput } from '../engine/model.ts';
 import type { CardInstance, CardReference, EngineInput, GameState } from '../engine/model.ts';
 import { instance } from '../engine/state.ts';
 import type { GameView, ViewCommand, VisibleCard } from '../view/types.ts';
+
+// Old journal hashes include an unredacted public hand-to-deck fact. A
+// historical view still has to conceal that identity. Detect the effect on
+// the pinned definition so public moves from discard or play remain visible.
+function returnsFromHand(value: unknown): boolean {
+  if (!value || typeof value !== 'object') return false;
+  const effect = value as { kind?: string; from?: string; to?: string };
+  return (
+    (effect.kind === 'move-card' &&
+      effect.from === 'hand' &&
+      (effect.to === 'deck-top' || effect.to === 'deck-bottom')) ||
+    Object.values(value).some(returnsFromHand)
+  );
+}
 
 export type Viewer =
   | { role: 'player'; playerId: string; showRevealedHands?: boolean }
@@ -180,6 +195,10 @@ export class Projector {
   }
 
   project(state: GameState): GameView {
+    return withQueries(state, () => this.projectView(state));
+  }
+
+  private projectView(state: GameState): GameView {
     if (
       state.gameId !== this.#gameId ||
       (this.#viewer.role === 'player' && !state.seats.includes(this.#viewer.playerId))
@@ -235,7 +254,15 @@ export class Projector {
         amount: event.amount,
         ...(event.mode ? { mode: event.mode } : {}),
         ...(event.namedCard ? { namedCard: event.namedCard } : {}),
-        cards: event.cards.map(visibleReference),
+        cards: (event.type === 'put-on-deck' &&
+        event.cards.length === 2 &&
+        event.audience === 'public' &&
+        (this.#viewer.role === 'spectator' || this.#viewer.playerId !== event.actor) &&
+        !supportsEngine('1.6.0', state.versions.engine) &&
+        returnsFromHand(instanceDefinition(state, event.cards[0]!))
+          ? event.cards.slice(0, 1)
+          : event.cards
+        ).map(visibleReference),
       }));
     const decision =
       this.#viewer.role === 'player' ? decisionForPlayer(state, this.#viewer.playerId) : null;
@@ -325,7 +352,7 @@ export class Projector {
                     title: 'Prevent damage',
                     text: `${cardName(state, damageChoice.target)} would take ${damageChoice.assignment.amount} damage. ${damageChoice.mandatory ? 'Choose a replacement effect.' : 'Use a replacement effect, or skip it.'}`,
                   }
-                : effectPresentation(frame),
+                : effectPresentation(state, frame),
             resourcePlan: plan
               ? {
                   confirmed: !!plan.queuedResources,

@@ -22,15 +22,15 @@ test('admins can replace a retired active release while retired selections stay 
   const { bundledCatalog } = await import('../cards/catalog.ts');
   const { CardBundleError, activeCardVersions } = await import('../storage/card-bundles.ts');
   const { ENGINE_VERSION } = await import('../engine/release.ts');
-  const installed = ['1.4.0', '1.5.0'].map(version => ({
+  const installed = ['1.4.0', '1.5.0', '1.6.0'].map(version => ({
     version,
-    checksum: version === '1.5.0' ? bundledCatalog.hash : 'a'.repeat(64),
+    checksum: version === '1.6.0' ? bundledCatalog.hash : 'a'.repeat(64),
     required_engine: version,
     source_commit: 'b'.repeat(40),
     created_at: new Date('2026-11-05T12:00:00Z'),
     r2_key: null,
   }));
-  const remote = ['1.3.0', '1.6.0'].map(version => ({
+  const remote = ['1.3.0', '1.7.0'].map(version => ({
     version,
     checksum: 'c'.repeat(64),
     requiredEngine: version,
@@ -82,7 +82,8 @@ test('admins can replace a retired active release while retired selections stay 
     '1.3.0': false,
     '1.4.0': false,
     '1.5.0': true,
-    '1.6.0': false,
+    '1.6.0': true,
+    '1.7.0': false,
   });
   await expect(
     service.preview({
@@ -100,7 +101,7 @@ test('admins can replace a retired active release while retired selections stay 
   ).rejects.toThrow(CardBundleError);
   const selection = {
     source: 'installed' as const,
-    version: '1.5.0',
+    version: '1.6.0',
     checksum: bundledCatalog.hash,
   };
   const preview = await service.preview(selection);
@@ -113,10 +114,10 @@ test('admins can replace a retired active release while retired selections stay 
     removed: [],
   });
   await service.activate({ ...selection, expectedActive: preview.currentVersion });
-  expect((await service.status()).activeVersion).toBe('1.5.0');
+  expect((await service.status()).activeVersion).toBe('1.6.0');
   expect((await activeCardVersions(sql)).cards).toBe(bundledCatalog.pin);
   expect(await service.preview(selection)).toMatchObject({
-    currentVersion: '1.5.0',
+    currentVersion: '1.6.0',
     comparisonAvailable: true,
     added: [],
     changed: [],

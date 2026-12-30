@@ -378,7 +378,7 @@
     "unique": false
   },
   "b1-security-team": {
-    "text": "Sentinel (Units in this arena can't attack your non-Sentinel units or your base.)",
+    "text": "Sentinel (Enemy units in this arena must attack a Sentinel when they attack you.)",
     "keywords": ["Sentinel"],
     "rules": null,
     "unique": false

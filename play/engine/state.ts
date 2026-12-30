@@ -1,3 +1,4 @@
+import { boardAndDiscard, inPlayCards, withQueries } from './queries.ts';
 import { supportsEngine } from './release.ts';
 import { attackDefenders } from './combat.ts';
 import { instanceDefinition } from './instance-definition.ts';
@@ -478,7 +479,10 @@ export function aspectPenalty(required: readonly Aspect[], provided: readonly As
   }, 0);
 }
 export type PlayCostParts = { increased: number; reductions: Record<string, number> };
-export function playCost(
+export function playCost(...args: Parameters<typeof readPlayCost>): number {
+  return withQueries(args[0], () => readPlayCost(...args));
+}
+function readPlayCost(
   state: GameState,
   card: CardInstance,
   discount = 0,
@@ -540,7 +544,8 @@ export function playCost(
           (alternate?.aspects ?? definition.aspects).filter(aspect => !ignoredAspects.has(aspect)),
           provided,
         );
-  for (const source of Object.values(state.cards)) {
+  for (const source of boardAndDiscard(state)) {
+    if (penalty === 0) break;
     if (source.controller !== card.controller) continue;
     const definition = cardDefinition(state, source.cardId);
     const exceptions =
@@ -593,9 +598,8 @@ export function playCost(
           0,
           numericValue(state, { source: card }, reduction.amount),
         );
-  for (const source of Object.values(state.cards)) {
-    if (source.controller !== card.controller || !['base', 'ground', 'space'].includes(source.zone))
-      continue;
+  for (const source of inPlayCards(state)) {
+    if (source.controller !== card.controller) continue;
     for (const reduction of effectiveAbilities(state, source).playReductions ?? []) {
       if (reduction.filter.kind === 'unit' && !asUnit) continue;
       if (reduction.filter.playAs && asUnit) continue;
@@ -683,7 +687,12 @@ export function playCost(
       (sum, source) =>
         sum +
         (effectiveAbilities(state, source).enemyPlayCostIncreases ?? [])
-          .filter(tax => matchesCard(state, card, tax.filter, { source }))
+          .filter(
+            tax =>
+              (!tax.condition ||
+                conditionMatches(state, source.controller, tax.condition, { source })) &&
+              matchesCard(state, card, tax.filter, { source }),
+          )
           .reduce((n, tax) => n + tax.amount, 0),
       0,
     );
@@ -1409,6 +1418,20 @@ export function assertState(state: GameState): void {
       lastingIds.has(effect.id)
     )
       throw new Error('Invalid lasting effect reference');
+    if (effect.playedOrigins) {
+      const printed = cardDefinition(state, effect.source.cardId);
+      if (
+        printed.kind !== 'unit' ||
+        !printed.gainPlayedOnEntry ||
+        effect.target.instanceId !== effect.source.instanceId ||
+        effect.target.incarnation !== effect.source.incarnation ||
+        effect.expires.kind !== 'source-in-play' ||
+        !effect.playedOrigins.length ||
+        effect.playedOrigins.some(origin => !origin.playedOnly)
+      )
+        throw new Error('Invalid entry ability grant');
+      assertAbilityOrigins(state, effect.playedOrigins);
+    }
     lastingIds.add(effect.id);
     const expiry = effect.expires;
     if (effect.skipRegroupReady && expiry.kind !== 'next-regroup')

@@ -1,0 +1,107 @@
+{
+  "nute-gunray--ring-ring--space-calling": {
+    "cardId": "nute-gunray--ring-ring--space-calling",
+    "name": "Nute Gunray, RIng Ring, Space Calling",
+    "title": "Nute Gunray",
+    "aspects": ["Vigilance"],
+    "traits": ["Separatist", "Official"]
+  },
+  "kaydel-connix--keep-going-": {
+    "cardId": "kaydel-connix--keep-going",
+    "name": "Kaydel Connix, Keep Going!",
+    "title": "Kaydel Connix",
+    "aspects": ["Vigilance", "Heroism"],
+    "traits": ["Resistance"]
+  },
+  "ahsoka-tano--not-on-my-death-watch": {
+    "cardId": "ahsoka-tano--not-on-my-death-watch",
+    "name": "Ahsoka Tano, Not On My Death Watch",
+    "title": "Ahsoka Tano",
+    "aspects": ["Vigilance", "Heroism"],
+    "traits": ["Force", "Jedi", "Republic"]
+  },
+  "rose-tico--in-the-fight": {
+    "cardId": "rose--in-the-fight",
+    "name": "Rose, In the Fight",
+    "title": "Rose",
+    "aspects": ["Vigilance", "Heroism"],
+    "traits": ["Resistance"]
+  },
+  "dexter-jettster--obi-wannnn---": {
+    "cardId": "dexter-jettster--obi-wannnn",
+    "name": "Dexter Jettster, Obi-Wannnn!!!",
+    "title": "Dexter Jettster",
+    "aspects": ["Vigilance"],
+    "traits": ["Fringe"]
+  },
+  "admiral-motti--conan-in-command": {
+    "cardId": "admiral-motti--conan-in-command",
+    "name": "Admiral Motti, Conan In Command",
+    "title": "Admiral Motti",
+    "aspects": ["Command", "Villainy"],
+    "traits": ["Imperial", "Official"]
+  },
+  "red-leader--wait-for-my-signal": {
+    "cardId": "red-leader---wait-for-my-signal",
+    "name": "Red Leader , Wait For My Signal",
+    "title": "Red Leader ",
+    "aspects": ["Command", "Heroism"],
+    "traits": ["Rebel", "Vehicle", "Fighter"]
+  },
+  "mon-mothma--truth-is-an-abyss": {
+    "cardId": "mon-mothma--truth-is-an-abyss",
+    "name": "Mon Mothma, Truth Is An Abyss",
+    "title": "Mon Mothma",
+    "aspects": ["Command"],
+    "traits": ["Rebel", "Official"]
+  },
+  "anakin-skywalker--destined-for-darkness": {
+    "cardId": "anakin-skywalker--destined-for-darkness",
+    "name": "Anakin Skywalker, Destined For Darkness",
+    "title": "Anakin Skywalker",
+    "aspects": ["Command", "Heroism"],
+    "traits": ["Force", "Jedi", "Republic"]
+  },
+  "qui-gon-jinn--unwavering-belief": {
+    "cardId": "qui-gon-jinn--unwavering-belief",
+    "name": "Qui-Gon Jinn, Unwavering Belief",
+    "title": "Qui-Gon Jinn",
+    "aspects": ["Command", "Heroism"],
+    "traits": ["Republic", "Force", "Jedi"]
+  },
+  "enfys-nest--no-more-": {
+    "cardId": "enfys-nest--no-more",
+    "name": "Enfys Nest, No More!",
+    "title": "Enfys Nest",
+    "aspects": ["Command", "Command"],
+    "traits": ["Underworld"]
+  },
+  "general-hux--fire-ventral-cannons-": {
+    "cardId": "general-hux--fire-ventral-cannons",
+    "name": "General Hux, Fire Ventral Cannons!",
+    "title": "General Hux",
+    "aspects": ["Aggression", "Villainy"],
+    "traits": ["First Order", "Official"]
+  },
+  "ezra-bridger--down-with-the-freedom": {
+    "cardId": "ezra-bridger--down-with-the-freedom",
+    "name": "Ezra Bridger, Down With The Freedom",
+    "title": "Ezra Bridger",
+    "aspects": ["Aggression", "Heroism"],
+    "traits": ["Force", "Jedi", "Rebel", "Spectre"]
+  },
+  "millennium-falcon--ya-hoo-": {
+    "cardId": "millennium-falcon--ya-hoo",
+    "name": "Millennium Falcon, YA-HOO!",
+    "title": "Millennium Falcon",
+    "aspects": ["Cunning", "Heroism"],
+    "traits": ["Rebel", "Vehicle", "Transport"]
+  },
+  "k-2so--evacuate-the-vault-door": {
+    "cardId": "k-2so--evacuate-the-vault-door",
+    "name": "K-2SO, Evacuate The Vault Door",
+    "title": "K-2SO",
+    "aspects": ["Aggression", "Heroism"],
+    "traits": ["Rebel", "Droid"]
+  }
+}

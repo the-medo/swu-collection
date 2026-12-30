@@ -1,8 +1,9 @@
 import { ic27Unit } from './define.ts';
 
-export const ic27DirectorKrennicArchitectOfAnnihilation = ic27Unit(
-  'director-krennic--architect-of-annihilation',
-  {
+// The preview and final actions have opposite printed-cost restrictions.
+// Keep the original action in the retained 1.5 bundle for recorded games.
+const krennic = (cost: { minCost: 7 } | { maxCost: 7 }) =>
+  ic27Unit('director-krennic--architect-of-annihilation', {
     actions: [
       {
         id: 'action',
@@ -18,7 +19,7 @@ export const ic27DirectorKrennicArchitectOfAnnihilation = ic27Unit(
             from: 'hand',
             filter: {
               kind: 'unit',
-              maxCost: 7,
+              ...cost,
             },
             optional: true,
             discount: 2,
@@ -26,5 +27,7 @@ export const ic27DirectorKrennicArchitectOfAnnihilation = ic27Unit(
         ],
       },
     ],
-  },
-);
+  });
+
+export const ic27DirectorKrennicArchitectOfAnnihilation = krennic({ minCost: 7 });
+export const previewDirectorKrennic = krennic({ maxCost: 7 });

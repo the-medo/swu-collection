@@ -32,7 +32,7 @@
     "officialTextStyled": "<p><strong>When you deploy a leader:</strong> Create 2 Battle Droid tokens.</p>"
   },
   "echo-base": {
-    "text": null,
+    "text": "",
     "keywords": [],
     "rules": null,
     "source": "https://admin.starwarsunlimited.com/api/card/details/308?locale=en",

@@ -1,6 +1,6 @@
 import { ic27Unit } from './define.ts';
 
-export const ic27GeneralHuxFireVentralCannons = ic27Unit('general-hux--fire-ventral-cannons', {
+export const ic27GeneralHuxFireVentralCannons = ic27Unit('general-hux--fire-ventral-cannons-', {
   keywords: ['Overwhelm'],
   auras: [
     {

@@ -1,9 +1,11 @@
+import { cardDefinition, type CatalogContext } from '../cards/catalog.ts';
 import type { CardEffect } from '../cards/definition.ts';
 import type { Frame } from '../engine/model.ts';
 
 // Describe only the current instruction. Never serialize execution frames or
 // private bindings to the browser to explain a target choice.
 export function effectPresentation(
+  state: CatalogContext,
   frame: Frame | undefined,
 ): { title: string; text: string } | undefined {
   if (frame?.kind === 'replacement-play-discard')
@@ -31,11 +33,18 @@ export function effectPresentation(
       title: 'Choose a second defender',
       text: 'Attack another eligible unit in the same attack, or attack only the first unit.',
     };
-  if (frame?.kind === 'unit-entry')
+  if (frame?.kind === 'unit-entry') {
+    const unit = cardDefinition(state, frame.card.cardId);
+    if (unit.kind === 'unit' && unit.gainPlayedOnEntry)
+      return {
+        title: 'Choose a unit for its When Played abilities',
+        text: 'Enter play with that unit’s When Played abilities, or decline. Keep your own stats and traits.',
+      };
     return {
       title: 'Choose a unit to copy',
       text: 'Enter play with its printed attributes, the Clone trait, and no uniqueness.',
     };
+  }
   if (frame?.kind === 'group-damage')
     return {
       title: 'Choose a damage target',

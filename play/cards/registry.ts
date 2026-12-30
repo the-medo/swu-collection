@@ -1,3 +1,4 @@
+import { additions } from './release-1.6.ts';
 import { earlyComplete97ThLegionKeepingThePeaceOnSullust } from './sor/97th-legion--keeping-the-peace-on-sullust.ts';
 import { earlyCompleteAdmiralPiettCaptainOfTheExecutor } from './sor/admiral-piett--captain-of-the-executor.ts';
 import { earlyCompleteAdmiralYularenAdvisingCaution } from './twi/admiral-yularen--advising-caution.ts';
@@ -2435,15 +2436,15 @@ import { ic27GrandAdmiralThrawnListenToMeCarefully } from './ic27/grand-admiral-
 import { ic27DarthSidiousMoveAgainstTheJedi } from './ic27/darth-sidious--move-against-the-jedi.ts';
 import { ic27ChimaeraGrandAdmiralSMight } from './ic27/chimaera--grand-admiral-s-might.ts';
 import { ic27Bb8FrazzledFriend } from './ic27/bb-8--frazzled-friend.ts';
-import { ic27KaydelConnixKeepGoing } from './ic27/kaydel-connix--keep-going.ts';
+import { ic27KaydelConnixKeepGoing } from './ic27/kaydel-connix--keep-going-.ts';
 import { ic27ObiWanSInterceptorNothingTooFancy } from './ic27/obi-wan-s-interceptor--nothing-too-fancy.ts';
 import { ic27YodaADisturbingPuzzle } from './ic27/yoda--a-disturbing-puzzle.ts';
 import { ic27FinnStandAndFight } from './ic27/finn--stand-and-fight.ts';
 import { ic27AhsokaTanoNotOnMyDeathWatch } from './ic27/ahsoka-tano--not-on-my-death-watch.ts';
-import { ic27RoseInTheFight } from './ic27/rose--in-the-fight.ts';
+import { ic27RoseInTheFight } from './ic27/rose-tico--in-the-fight.ts';
 import { ic27QiRaSurvivor } from './ic27/qi-ra--survivor.ts';
 import { ic27VigilantDefense } from './ic27/vigilant-defense.ts';
-import { ic27DexterJettsterObiWannnn } from './ic27/dexter-jettster--obi-wannnn.ts';
+import { ic27DexterJettsterObiWannnn } from './ic27/dexter-jettster--obi-wannnn---.ts';
 import { ic27AllegiantGeneralPrydeHeartlessEfficiency } from './ic27/allegiant-general-pryde--heartless-efficiency.ts';
 import { ic27DirectorKrennicArchitectOfAnnihilation } from './ic27/director-krennic--architect-of-annihilation.ts';
 import { ic27GeneralVeersPrepared } from './ic27/general-veers--prepared.ts';
@@ -2456,18 +2457,18 @@ import { ic27DarthVaderUselessToResist } from './ic27/darth-vader--useless-to-re
 import { ic27DevastatorLordVaderSFlagship } from './ic27/devastator--lord-vader-s-flagship.ts';
 import { ic27C3poImpulseBuy } from './ic27/c-3po--impulse-buy.ts';
 import { ic27AvarKrissForLightAndLife } from './ic27/avar-kriss--for-light-and-life.ts';
-import { ic27RedLeaderWaitForMySignal } from './ic27/red-leader---wait-for-my-signal.ts';
+import { ic27RedLeaderWaitForMySignal } from './ic27/red-leader--wait-for-my-signal.ts';
 import { ic27MonMothmaTruthIsAnAbyss } from './ic27/mon-mothma--truth-is-an-abyss.ts';
 import { ic27AnakinSkywalkerDestinedForDarkness } from './ic27/anakin-skywalker--destined-for-darkness.ts';
 import { ic27QuiGonJinnUnwaveringBelief } from './ic27/qui-gon-jinn--unwavering-belief.ts';
 import { ic27MaceWinduDroppingBy } from './ic27/mace-windu--dropping-by.ts';
 import { ic27NegotiatorPrepareTheTroops } from './ic27/negotiator--prepare-the-troops.ts';
-import { ic27EnfysNestNoMore } from './ic27/enfys-nest--no-more.ts';
+import { ic27EnfysNestNoMore } from './ic27/enfys-nest--no-more-.ts';
 import { ic27IssueACommand } from './ic27/issue-a-command.ts';
 import { ic27MazKanataItCallsToYou } from './ic27/maz-kanata--it-calls-to-you.ts';
 import { ic27CommanderPyreGoldenMenace } from './ic27/commander-pyre--golden-menace.ts';
 import { ic27EighthBrotherIllFatedEscape } from './ic27/eighth-brother--ill-fated-escape.ts';
-import { ic27GeneralHuxFireVentralCannons } from './ic27/general-hux--fire-ventral-cannons.ts';
+import { ic27GeneralHuxFireVentralCannons } from './ic27/general-hux--fire-ventral-cannons-.ts';
 import { ic27TheInquisitorSTieWouldRatherWin } from './ic27/the-inquisitor-s-tie--would-rather-win.ts';
 import { ic27AurraSingGettingEven } from './ic27/aurra-sing--getting-even.ts';
 import { ic27SupremacyDestroyTheResistance } from './ic27/supremacy--destroy-the-resistance.ts';
@@ -2491,7 +2492,7 @@ import { ic27CountDookuSilverTongued } from './ic27/count-dooku--silver-tongued.
 import { ic27TheInvisibleHandConfederateMight } from './ic27/the-invisible-hand--confederate-might.ts';
 import { ic27GreefKargaICelebrateYourSuccess } from './ic27/greef-karga--i-celebrate-your-success.ts';
 import { ic27TheMandalorianFromTheShadows } from './ic27/the-mandalorian--from-the-shadows.ts';
-import { ic27MillenniumFalconYaHoo } from './ic27/millennium-falcon--ya-hoo.ts';
+import { ic27MillenniumFalconYaHoo } from './ic27/millennium-falcon--ya-hoo-.ts';
 import { ic27PrincessLeiaCalculatedDistraction } from './ic27/princess-leia--calculated-distraction.ts';
 import { ic27BoKatanKryzeRightPlaceRightTime } from './ic27/bo-katan-kryze--right-place--right-time.ts';
 import { ic27IVeGotABadFeeling } from './ic27/i-ve-got-a-bad-feeling.ts';
@@ -5024,6 +5025,7 @@ definitions.push(
   ic27GrandInquisitorHowTheMightyWillFall,
   ic27AdmiralHoldoWeAreTheSpark,
 );
+definitions.push(...additions);
 freeze(definitions);
 const registry = new Map(definitions.map(card => [card.cardId, card]));
 if (registry.size !== definitions.length) throw new Error('Duplicate Crossfire card definition');

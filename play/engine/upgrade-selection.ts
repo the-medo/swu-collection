@@ -1,3 +1,4 @@
+import { inPlayCards } from './queries.ts';
 import { cardTraits } from './attributes.ts';
 import { printedCost } from './inspection.ts';
 import type { UpgradeFilter } from '../cards/definition.ts';
@@ -14,7 +15,7 @@ export function matchingUpgrades(
   const same = filter.sameAs ? boundReference(context, filter.sameAs, state) : undefined;
   const host = filter.attachedTo ? boundUnit(state, context, filter.attachedTo) : undefined;
   const other = filter.otherThan ? boundReference(context, filter.otherThan, state) : undefined;
-  return Object.values(state.cards).filter(
+  return inPlayCards(state).filter(
     card =>
       isUpgrade(state, card) &&
       (!filter.sameAs ||

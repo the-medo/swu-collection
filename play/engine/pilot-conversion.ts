@@ -9,7 +9,18 @@ import { cardTraits } from './attributes.ts';
 import { rescueCaptured } from './capture.ts';
 import { conversionFilterSchema, type CardInstance, type GameState } from './model.ts';
 import { isUpgrade, upgradeProfile } from './roles.ts';
+import { supportsEngine } from './release.ts';
 import { fact, move, reference } from './state.ts';
+
+// Borrowing a When Played trigger does not grant the printed upgrade profile.
+// Check the holder before offering targets or performing conversion cleanup.
+export function canAttachSelf(state: GameState, card: CardInstance) {
+  return (
+    isUnit(state, card) &&
+    (!supportsEngine('1.6.0', state.versions.engine) ||
+      !!upgradeProfile(instanceDefinition(state, card)))
+  );
+}
 
 export function attachablePilots(state: GameState, playerId: string, host?: CardInstance) {
   if (!host || !isUnit(state, host)) return [];

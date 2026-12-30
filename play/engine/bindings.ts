@@ -93,6 +93,7 @@ export function boundController(
   const ref = boundReference(context, name, state),
     card = ref && state.cards[ref.instanceId];
   if (!ref) return;
+  if (name === 'own-base' || name === 'enemy-base') return card?.controller;
   if (
     card &&
     card.incarnation === ref.incarnation &&

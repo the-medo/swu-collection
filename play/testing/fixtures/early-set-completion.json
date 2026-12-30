@@ -285,7 +285,7 @@
     "rules": null
   },
   "bib-fortuna--jabba-s-majordomo": {
-    "text": "Shielded (When you play this unit, give him a Shield token.)\n\nAction [Exhaust]: Play an event from your hand. It costs [1 resource] less.",
+    "text": "Shielded (When you play this unit, give a Shield token to him.)\nAction [Exhaust]: Play an event from your hand. It costs 1 resource less.",
     "keywords": [
       "Shielded"
     ],
@@ -1713,7 +1713,7 @@
     "rules": "Shields prevent all damage from a unit with Overwhelm. There is no excess damage since the defender is not defeated.\nIf the defender is defeated during an attack before combat damage is dealt, all combat damage is considered excess damage for Overwhelm.\n"
   },
   "kintan-intimidator": {
-    "text": "On Attack: Exhaust the defender.",
+    "text": "On Attack: Exhaust the defending unit.",
     "keywords": [],
     "unique": false,
     "rules": null

@@ -3,13 +3,13 @@ import { instanceDefinition } from './instance-definition.ts';
 import { isUnit } from './attachments.ts';
 import { unitIsLeader } from './attributes.ts';
 import { conditionMatches } from './conditions.ts';
-import { effectiveAbilities } from './effective-abilities.ts';
+import { abilityOrigins, effectiveAbilities, originAbilities } from './effective-abilities.ts';
 import { namedAbilityLoss } from './naming.ts';
 import { friendlyUnitsEnterReady, recordUnitEntry } from './phase-history.ts';
-import { fact, move, reference } from './state.ts';
+import { allocateId, fact, move, reference } from './state.ts';
 import { matchesUnit } from './targets.ts';
 import { abilitySources } from './triggers.ts';
-import type { CardInstance, GameState, UnitEntry } from './model.ts';
+import type { AbilityOrigin, CardInstance, GameState, UnitEntry } from './model.ts';
 
 export function queueCopyEntry(
   state: GameState,
@@ -19,7 +19,11 @@ export function queueCopyEntry(
   completion: Pick<UnitEntry, 'play' | 'guard'> = {},
 ) {
   const definition = cardDefinition(state, card.cardId);
-  if (definition.kind !== 'unit' || !definition.copyOnEntry || namedAbilityLoss(state, card))
+  if (
+    definition.kind !== 'unit' ||
+    (!definition.copyOnEntry && !definition.gainPlayedOnEntry) ||
+    namedAbilityLoss(state, card)
+  )
     return false;
   fact(state, 'revealed', playerId, [card]);
   move(state, card, 'set-aside');
@@ -40,16 +44,18 @@ export function queueCopyEntry(
 export function copyEntryChoices(state: GameState, entry: UnitEntry) {
   const card = state.cards[entry.card.instanceId]!,
     definition = cardDefinition(state, card.cardId);
-  if (definition.kind !== 'unit' || !definition.copyOnEntry) return [];
+  if (definition.kind !== 'unit' || (!definition.copyOnEntry && !definition.gainPlayedOnEntry))
+    return [];
   return [...state.ground, ...state.space]
     .map(id => state.cards[id]!)
     .filter(
       target =>
         isUnit(state, target) &&
-        !unitIsLeader(state, target) &&
-        matchesUnit(state, target, entry.playerId, definition.copyOnEntry!.filter, {
-          source: card,
-        }),
+        (definition.gainPlayedOnEntry ||
+          (!unitIsLeader(state, target) &&
+            matchesUnit(state, target, entry.playerId, definition.copyOnEntry!.filter, {
+              source: card,
+            }))),
     );
 }
 
@@ -64,9 +70,30 @@ export function prioritizeCopyEntry(state: GameState) {
   if (first > 0) state.execution.frames.unshift(state.execution.frames.splice(first, 1)[0]!);
 }
 
+// Take this snapshot before moving any simultaneous entrants. Keep the donor
+// origins for continuations while treating the entrant as the ability source.
+function playedOrigins(state: GameState, entry: UnitEntry): AbilityOrigin[] {
+  const ref = entry.playedFrom;
+  if (!ref) return [];
+  const donor = state.cards[ref.instanceId];
+  if (!donor || donor.incarnation !== ref.incarnation || !isUnit(state, donor))
+    throw new Error('Invalid entry ability source');
+  return abilityOrigins(state, donor).flatMap(origin => {
+    if (origin.suppressed) return [];
+    const borrowed: AbilityOrigin = { ...origin, playedOnly: true };
+    const triggers = origin.resolved?.abilities.triggers?.filter(t => t.timing === 'played') ?? [];
+    delete borrowed.resolved;
+    if (triggers.length)
+      borrowed.resolved = { abilities: { triggers }, losesKeywords: [], power: 0, hp: 0 };
+    if (!triggers.length && !originAbilities(state, borrowed)?.triggers?.length) return [];
+    borrowed.id = allocateId(state, 'g');
+    return [borrowed];
+  });
+}
 export function completeCopyEntries(state: GameState): UnitEntry[] {
   const entries = state.execution.frames.filter((f): f is UnitEntry => f.kind === 'unit-entry');
   if (entries.some(e => e.choice === undefined)) throw new Error('Unresolved entry replacement');
+  const grants = entries.map(entry => playedOrigins(state, entry));
   const ready = entries.map(entry => {
     const card = state.cards[entry.card.instanceId]!;
     if (entry.choice) card.copiedCardId = entry.choice;
@@ -93,6 +120,18 @@ export function completeCopyEntries(state: GameState): UnitEntry[] {
     move(state, card, definition.arena);
     card.exhausted = !ready[index];
     card.damage = 0;
+    if (grants[index]!.length) {
+      state.lastingEffects.push({
+        id: allocateId(state, 'm'),
+        target: reference(card),
+        source: structuredClone(card),
+        playedOrigins: grants[index]!,
+        power: 0,
+        hp: 0,
+        loseAbilities: false,
+        expires: { kind: 'source-in-play' },
+      });
+    }
     // References reserved by nested play effects and delays must retain the
     // copied identity for last-known-information after this incarnation leaves.
     const hydrate = (value: unknown): void => {

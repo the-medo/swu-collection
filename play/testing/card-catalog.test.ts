@@ -4,6 +4,7 @@ import { expect, test } from 'bun:test';
 import baseline from './fixtures/replay-compatibility/development-baseline.json';
 import {
   bundledCatalog,
+  release15Catalog,
   CardCatalog,
   registerCatalog,
   versionsFor,
@@ -108,7 +109,7 @@ test.each(['1.0.0', '1.1.0', '1.2.0', '1.3.0', '1.4.0'])(
 );
 
 test('card-only patch releases use the retained 1.5 contract', () => {
-  const data = structuredClone(bundledCatalog.data);
+  const data = structuredClone(release15Catalog.data);
   data.version = '1.5.999';
   expect(validateCatalog(data).data).toEqual(data);
 });

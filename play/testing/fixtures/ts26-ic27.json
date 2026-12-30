@@ -1,0 +1,520 @@
+{
+  "darth-maul--mechanism-of-menace": {
+    "text": "Action [1 resource, Exhaust]: Deal 1 damage to a unit.",
+    "keywords": [],
+    "rules": null,
+    "unique": true,
+    "epicAction": "Epic Action: If you control 5 or more resources, deploy this leader.",
+    "deployBox": "On Attack: You may deal 1 damage to a unit."
+  },
+  "obi-wan-kenobi--i-sense-a-trap": {
+    "text": "When Played: You may choose one:\nPlay a unit that was defeated this phase from your discard pile. It costs 5 resources less.\nChoose a unit that entered play this phase. It gets –5/–5 for this phase.\n",
+    "keywords": [],
+    "rules": null,
+    "unique": true
+  },
+  "raddus--hope-of-the-resistance": {
+    "text": "Restore 3 (When this unit attacks, heal 3 damage from your base.)\nWhile this unit is exhausted, cards your opponents play cost 3 resources more.",
+    "keywords": ["Restore"],
+    "rules": null,
+    "unique": true
+  },
+  "padm--amidala--with-great-pleasure": {
+    "text": "Sentinel (Enemy units in this arena must attack a Sentinel when they attack you.)\nOther friendly Heroism units get +3/+3.",
+    "keywords": ["Sentinel"],
+    "rules": null,
+    "unique": true
+  },
+  "third-sister--reckless": {
+    "text": "On Attack: Deal 1 damage to a friendly ground unit and 1 damage to an enemy ground unit.",
+    "keywords": [],
+    "rules": null,
+    "unique": true
+  },
+  "kylo-ren--relentless": {
+    "text": "Hidden\nOn Attack: If this is the first time this unit has attacked this phase, ready him.",
+    "keywords": ["Hidden"],
+    "rules": null,
+    "unique": true
+  },
+  "supreme-leader-snoke--darkness-rising": {
+    "text": "Overwhelm\nWhen Played: Deal 4 damage to each other unit. Draw a card for each friendly unit defeated this way.",
+    "keywords": ["Overwhelm"],
+    "rules": null,
+    "unique": true
+  },
+  "hera-syndulla--against-the-odds": {
+    "text": "When you play another Rebel card: Deal 1 damage to a base.",
+    "keywords": [],
+    "rules": null,
+    "unique": true
+  },
+  "r2-d2--the-first-protagonist": {
+    "text": "On Attack: Choose one: \nReady a resource.\nDeal 1 damage to a ground unit.\nLook at the top card of your deck. You may discard it.\n",
+    "keywords": [],
+    "rules": null,
+    "unique": true
+  },
+  "han-solo--gamblin--man": {
+    "text": "Saboteur\nWhen Played: Search the top 10 cards of your deck for a card and draw it, then discard a random card from your hand.",
+    "keywords": ["Saboteur"],
+    "rules": null,
+    "unique": true
+  },
+  "tantive-iv--for-alderaan": {
+    "text": "Each other friendly Rebel unit gains Raid 2 and Saboteur.",
+    "keywords": ["Raid", "Saboteur"],
+    "rules": null,
+    "unique": true
+  },
+  "chewbacca--cool-backpack": {
+    "text": "Sentinel (Enemy units in this arena must attack a Sentinel when they attack you.)\nWhile this unit is damaged, he gets +4/+0.",
+    "keywords": ["Sentinel"],
+    "rules": null,
+    "unique": true
+  },
+  "luke-skywalker--overplaying-his-hand": {
+    "text": "When Played: You may put an enemy non-leader unit on the bottom of its owner's deck. Its owner draws 2 cards.",
+    "keywords": [],
+    "rules": null,
+    "unique": true
+  },
+  "razor-crest--stay-off-the-ice": {
+    "text": "Each unit (including friendly units) loses all “When Defeated” abilities.",
+    "keywords": [],
+    "rules": null,
+    "unique": true
+  },
+  "morgan-elsbeth--tales-based-on-truths": {
+    "text": "On Attack: Reveal the top card of your deck. If it costs 6 or more, draw it. Otherwise, discard it.",
+    "keywords": [],
+    "rules": null,
+    "unique": true
+  },
+  "darth-sidious--under-a-cloak-of-darkness": {
+    "text": "Hidden\nEach other friendly Separatist unit gets +1/+0.\nWhen a non-token unit is defeated: Create a Battle Droid token.",
+    "keywords": ["Hidden"],
+    "rules": null,
+    "unique": true
+  },
+  "yoda--begun--the-clone-war-has": {
+    "text": "If you control 7 or more resources, this unit costs 2 resources less to play.\nWhen Played/When Defeated: Create a Clone Trooper token and give it Sentinel for this phase.",
+    "keywords": ["Sentinel"],
+    "rules": null,
+    "unique": true
+  },
+  "c-3p0--die--jedi-dogs-": {
+    "text": "When Played: An opponent takes control of this unit.\nAction [Exhaust]: Deal damage equal to this unit's power to another ground unit. Only opponents may use this ability.",
+    "keywords": [],
+    "rules": null,
+    "unique": true
+  },
+  "king-katuunko--great-king-of-toydaria": {
+    "text": "When Played: All units (including enemy units) gain Restore 1 for this phase.",
+    "keywords": ["Restore"],
+    "rules": null,
+    "unique": true
+  },
+  "rush-clovis--trapped-by-authority": {
+    "text": "Ambush (When you play this unit, he may attack an enemy unit.)\nRestore 2 (When this unit attacks, heal 2 damage from your base.)",
+    "keywords": ["Ambush", "Restore"],
+    "rules": null,
+    "unique": true
+  },
+  "jendirian-valley--refugee-freighter": {
+    "text": "Restore 1\nWhen Played: Search the top 8 cards of your deck for a card and resource it. (Put the other cards on the bottom of your deck in a random order.)",
+    "keywords": ["Restore"],
+    "rules": null,
+    "unique": true
+  },
+  "coleman-trebor--jedi-rescuer": {
+    "text": "Hidden (This unit can't be attacked if he was played this phase.)\nWhen Played: Deal 1 damage to each enemy base. Heal 1 damage from your base for each damage dealt this way.",
+    "keywords": ["Hidden"],
+    "rules": null,
+    "unique": true
+  },
+  "501st-veteran": {
+    "text": "Grit\nRaid 1\nWhile this unit is undamaged it gains Sentinel.",
+    "keywords": ["Grit", "Raid", "Sentinel"],
+    "rules": null,
+    "unique": false
+  },
+  "gar-saxon--sundari-pillager": {
+    "text": "Hidden\nOverwhelm\nRaid 2\nRestore 2\n",
+    "keywords": ["Hidden", "Overwhelm", "Raid", "Restore"],
+    "rules": null,
+    "unique": true
+  },
+  "the-darksaber--only-the-strongest-shall-rule": {
+    "text": "Attach to a non-Vehicle unit.\nAttached unit gains Sentinel.\nWhen Played: If there are 4 or more different keywords among friendly units, ready attached unit.",
+    "keywords": ["Sentinel"],
+    "rules": null,
+    "unique": true
+  },
+  "assault-lander-laat": {
+    "text": "When Played: Create 2 Clone Trooper tokens.\nWhen the regroup phase starts: Deal 4 damage to this unit.",
+    "keywords": [],
+    "rules": null,
+    "unique": false
+  },
+  "sundari-gauntlet": {
+    "text": "Sentinel (Enemy units in this arena must attack a Sentinel when they attack you.)\nOn Defense: Deal 1 damage to your base.",
+    "keywords": ["Sentinel"],
+    "rules": null,
+    "unique": false
+  },
+  "fiery-alliance": {
+    "text": "When Played: You may deal 1 damage to another friendly unit and attack with it.",
+    "keywords": [],
+    "rules": null,
+    "unique": false
+  },
+  "mother-talzin--stealing-the-spirit": {
+    "text": "Sentinel\nWhen Defeated: Look at an opponent's hand and discard a card from it. If you do, they draw a card. If the discarded card is a unit, for this phase you may play it from their discard pile, ignoring its aspect penalties.",
+    "keywords": ["Sentinel"],
+    "rules": null,
+    "unique": true
+  },
+  "fortune-and-glory--hondo-s-luxury-yacht": {
+    "text": "When Played: This unit captures a non‑leader unit.\nBounty — A friendly unit captures a non‑leader unit. (When this unit is defeated or captured, your opponent collects its bounty.) ",
+    "keywords": ["Bounty"],
+    "rules": null,
+    "unique": true
+  },
+  "prime-minister-almec--scheming-populist": {
+    "text": "Saboteur (When this unit attacks, ignore Sentinel and defeat the defender's Shields.)\nWhen Played: Give a friendly unit +2/+2 for this phase. Exhaust each enemy unit in its arena with less power than it.",
+    "keywords": ["Saboteur"],
+    "rules": null,
+    "unique": true
+  },
+  "ziton-moj--sowing-chaos": {
+    "text": "Ambush (When you play this unit, he may attack an enemy unit.)\nOn Attack: For each player, deal 1 damage to a unit that player controls.",
+    "keywords": ["Ambush"],
+    "rules": null,
+    "unique": true
+  },
+  "maul--one-last-lesson": {
+    "text": "Sentinel (Enemy units in this arena must attack a Sentinel when they attack you.)\nWhen Played: You may attack with another unit.",
+    "keywords": ["Sentinel"],
+    "rules": null,
+    "unique": true
+  },
+  "chaotic-diversion": {
+    "text": "Ready an enemy unit. If you do, it can't attack your base or units you control for this phase.\nGive a Shield token to a friendly unit.",
+    "keywords": [],
+    "rules": null,
+    "unique": false
+  },
+  "reckless-landing": {
+    "text": "Play a unit from your hand. It costs 4 resources less. Deal 4 damage to it.",
+    "keywords": [],
+    "rules": null,
+    "unique": false
+  },
+  "kouhun-assassination": {
+    "text": "An opponent (of your choice) may discard a card from their hand. If they do, give a non-Vehicle unit –8/–8 for this phase.",
+    "keywords": [],
+    "rules": null,
+    "unique": false
+  },
+  "fives--i-have-proof-": {
+    "text": "Sentinel\nYou may have this unit enter play with the ”When Played” abilities of another unit in play.",
+    "keywords": ["Sentinel"],
+    "rules": null,
+    "unique": true
+  },
+  "ahsoka-s-lightsabers--don-t-hurt-them": {
+    "text": "Attach to a non-Vehicle unit.\nAttached unit gains: “On Attack/When Defeated: You may give a Shield token to an enemy unit. If you do, the next event you play this phase costs 2 resources less.”",
+    "keywords": [],
+    "rules": null,
+    "unique": true
+  },
+  "tribunal--grave-of-the-332nd": {
+    "text": "This unit costs 2 resources less to play for each other card you played this phase.\nWhen Played: Give each other unit –2/–2 for this phase.",
+    "keywords": [],
+    "rules": null,
+    "unique": true
+  },
+  "abandoned-the-order": {
+    "text": "Attached unit loses the Jedi trait and gains Restore 1.\nWhen Played: You may return a non-leader unit to its owner's hand.",
+    "keywords": ["Restore"],
+    "rules": null,
+    "unique": false
+  },
+  "captain-vaughn--search-the-tunnels": {
+    "text": "Grit\nWhen Defeated: Search the top 3 cards of your deck for a card and draw it. Then, put a card from your hand on top of your deck. (Put the other cards on the bottom of your deck in a random order.)",
+    "keywords": ["Grit"],
+    "rules": null,
+    "unique": true
+  },
+  "obi-wan-kenobi--steadfast-knight": {
+    "text": "Other friendly Republic units gain Restore 1. (When they attack, heal 1 damage from your base.)",
+    "keywords": ["Restore"],
+    "rules": null,
+    "unique": true
+  },
+  "twilight--escaping-malevolence": {
+    "text": "When Played: If there are 5 or more cards in your discard pile, heal 3 damage from your base.",
+    "keywords": [],
+    "rules": null,
+    "unique": true
+  },
+  "relief-frigate": {
+    "text": "When Played: Choose a base. Heal 3 damage from each other base.",
+    "keywords": [],
+    "rules": null,
+    "unique": false
+  },
+  "wartime-refugee": {
+    "text": "On Attack: An opponent heals 1 damage from their base.",
+    "keywords": [],
+    "rules": null,
+    "unique": false
+  },
+  "arena-reek--lumbering-beast": {
+    "text": "Sentinel (Enemy units in this arena must attack a Sentinel when they attack you.)",
+    "keywords": ["Sentinel"],
+    "rules": null,
+    "unique": true
+  },
+  "champion": {
+    "text": "",
+    "keywords": [],
+    "rules": null,
+    "unique": false
+  },
+  "secret-marriage": {
+    "text": "Give a Shield token to each of up to 2 non-Vehicle units. If you give a Shield to an enemy unit this way, draw a card.\nPlot (When you deploy a leader, you may play this card from your resources, paying its cost. Replace it with the top card of your deck.)",
+    "keywords": ["Plot"],
+    "rules": null,
+    "unique": false
+  },
+  "take-cover": {
+    "text": "This event costs 1 resource less to play for each friendly leader unit.\nHeal up to 3 damage from a unit and give a Shield token to it.",
+    "keywords": [],
+    "rules": null,
+    "unique": false
+  },
+  "vanquish-the-legion": {
+    "text": "Give each enemy ground unit –2/–2 for this phase.",
+    "keywords": [],
+    "rules": null,
+    "unique": false
+  },
+  "separatist-council--quarrelsome-holdouts": {
+    "text": "When Played/On Attack: Choose one:\nCreate a Battle Droid token.\nGive 2 Experience tokens to a Battle Droid token.\n",
+    "keywords": [],
+    "rules": null,
+    "unique": true
+  },
+  "general-grievous--crush-them-": {
+    "text": "This unit gets +1/+1 for each resource you control.\nWhile this unit is undamaged, he gains Sentinel. ",
+    "keywords": ["Sentinel"],
+    "rules": null,
+    "unique": true
+  },
+  "lom-pyke--making-a-withdrawal": {
+    "text": "When Played: In player order, each opponent may heal 5 damage from their base. For each player that does, give 2 Experience tokens to a unit.",
+    "keywords": [],
+    "rules": null,
+    "unique": true
+  },
+  "sith-traditions": {
+    "text": "Attach to a non-Vehicle unit.\nAttached unit gains: “On Attack: Give an Experience token to this unit.” and “When Defeated: Give an Experience token to a friendly unit.”",
+    "keywords": [],
+    "rules": null,
+    "unique": false
+  },
+  "coruscanti-spy": {
+    "text": "Raid 2 (This unit gets +2/+0 while attacking.)\nWhen Played: Heal 2 damage from each of any number of bases.",
+    "keywords": ["Raid"],
+    "rules": null,
+    "unique": false
+  },
+  "wartime-mercenaries": {
+    "text": "When Defeated: An opponent may give an Experience token to a unit.",
+    "keywords": [],
+    "rules": null,
+    "unique": false
+  },
+  "jedi-general": {
+    "text": "Ambush\nWhen Played: For each Republic leader you control (as a leader or unit), create a Clone Trooper token and give an Experience token to it.",
+    "keywords": ["Ambush"],
+    "rules": null,
+    "unique": false
+  },
+  "galactic-escalation": {
+    "text": "Each player resources the top card of their deck.",
+    "keywords": [],
+    "rules": "Resources enter play exhausted.",
+    "unique": false
+  },
+  "mechanize": {
+    "text": "Play a non-Vehicle unit from your discard pile (paying its cost) and give an Experience token to it.",
+    "keywords": [],
+    "rules": null,
+    "unique": false
+  },
+  "backed-by-the-pykes": {
+    "text": "Give an Experience token to a friendly unit.\nYou may deal damage to a unit equal to the number of Experience tokens on friendly units.",
+    "keywords": [],
+    "rules": null,
+    "unique": false
+  },
+  "brothers": {
+    "text": "Attack with up to 2 <uq> units (one at a time). Prevent all combat damage that would be dealt to each of them for these attacks.",
+    "keywords": [],
+    "rules": null,
+    "unique": false
+  },
+  "take-charge": {
+    "text": "This event costs 1 resource less to play for each friendly leader unit.\nGive an Experience token to each of up to 3 units.",
+    "keywords": [],
+    "rules": null,
+    "unique": false
+  },
+  "encircle": {
+    "text": "This event costs 1 resource less to play for each friendly unit.\nA friendly unit captures an enemy non-leader unit in the same arena. (Put the captured card facedown under that unit until that unit leaves play.)",
+    "keywords": [],
+    "rules": null,
+    "unique": false
+  },
+  "r2-d2--getting-his-chance": {
+    "text": "Raid 2 (This unit gets +2/+0 while attacking.)\nWhen Played: You may deal 2 damage to a base. If you do, that base's controller draws a card.",
+    "keywords": ["Raid"],
+    "rules": null,
+    "unique": true
+  },
+  "rex-s-dc-17s--this-ship-is-going-down": {
+    "text": "Attach to a non-Vehicle unit.\nAttached unit gains: “When an enemy unit readies during the action phase: Ready this unit. Use this ability only once each round.”",
+    "keywords": [],
+    "rules": null,
+    "unique": true
+  },
+  "urgent-mission": {
+    "text": "Deal 2 damage to your base.\nDraw 2 cards.",
+    "keywords": [],
+    "rules": null,
+    "unique": false
+  },
+  "bo-katan-kryze--the-lawless": {
+    "text": "Hidden (This unit can't be attacked if she was played this phase.)\nGrit (This unit gets +1/+0 for each damage on her.)",
+    "keywords": ["Hidden", "Grit"],
+    "rules": null,
+    "unique": true
+  },
+  "wartime-pirate": {
+    "text": "On Attack: An opponent deals 1 damage to a unit.",
+    "keywords": [],
+    "rules": null,
+    "unique": false
+  },
+  "ruping-rider": {
+    "text": "Grit (This unit gets +1/+0 for each damage on it.)\nWhen Played: If your base has 15 or more damage on it, deal 2 damage to a base.",
+    "keywords": ["Grit"],
+    "rules": null,
+    "unique": false
+  },
+  "arms-deal": {
+    "text": "You and an opponent each draw 2 cards.",
+    "keywords": [],
+    "rules": null,
+    "unique": false
+  },
+  "remove-the-chip": {
+    "text": "Deal 2 damage to a unit. If it's a Clone, ready it.",
+    "keywords": [],
+    "rules": null,
+    "unique": false
+  },
+  "backed-by-black-sun": {
+    "text": "Deal 1 damage to an enemy unit.\nYou may deal damage to a unit equal to the number of damaged enemy units.",
+    "keywords": [],
+    "rules": null,
+    "unique": false
+  },
+  "take-action": {
+    "text": "This event costs 1 resource less to play for each friendly leader unit.\nDeal 3 damage to a unit.",
+    "keywords": [],
+    "rules": null,
+    "unique": false
+  },
+  "fervor": {
+    "text": "Ready a unit.\nDeal 3 damage to a unit.",
+    "keywords": [],
+    "rules": null,
+    "unique": false
+  },
+  "moralo-eval--infamous-murderer": {
+    "text": "Shielded (When you play this unit, give a Shield token to him.)\nWhen your base is dealt combat damage: You may deal 1 damage to a unit.",
+    "keywords": ["Shielded"],
+    "rules": null,
+    "unique": true
+  },
+  "pre-vizsla--for-mandalore-": {
+    "text": "Hidden (This unit can't be attacked if he was played this phase.) \nSaboteur (When this unit attacks, ignore Sentinel and defeat the defender's Shields.) ",
+    "keywords": ["Hidden", "Saboteur"],
+    "rules": null,
+    "unique": true
+  },
+  "jango-fett--guarding-the-count": {
+    "text": "While an enemy unit has attacked your base this phase, this unit gains Ambush. (When you play this unit, he may attack an enemy unit.)\nOn Attack: Give an enemy unit –3/–0 for this phase.",
+    "keywords": ["Ambush"],
+    "rules": null,
+    "unique": true
+  },
+  "wartime-profiteer": {
+    "text": "When Defeated: Each opponent may ready a resource.",
+    "keywords": [],
+    "rules": null,
+    "unique": false
+  },
+  "deployed-droideka": {
+    "text": "Ambush (When you play this unit, it may attack an enemy unit.)\nWhen Played: You may pay 2 resources. If you do, give an Experience token and a Shield token to this unit.",
+    "keywords": ["Ambush"],
+    "rules": null,
+    "unique": false
+  },
+  "barriss-offee--it-s-only-a-matter-of-time": {
+    "text": "Hidden (This unit can't be attacked if she was played this phase.)\nWhen an enemy unit attacks: You may give an Experience token to that unit.",
+    "keywords": ["Hidden"],
+    "rules": null,
+    "unique": true
+  },
+  "underestimated": {
+    "text": "Attach to a unit that costs 4 or less.",
+    "keywords": [],
+    "rules": null,
+    "unique": false
+  },
+  "reveal-intentions": {
+    "text": "Each player reveals their hand.\nIn player order, each player discards a card from the hand of the player to their right. Then, each player draws a card.",
+    "keywords": [],
+    "rules": null,
+    "unique": false
+  },
+  "mislead": {
+    "text": "Give a Shield token to a unit.\nGive a unit –3/–0 for this phase.",
+    "keywords": [],
+    "rules": null,
+    "unique": false
+  },
+  "evade-arrest": {
+    "text": "Exhaust any number of non-<uq> units.",
+    "keywords": [],
+    "rules": null,
+    "unique": false
+  },
+  "take-aim": {
+    "text": "This event costs 1 resource less to play for each friendly leader unit.\nAttack with a unit. It gets +2/+0 and gains Saboteur for this attack. (When this unit attacks, ignore Sentinel and defeat the defender's Shields.)",
+    "keywords": ["Saboteur"],
+    "rules": null,
+    "unique": false
+  },
+  "fearless-attack": {
+    "text": "Attack with a unit. It gets +1/+0 for this attack for each unit controlled by the defending player.",
+    "keywords": [],
+    "rules": null,
+    "unique": false
+  }
+}

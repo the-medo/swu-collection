@@ -1,4 +1,9 @@
-import { abilityOrigins, originAbilities, potentialAbilitySources } from './effective-abilities.ts';
+import { inPlayCards } from './queries.ts';
+import {
+  readAbilityOrigins,
+  originAbilities,
+  potentialAbilitySources,
+} from './effective-abilities.ts';
 import { activeAbilities } from './abilities.ts';
 import { cardDefinition } from '../cards/catalog.ts';
 import { isUnit } from './attachments.ts';
@@ -22,7 +27,7 @@ export function grantedTraits(
     const key = `trait-grants-${source.instanceId}-${source.incarnation}`;
     return (
       evaluate(evaluation, key, next =>
-        abilityOrigins(state, source, next).flatMap(origin =>
+        readAbilityOrigins(state, source, next).flatMap(origin =>
           origin.suppressed
             ? []
             : (originAbilities(state, origin)?.traitGrants ?? []).flatMap(grant => {
@@ -30,7 +35,7 @@ export function grantedTraits(
                   if (source.instanceId !== card.instanceId || (!inPlay && !grant.outsidePlay))
                     return [];
                   const controller = inPlay ? card.controller : card.owner;
-                  return Object.values(state.cards).flatMap(leader =>
+                  return inPlayCards(state).flatMap(leader =>
                     leader.controller === controller &&
                     ['base', 'ground', 'space'].includes(leader.zone) &&
                     (cardDefinition(state, leader.cardId).kind === 'leader' ||

@@ -1,6 +1,6 @@
 import { ic27Unit } from './define.ts';
 
-export const ic27MillenniumFalconYaHoo = ic27Unit('millennium-falcon--ya-hoo', {
+export const ic27MillenniumFalconYaHoo = ic27Unit('millennium-falcon--ya-hoo-', {
   triggers: [
     {
       id: 'attack-ended',

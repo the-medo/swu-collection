@@ -89,7 +89,7 @@
   "rogue-class-starfighter": {
     "source": "https://admin.starwarsunlimited.com/api/card/details/20676?locale=en",
     "unique": false,
-    "text": "Sentinel (Units in this arena can't attack your non-Sentinel units or your base.)",
+    "text": "Sentinel (Enemy units in this arena must attack a Sentinel when they attack you.)",
     "rules": null,
     "epicAction": "",
     "keywords": [
@@ -147,7 +147,7 @@
   "homestead-militia": {
     "source": "https://admin.starwarsunlimited.com/api/card/details/20036?locale=en",
     "unique": false,
-    "text": "While you control 6 or more resources, this unit gains Sentinel. (Units in this arena can't attack your non-Sentinel units or your base.)",
+    "text": "While you control 6 or more resources, this unit gains Sentinel. (Enemy units in this arena must attack a Sentinel when they attack you.)",
     "rules": null,
     "epicAction": "",
     "keywords": [

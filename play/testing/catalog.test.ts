@@ -280,7 +280,7 @@ test('each supported card has a dedicated file and agrees with its pinned catalo
   );
   const catalog = { ...official, ...hmwById, ...iconsById };
   expect(hmw).toHaveLength(268);
-  expect(supportedCards).toHaveLength(2473);
+  expect(supportedCards).toHaveLength(2559);
   expect(coverage.map(row => row.cardId)).toEqual(supportedCards.map(card => card.cardId));
   for (const definition of supportedCards) {
     if (definition.cardId === 'beast' || definition.cardId === 'weakness') {
@@ -492,7 +492,7 @@ test('every official Leader and Base has an implemented canonical definition', a
   const requested = Object.values(catalog).filter(
     (c: any) => c.type === 'Leader' || c.type === 'Base',
   ) as { cardId: string; type: string }[];
-  expect(requested.filter(c => c.type === 'Leader')).toHaveLength(172);
+  expect(requested.filter(c => c.type === 'Leader')).toHaveLength(180);
   for (const card of requested)
     expect(cardDefinition(card.cardId).kind).toBe(card.type === 'Leader' ? 'leader' : 'base');
 });

@@ -1,3 +1,4 @@
+import { inPlayCards } from './queries.ts';
 import { instanceDefinition } from './instance-definition.ts';
 import type { CatalogContext } from '../cards/catalog.ts';
 import { takePhaseTriggers } from './phase-triggers.ts';
@@ -7,7 +8,7 @@ import { conditionMatches } from './conditions.ts';
 import type { EffectContext } from './bindings.ts';
 import { isUnit } from './attachments.ts';
 import { activeAbilities } from './abilities.ts';
-import { abilitiesFrom, abilityOrigins, originAbilities } from './effective-abilities.ts';
+import { abilitiesFrom, readAbilityOrigins, originAbilities } from './effective-abilities.ts';
 import { cardDefinition } from '../cards/catalog.ts';
 import type { Abilities, CardEffect, TriggerDefinition } from '../cards/definition.ts';
 import type { AbilityOrigin, CardInstance, Frame, GameState, Trigger } from './model.ts';
@@ -84,7 +85,7 @@ export function triggerObservers(
   return abilitySources(state)
     .filter(c => c.controller === playerId)
     .flatMap(source => {
-      const origins = abilityOrigins(state, source);
+      const origins = readAbilityOrigins(state, source);
       return triggerDefinitions(state, source, origins).some(a => a.timing === timing)
         ? [{ source: structuredClone(source), origins: structuredClone(origins) }]
         : [];
@@ -92,10 +93,15 @@ export function triggerObservers(
 }
 // These observer timings have no generated keyword triggers. Find possible
 // printed, borrowed or granted sources before resolving continuous abilities.
-// Conditions and ability loss are deliberately left to abilityOrigins.
+// Conditions and ability loss are deliberately left to readAbilityOrigins.
 export function declaredTriggerObservers(
   state: GameState,
-  timing: 'unit-left-play' | 'enemy-base-damage' | 'attack-ability-used',
+  timing:
+    | 'unit-left-play'
+    | 'enemy-base-damage'
+    | 'attack-ability-used'
+    | 'enemy-attack'
+    | 'enemy-readied',
 ) {
   const candidates = new Set<string>();
   let aura = false;
@@ -119,7 +125,7 @@ export function declaredTriggerObservers(
   return sources
     .filter(source => candidates.has(source.instanceId) || (aura && isUnit(state, source)))
     .flatMap(source => {
-      const origins = abilityOrigins(state, source);
+      const origins = readAbilityOrigins(state, source);
       return triggerDefinitions(state, source, origins).some(t => t.timing === timing)
         ? [{ source: structuredClone(source), origins: structuredClone(origins) }]
         : [];
@@ -137,7 +143,7 @@ export function captureTriggers(
 ) {
   const collected: Trigger[] = [];
   for (const source of sources) {
-    const origins = context?.origins ?? abilityOrigins(state, source);
+    const origins = context?.origins ?? readAbilityOrigins(state, source);
     for (const ability of triggerDefinitions(state, source, origins)) {
       if (ability.timing !== timing) continue;
       if (
@@ -340,7 +346,7 @@ export function uniqueConflict(state: GameState): { playerId: string; cards: str
     ...state.seats.filter(id => id !== state.activePlayer),
   ]) {
     const groups = new Map<string, string[]>();
-    for (const card of Object.values(state.cards)) {
+    for (const card of inPlayCards(state)) {
       if (!isUnit(state, card) && !isUpgrade(state, card)) continue;
       if (card.controller !== playerId || !instanceDefinition(state, card).unique) continue;
       const group = groups.get(card.cardId) ?? [];
@@ -353,19 +359,17 @@ export function uniqueConflict(state: GameState): { playerId: string; cards: str
 }
 
 export function abilitySources(state: GameState): CardInstance[] {
-  return Object.values(state.cards).filter(
-    card => card.zone === 'base' || card.zone === 'ground' || card.zone === 'space',
-  );
+  return inPlayCards(state);
 }
 
 export function arenaSources(state: GameState): CardInstance[] {
-  return Object.values(state.cards).filter(card => isUnit(state, card));
+  return inPlayCards(state).filter(card => isUnit(state, card));
 }
 
 // V8 §7.6.17: invoke one available When Defeated ability without a defeat event.
 // Source snapshots and origins use the ordinary continuation and projection contracts.
 export function defeatedAbilityChoices(state: GameState, source: CardInstance): Trigger[] {
-  const origins = abilityOrigins(state, source);
+  const origins = readAbilityOrigins(state, source);
   return triggerDefinitions(state, source, origins)
     .filter(ability => ability.timing === 'defeated')
     .map(ability => ({

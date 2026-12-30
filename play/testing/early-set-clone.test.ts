@@ -40,6 +40,10 @@ test('Clone chooses before entry and copies printed attributes without damage, u
     duration: 'phase',
   });
   const pending = play(g.state, g.refs.card!);
+  const view = new Projector(pending.gameId, { role: 'player', playerId: 'alice' }).project(
+    pending,
+  );
+  expect(view.decision?.presentation?.title).toBe('Choose a unit to copy');
   expect(pending.cards[g.refs.card!]!.zone).toBe('set-aside');
   expect(targets(pending)).toEqual([g.refs.original!]);
   resume(

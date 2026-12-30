@@ -1,3 +1,4 @@
+import { withQueries, boardAndDiscard } from './queries.ts';
 import { replacementCostCards, additionalCostUnits } from './additional-play-costs.ts';
 import { simpleAbilitiesSchema } from './model.ts';
 import { hostCannotAttackBases } from './attack-restrictions.ts';
@@ -15,7 +16,7 @@ import { abilityCostSource } from './abilities.ts';
 import { activeLasting } from './lasting.ts';
 import { exploitSelection } from './exploit.ts';
 import { departedAttachments } from './departed-attachments.ts';
-import { attachablePilots, detachablePilots } from './pilot-conversion.ts';
+import { attachablePilots, canAttachSelf, detachablePilots } from './pilot-conversion.ts';
 import { tokenReplacementSources } from './token-creation.ts';
 import { attackEffectOrigins } from './attack-grants.ts';
 import type { AbilityOrigin } from './model.ts';
@@ -62,10 +63,14 @@ import { damagePreventionChoice } from './damage.ts';
 import { canUseAbility } from './abilities.ts';
 import { cardDefinition } from '../cards/catalog.ts';
 import type { Frame, GameState, Intent, CardInstance } from './model.ts';
-import { reference, instance, isArena, opponent, playCost } from './state.ts';
+import { reference, instance, opponent, playCost } from './state.ts';
 import { abilitySources, triggerAvailable, sameIncarnation } from './triggers.ts';
 
 export function actionIntents(state: GameState): Intent[] {
+  return withQueries(state, () => readActionIntents(state));
+}
+
+function readActionIntents(state: GameState): Intent[] {
   const actor = state.activePlayer;
   const player = state.players[actor]!;
   const intents: Intent[] = player.hand.flatMap(id =>
@@ -117,8 +122,7 @@ export function actionIntents(state: GameState): Intent[] {
         intents.push({ kind: 'attack', attacker: id, defender });
     }
   }
-  for (const card of Object.values(state.cards)) {
-    if (!(card.zone === 'base' || isArena(card.zone) || card.zone === 'discard')) continue;
+  for (const card of boardAndDiscard(state)) {
     if (
       card.zone === 'discard' &&
       !activeAbilities(state, card).actions?.some(a => a.zone === 'discard')
@@ -126,7 +130,9 @@ export function actionIntents(state: GameState): Intent[] {
       continue;
     for (const ability of effectiveAbilities(state, card).actions ?? []) {
       if (
-        (card.controller === actor || ability.anyPlayer) &&
+        (ability.anyPlayer === 'opponents'
+          ? card.controller !== actor
+          : card.controller === actor || ability.anyPlayer) &&
         (ability.zone ? card.zone === ability.zone : card.zone !== 'discard') &&
         canUseAbility(state, abilityCostSource(card, ability, actor), ability)
       )
@@ -167,13 +173,16 @@ export function attackTargets(
   unitsOnly = false,
   grantedKeywords: readonly string[] = [],
 ): string[] {
+  if (!isUnit(state, attacker)) return [];
+  const abilities = effectiveAbilities(state, attacker);
   if (
-    !isUnit(state, attacker) ||
-    effectiveAbilities(state, attacker).cannotAttack ||
-    (effectiveAbilities(state, attacker).cannotAttackUndamaged && attacker.damage === 0)
+    activeLasting(state, attacker).some(
+      effect => effect.cannotAttackController && effect.source.controller !== attacker.controller,
+    )
   )
     return [];
-  const abilities = effectiveAbilities(state, attacker);
+  if (abilities.cannotAttack || (abilities.cannotAttackUndamaged && attacker.damage === 0))
+    return [];
   const enemies = (
     abilities.attackBothArenas
       ? [...state.ground, ...state.space]
@@ -487,7 +496,7 @@ export function frameIntents(state: GameState, frame: Frame): Intent[] {
       }
       if (effect.kind === 'attach-self') {
         const self = boundUnit(state, frame, 'source');
-        return self && isUnit(state, self)
+        return self && canAttachSelf(state, self)
           ? [
               ...matchingUnits(state, frame.playerId, effect.filter, frame)
                 .filter(c => c.instanceId !== self.instanceId)
