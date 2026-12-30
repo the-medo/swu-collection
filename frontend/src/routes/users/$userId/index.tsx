@@ -38,5 +38,6 @@ export const Route = createFileRoute('/users/$userId/')({
 });
 
 function RouteComponent() {
-  return <UserDetail />;
+  const { userId } = Route.useParams();
+  return <UserDetail key={userId} />;
 }

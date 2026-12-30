@@ -1,6 +1,10 @@
 type Candidate = {
   id: string;
   name: string;
+  leaderId: string | null;
+  leaderId2: string | null;
+  baseId: string | null;
+  hasDecklist: boolean;
   username: string | null;
   placement: number | null;
   visibility: number;
@@ -40,5 +44,15 @@ export function findTournamentDeck(
   accountGuid?: string,
 ) {
   const candidate = findTournamentParticipant(candidates, username, placement, accountGuid);
-  return candidate && candidate.visibility >= 1 ? { id: candidate.id, name: candidate.name } : null;
+  if (!candidate || candidate.visibility < 1) return null;
+  // Preserve existing direct links, but only use public cards for profile statistics.
+  const isPublic = candidate.visibility === 1;
+  return {
+    id: candidate.id,
+    name: candidate.name,
+    leaderId: isPublic ? candidate.leaderId : null,
+    leaderId2: isPublic ? candidate.leaderId2 : null,
+    baseId: isPublic ? candidate.baseId : null,
+    hasDecklist: isPublic ? candidate.hasDecklist : null,
+  };
 }
