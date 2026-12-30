@@ -12,6 +12,32 @@ test('return destinations preserve public filters and nested directory context',
     expect(creatorReturnToSchema.parse(path)).toBe(path);
 });
 
+test('old profile chains collapse to the current tab and original results', () => {
+  const results = '/content?page=2&language=en';
+  let previous = results;
+  for (let i = 0; i < 12; i++) {
+    const tab = i % 2 ? '/videos' : '';
+    previous = `/creators/searaptor${tab}?returnTo=${encodeURIComponent(previous)}`;
+  }
+  const current = '/creators/searaptor/videos?language=fr';
+  expect(creatorPageSearchSchema.parse({ returnTo: previous }).returnTo).toBe(results);
+  expect(creatorReturnToSchema.parse(`${current}&returnTo=${encodeURIComponent(previous)}`)).toBe(
+    `${current}&returnTo=${encodeURIComponent(results)}`,
+  );
+});
+
+test('profiles cannot point back to themselves and result pages end the return chain', () => {
+  const profile = '/creators/searaptor';
+  expect(creatorPageSearchSchema.parse({ returnTo: profile }).returnTo).toBeUndefined();
+  for (const invalid of [profile, '//example.com', '/creator-studio', '/content/123']) {
+    const nested = `${profile}?returnTo=${encodeURIComponent(invalid)}`;
+    expect(creatorReturnToSchema.parse(nested)).toBe(profile);
+    expect(creatorPageSearchSchema.parse({ returnTo: nested }).returnTo).toBeUndefined();
+  }
+  const directory = '/creators?q=Reader&returnTo=%2Fcontent&page=2';
+  expect(creatorReturnToSchema.parse(directory)).toBe('/creators?q=Reader&page=2');
+});
+
 test('return destinations reject other origins, private routes and malformed values', () => {
   for (const value of [
     'https://example.com/',

@@ -34,7 +34,7 @@ export function CompactCreationCard({
   item: CreationSummary;
   layout?: 'row' | 'tile';
 }) {
-  const returnTo = useCreatorReturnTo();
+  const returnTo = useCreatorReturnTo('publication');
   const doc = item.document;
   const publisher = item.creator?.name ?? item.author?.name ?? 'Deleted user';
   const Icon =
@@ -108,7 +108,7 @@ export function CreationCards({
   items: CreationSummary[];
   compactMobile?: boolean;
 }) {
-  const returnTo = useCreatorReturnTo();
+  const returnTo = useCreatorReturnTo('publication');
   return (
     <div className="grid gap-4 sm:grid-cols-2 2xl:grid-cols-3">
       {items.map(item => {
