@@ -7,6 +7,7 @@ import { encodeState, decodeState } from '../engine/checkpoint.ts';
 import { versions } from '../engine/model.ts';
 import { Projector } from '../projection/projector.ts';
 import { continuationCases } from '../testing/continuations.ts';
+import { skyContinuations } from '../testing/sky-continuations.ts';
 
 const samples = 300,
   warmup = 30,
@@ -42,7 +43,7 @@ function memory() {
   };
 }
 
-const cases = continuationCases();
+const cases = [...continuationCases(), ...skyContinuations()];
 const results = [];
 for (const fixture of cases) {
   const { state, input } = fixture;
@@ -94,10 +95,17 @@ for (const fixture of cases) {
     metrics: { ...metrics, freshProcessResume: summarize(recovery) },
   });
 }
+// Keep the long game and the new mechanics in the memory sample even as
+// the list grows. Take the other positions at even intervals across the list.
+const memoryCases = cases.filter(f => f.name === 'long-history' || f.name.startsWith('sky-'));
+const remaining = cases.filter(f => !memoryCases.includes(f));
+const slots = 100 - memoryCases.length;
+for (let n = 0; n < slots; n++)
+  memoryCases.push(remaining[Math.floor((n * remaining.length) / slots)]!);
 Bun.gc(true);
 const before = memory();
-const retained = Array.from({ length: 100 }, (_, n) => ({
-  ...structuredClone(cases[n % cases.length]!.state),
+const retained = memoryCases.map(({ state }, n) => ({
+  ...structuredClone(state),
   gameId: 'benchmark-' + n,
 }));
 Bun.gc(true);
@@ -110,7 +118,11 @@ const dirty = Bun.spawnSync(['git', 'status', '--porcelain', '--', 'play'], { cw
   .stdout.toString()
   .trim();
 const harnessHash = createHash('sha256');
-for (const path of ['./benchmark.ts', '../testing/continuations.ts'])
+for (const path of [
+  './benchmark.ts',
+  '../testing/continuations.ts',
+  '../testing/sky-continuations.ts',
+])
   harnessHash.update(await Bun.file(new URL(path, import.meta.url)).bytes());
 console.log(
   JSON.stringify(
@@ -140,7 +152,9 @@ console.log(
       memory: {
         retainedGames: retained.length,
         retainedCards: retained.reduce((count, game) => count + Object.keys(game.cards).length, 0),
-        distribution: 'Round-robin across the nine fixture states',
+        distribution:
+          'Round 40, all SKY positions and evenly spaced samples of the remaining fixtures',
+        fixtureNames: memoryCases.map(f => f.name),
         before,
         after,
         jscHeapDeltaBytes: after.jsc.heapSize - before.jsc.heapSize,

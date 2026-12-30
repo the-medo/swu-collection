@@ -26,12 +26,24 @@ import { isUnit, unitStats, unitKeywords } from '../engine/attachments.ts';
 import { decisionForPlayer, resourcePlan } from '../engine/resource-plans.ts';
 import { triggerDefinitions } from '../engine/triggers.ts';
 import { deployCondition, hitPoints, unitProfile } from '../engine/abilities.ts';
-import { cardDefinition } from '../cards/catalog.ts';
+import { cardDefinition, catalogFor } from '../cards/catalog.ts';
 import type { ActionDefinition } from '../cards/definition.ts';
 import { IllegalInput } from '../engine/model.ts';
 import type { CardInstance, CardReference, EngineInput, GameState } from '../engine/model.ts';
 import { instance } from '../engine/state.ts';
 import type { GameView, ViewCommand, VisibleCard } from '../view/types.ts';
+
+// A card name ignores subtitles. Choose one public ID per title in a stable
+// order, independent of both players' decks and of JSONB object key ordering.
+function nameChoices(state: GameState) {
+  const { titles } = catalogFor(state).data;
+  const choices = new Map<string, string>();
+  for (const id of Object.keys(titles).sort()) {
+    const title = titles[id]!;
+    if (!choices.has(title)) choices.set(title, id);
+  }
+  return [...choices];
+}
 
 // Old journal hashes include an unredacted public hand-to-deck fact. A
 // historical view still has to conceal that identity. Detect the effect on
@@ -355,6 +367,9 @@ export class Projector {
             id: this.token('decision', decision.id),
             kind: decision.kind,
             ...(inherited ? { inheritedFrom: visibleReference(inherited) } : {}),
+            ...(frame?.kind === 'effect' && frame.effect.kind === 'name-card'
+              ? { nameChoices: nameChoices(state) }
+              : {}),
             presentation:
               damageChoice && frame?.kind === 'damage'
                 ? {

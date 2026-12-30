@@ -109,6 +109,9 @@ const modules = z.strictObject({
       id: handle,
       source: reference.nullable(),
       inheritedFrom: reference.optional(),
+      nameChoices: z
+        .array(z.tuple([z.string().min(1).max(512), z.string().min(1).max(120)]))
+        .optional(),
       presentation: z
         .strictObject({ title: z.string().min(1).max(160), text: z.string().min(1).max(1000) })
         .optional(),

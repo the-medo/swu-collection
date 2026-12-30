@@ -3,14 +3,14 @@
 The registry contains all canonical identities with a Spark of Rebellion,
 Shadows of the Galaxy, or Twilight of the Republic printing in the tracked
 catalog. The completion adds 506 definitions after the earlier 90-card foundation
-batch. Identical reprints reuse their original definition; the full registry now
-contains 2,473 definitions.
+batch. Identical reprints reuse their original definition. The 1.5.0 registry
+contained 2,473 definitions.
 
-| Set | Implemented identities | Total identities | Remaining |
-| --- | ---: | ---: | ---: |
-| Spark of Rebellion | 254 | 254 | 0 |
-| Shadows of the Galaxy | 264 | 264 | 0 |
-| Twilight of the Republic | 259 | 259 | 0 |
+| Set                      | Implemented identities | Total identities | Remaining |
+| ------------------------ | ---------------------: | ---------------: | --------: |
+| Spark of Rebellion       |                    254 |              254 |         0 |
+| Shadows of the Galaxy    |                    264 |              264 |         0 |
+| Twilight of the Republic |                    259 |              259 |         0 |
 
 Counts include leaders, bases and reprints, so their sum is not a count of unique
 new implementations. The catalog test checks every identity with a printing in

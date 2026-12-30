@@ -447,6 +447,7 @@ try {
       .evaluate(marker => getComputedStyle(marker).animationName === 'none'),
     'Reduced motion must disable the initiative pulse',
   );
+  await a.setViewportSize({ width: 667, height: 375 });
   await a.emulateMedia({ reducedMotion: 'no-preference' });
   assert(
     await a
@@ -454,6 +455,17 @@ try {
       .evaluate(marker => getComputedStyle(marker).animationName === 'cf-initiative-claimed'),
     'Taking initiative should highlight the marker',
   );
+  // The one-line landscape label is widest. Check the peak of the pulse
+  // deterministically so the result doesn't depend on screenshot timing.
+  const flag = a.locator('.cf-initiative');
+  await flag.evaluate(marker => {
+    const pulse = marker.getAnimations()[0]!;
+    pulse.pause();
+    pulse.currentTime = Number(pulse.effect!.getTiming().duration) * 0.4;
+  });
+  await checkBoard(a, 'p1');
+  await flag.evaluate(marker => marker.getAnimations()[0]!.finish());
+  await a.setViewportSize({ width: 1600, height: 1000 });
   await shot(a, 'battlefields-desktop');
   await shot(b, 'battlefields-opponent');
   await a.reload();
@@ -495,8 +507,42 @@ try {
   });
   assert(scrollsWithinBand, 'Crowded landscape menu must scroll without covering either arena');
   await shot(a, 'battlefields-landscape');
-  await c.goto(`${origin}/crossfire/${lobbyId}`);
-  await drivers[2]!.ready();
+  // Measure the slot itself while the image has no intrinsic dimensions.
+  // A collapsing button can make Motion magnify the loaded image for a frame.
+  const art = 'https://images.swubase.com/cards/**';
+  let releaseArt!: () => void;
+  const loading = new Promise<void>(resolve => {
+    releaseArt = resolve;
+  });
+  await c.route(art, async route => {
+    await loading;
+    await route.continue();
+  });
+  try {
+    await c.goto(`${origin}/crossfire/${lobbyId}`, { waitUntil: 'domcontentloaded' });
+    await drivers[2]!.ready();
+    const cards = c.locator('.cf-command-slot .cf-card-landscape img');
+    await cards.nth(3).waitFor({ state: 'attached' });
+    assert(
+      await cards.evaluateAll(
+        images =>
+          images.length === 4 &&
+          images.every(image => {
+            const card = image.closest<HTMLElement>('.cf-card')!;
+            const slot = image.closest<HTMLElement>('.cf-command-slot')!;
+            return (
+              !(image as HTMLImageElement).naturalWidth &&
+              Math.abs(card.offsetWidth - slot.clientWidth) <= 1 &&
+              Math.abs(card.offsetWidth / card.offsetHeight - 7 / 5) < 0.03
+            );
+          }),
+      ),
+      'Leaders and bases must reserve their landscape space before the art loads',
+    );
+  } finally {
+    releaseArt();
+    await c.unrouteAll({ behavior: 'wait' });
+  }
   await checkBoard(c, 'p1', null);
   assert(
     (await c.getByRole('checkbox', { name: 'Reveal my hand', exact: true }).count()) === 0,
@@ -509,6 +555,13 @@ try {
   await shot(a, 'battlefields-replay');
   await a.getByRole('combobox', { name: 'Player at bottom' }).selectOption('p2');
   await checkBoard(a, 'p2', 'p1', false);
+  await a.setViewportSize({ width: 390, height: 844 });
+  await checkBoard(a, 'p2', 'p1', false);
+  await shot(a, 'battlefields-replay-mobile');
+  await a.setViewportSize({ width: 667, height: 375 });
+  await checkBoard(a, 'p2', 'p1', false);
+  await shot(a, 'battlefields-replay-landscape');
+  await a.setViewportSize({ width: 1600, height: 1000 });
 
   // Older games and players without a saved layout still render. Override only
   // this browser's cosmetic response; the admitted game and snapshots stay intact.

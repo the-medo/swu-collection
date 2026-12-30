@@ -41,6 +41,12 @@ the private journal sequence or engine revision. All state publication must
 follow durable commit and live authorization. This contract adds no compatibility
 promise for older development engines.
 
+When the worker rejects a bookmark, bug report or practice acceptance, the
+error echoes the request's `id` in the existing optional `commandId` field
+to the sender. A late rejection cannot end a newer save. Older workers can
+send errors without an ID, so the client waits for a matching confirmation
+or the ten-second timeout before offering a retry.
+
 `bun run play:check` covers delta reconstruction across setup/actions for both
 players and spectators, private-only changes, log-reference updates, ordering,
 continuity rejection and strict wire validation. `play:storage:test` covers
@@ -78,7 +84,16 @@ message floods, frame limits, graceful process shutdown and committed recovery
 after killing a worker and expiring its lease. Cross-process routing is not
 implemented: a game owned by another worker is temporarily unavailable here.
 
-Protocol 41 adds `set-hand-reveal` with a UUID `commandId` and boolean `revealed`.
+View protocol 42 exposes [SKY](sky-cards.md) cards in the public `purged`
+zone and the optional per-player `blankNextEvent` marker. Only the deciding
+player receives `inheritedFrom`, [pinned title choices](naming-cards.md) and
+prompts for choices such as using remaining HP for combat damage.
+The envelope stays at wire version 1. Reload live clients
+on older view versions. The [saved view parser](../../play/view/saved-view.ts)
+can upgrade standalone report snapshots from protocols 36–41 and validates
+them against the current schema.
+
+Protocol 41 introduced `set-hand-reveal` with a UUID `commandId` and boolean `revealed`.
 It uses the same durable receipts and commit-time authorization as ordinary
 commands, without consuming an action or resolving a decision. Runtime 1.3.0
 records per-seat hand consent in the game state; older checkpoints keep their

@@ -171,8 +171,6 @@ try {
   await expect(page.locator('.cf-selected-deck strong')).toHaveText(
     'Ahsoka • A little unconventional',
   );
-  const dismiss = page.getByRole('button', { name: 'Dismiss', exact: true });
-  if (await dismiss.isVisible()) await dismiss.click();
   await expect(
     page.getByRole('link', { name: 'Return to game against Nova', exact: true }).first(),
   ).toHaveAttribute('href', '/crossfire/' + lobby.id);
@@ -487,8 +485,6 @@ try {
         socket.on('framereceived', frame => received.push(String(frame.payload)));
     });
     await target.goto(origin + '/crossfire?cfDeck=' + rival);
-    const dismiss = target.getByRole('button', { name: 'Dismiss', exact: true });
-    if (await dismiss.isVisible()) await dismiss.click();
     await expect.poll(() => received.some(f => f.includes('app.connected'))).toBe(true);
   }
   const connectedBefore = otherFrames.filter(f => f.includes('app.connected')).length;

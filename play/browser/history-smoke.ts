@@ -102,6 +102,71 @@ try {
     await page.waitForTimeout(300);
     await checkLayout(page, 'history');
   }
+  async function checkMobileReview(options: 'Replay options' | 'Report details') {
+    const log = page.getByRole('button', { name: 'Toggle game log' });
+    await log.press('Enter');
+    await page.getByRole('dialog', { name: 'Game log' }).waitFor();
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(
+      () => document.activeElement?.getAttribute('aria-label') === 'Toggle game log',
+    );
+    const toggle = page.getByRole('button', { name: options });
+    await toggle.press('Enter');
+    const drawer = page.getByRole('dialog', { name: options, exact: true });
+    await drawer.waitFor();
+    if (options === 'Replay options') {
+      await drawer.getByLabel('Playback speed').selectOption('2');
+      await drawer.getByLabel('Player at bottom').selectOption('p2');
+      await drawer.getByRole('button', { name: 'Bookmark' }).click();
+      await page.getByLabel('Label (optional)', { exact: true }).fill('Review from mobile');
+      await page.keyboard.press('Escape');
+      await page
+        .getByRole('dialog', { name: 'Bookmark this position' })
+        .waitFor({ state: 'hidden' });
+      assert(await drawer.isVisible(), 'Closing a bookmark also dismissed replay options');
+    } else {
+      await drawer.getByText('Review target interaction', { exact: false }).waitFor();
+      await drawer.getByText(/Expected the selected unit to receive damage/).waitFor();
+    }
+    await drawer.evaluate(async el => {
+      await Promise.allSettled(el.getAnimations().map(animation => animation.finished));
+    });
+    const file = options === 'Replay options' ? 'history-options' : 'report-inspector-details';
+    await page.screenshot({ path: `${folder}/${file}.png` });
+    if (options === 'Replay options') {
+      // Simulate a stale branch in the list. The real worker rejects the seek.
+      const branches = drawer.getByLabel('Replay branch');
+      const missing = '0'.repeat(32);
+      await branches.evaluate((select, id) => {
+        (select as HTMLSelectElement).add(new Option('Unavailable branch', id));
+      }, missing);
+      await branches.selectOption(missing);
+      await drawer
+        .getByRole('alert')
+        .filter({ hasText: 'This replay position is unavailable.' })
+        .waitFor();
+    }
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(
+      label => document.activeElement?.getAttribute('aria-label') === label,
+      options,
+    );
+    if (options === 'Replay options') {
+      const notice = page.locator('.cf-review-panel').getByRole('alert');
+      await notice.waitFor();
+      await page.getByRole('button', { name: 'Next step', exact: true }).click();
+      await notice.waitFor({ state: 'hidden' });
+    }
+    for (const [width, height] of [
+      [320, 568],
+      [650, 880],
+      [667, 375],
+      [901, 650],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await checkLayout(page, 'history');
+    }
+  }
   const frames: any[] = [];
   page.on('websocket', ws =>
     ws.on('framereceived', frame => {
@@ -206,17 +271,33 @@ try {
   await mkdir(served, { recursive: true });
   await prepareBoardShot();
   await page.screenshot({ path: `${folder}/history-replay.png` });
+  const playback = await page.locator('.cf-replay-controls').elementHandle();
   await seek('Go to latest position');
   await page.getByRole('combobox', { name: 'Replay branch' }).selectOption({ index: 1 });
   await page.waitForTimeout(500);
   await page.screenshot({ path: `${folder}/history-branch.png` });
   await page.getByRole('combobox', { name: 'Replay perspective' }).selectOption('public');
   await page.waitForTimeout(500);
+  assert(
+    await playback!.evaluate(controls => controls.isConnected),
+    'Seeking replaced playback controls',
+  );
   await page.reload();
   await page.getByTestId('crossfire-replay').waitFor();
   await page.setViewportSize({ width: 430, height: 900 });
   await prepareBoardShot();
   await page.screenshot({ path: `${folder}/history-mobile.png` });
+  await page.getByRole('button', { name: 'Play replay' }).click();
+  await page.getByRole('button', { name: 'Pause replay' }).click();
+  await checkMobileReview('Replay options');
+  assert(
+    (await page.getByLabel('Playback speed').inputValue()) === '2',
+    'Lost mobile playback speed',
+  );
+  assert(
+    (await page.getByLabel('Player at bottom').inputValue()) === 'p2',
+    'Lost mobile orientation',
+  );
   assert(
     !frames.some(f => f.type === 'replay' && ('checkpoint' in f || 'journal' in f || 'state' in f)),
     'Private history payload in browser',
@@ -232,6 +313,7 @@ try {
   await page.getByText('Changed label', { exact: true }).waitFor();
   await page.getByRole('link', { name: 'View', exact: true }).click();
   await page.waitForFunction(() => !!document.querySelector('.cf-match'));
+  await checkLayout(page, 'history');
   await page.waitForTimeout(500);
   assert(
     frames.filter(f => f.type === 'replay').at(-1).position.position === saved.position,
@@ -264,14 +346,23 @@ try {
     await other.waitForTimeout(500);
     if (await other.getByRole('button', { name: 'Dismiss', exact: true }).count())
       await other.getByRole('button', { name: 'Dismiss', exact: true }).click();
+    await checkLayout(other, 'history');
     await other.screenshot({ path: `${folder}/history-practice-invitation.png` });
+    await other.setViewportSize({ width: 390, height: 844 });
+    await checkLayout(other, 'history');
+    await other.screenshot({ path: `${folder}/history-practice-mobile.png` });
+    await other.getByRole('button', { name: 'Practice invitation' }).click();
+    await other.getByRole('dialog', { name: 'Practice invitation' }).waitFor();
     await other
       .getByRole('button', { name: 'Accept and create practice game', exact: true })
       .click();
     await other.getByRole('link', { name: 'Enter practice game', exact: true }).click();
     await other.locator('.cf-wordmark small').filter({ hasText: 'PRACTICE' }).waitFor();
     await other.locator('.cf-match').waitFor();
+    await checkLayout(other, 'player');
+    await other.setViewportSize({ width: 1600, height: 1000 });
     await other.waitForTimeout(1000);
+    await checkLayout(other, 'player');
     await other.screenshot({ path: `${folder}/history-practice-game.png` });
     assert(other.url() !== `${origin}/crossfire/${lobbyId}`, 'Practice reused the source lobby');
   }
@@ -286,6 +377,14 @@ try {
   await page.screenshot({ path: `${folder}/playtesting-report.png` });
   await page.getByRole('button', { name: 'Submit report', exact: true }).click();
   await page.getByRole('dialog').waitFor({ state: 'hidden' });
+  await page.getByRole('button', { name: 'Bookmark', exact: true }).click();
+  await page.getByLabel('Label (optional)', { exact: true }).fill('After the report');
+  await page.getByRole('button', { name: 'Save bookmark', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Bookmark this position' }).waitFor({ state: 'hidden' });
+  assert(
+    !(await page.getByRole('dialog', { name: 'Report a problem' }).isVisible()),
+    'A later bookmark reopened the submitted report',
+  );
   await page.goto(`${origin}/crossfire`);
   const reports = page.getByRole('region', { name: 'Your problem reports' });
   await page.getByRole('tab', { name: 'Bug reports', exact: true }).click();
@@ -359,23 +458,28 @@ try {
   await page.waitForTimeout(600);
   await prepareBoardShot();
   await page.screenshot({ path: `${folder}/report-inspector-mobile.png` });
+  await checkMobileReview('Report details');
   await page.setViewportSize({ width: 1600, height: 1000 });
   await page.goto(`${origin}/crossfire`);
   await page.getByRole('tab', { name: 'Bug reports', exact: true }).click();
   await reports.getByText('Review target interaction', { exact: true }).waitFor();
   await reports.getByRole('link', { name: 'Open reported position' }).click();
   await page.getByTestId('crossfire-replay').waitFor();
+  await checkLayout(page, 'history');
   assert(errors.length === 0, errors.join('; '));
   const candidates = [
     'report-inspector-desktop.png',
     'report-inspector-mobile.png',
+    'report-inspector-details.png',
     'playtesting-chat.png',
     'playtesting-report.png',
     'history-replay.png',
     'history-branch.png',
     'history-mobile.png',
+    'history-options.png',
     'history-bookmarks.png',
     'history-practice-invitation.png',
+    'history-practice-mobile.png',
     'history-practice-game.png',
     'history-undo-pending.png',
     'history-undo-accepted.png',

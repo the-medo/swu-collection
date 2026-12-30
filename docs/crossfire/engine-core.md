@@ -26,9 +26,14 @@ own TypeScript check and is excluded from root TypeScript file discovery.
 
 ## Supported cards and rules
 
-There are 2,473 explicit definitions under [play/cards](../../play/cards).
-All 275 HMW, 267 ASH, 267 LAW, 266 SEC, 267 LOF, 266 JTL and 51 IBH canonical identities are implemented, including reprints.
-The [Icons 2027 guide](ic27-cards.md) covers all 151 cards in the November 4, 2026 SWUDB snapshot, including 64 reprints.
+The 1.6.0 [registry](../../play/cards/registry.ts) has 2,592 definitions for
+all 2,559 official identities and [33 SKY previews](sky-cards.md). Counts by
+set include reprints. Each canonical identity has one implementation.
+The registry covers all 275 HMW, 267 ASH, 267 LAW, 266 SEC, 267 LOF, 266 JTL
+and 51 IBH identities.
+The [Icons 2027 guide](ic27-cards.md) covers all 196 IC27 identities across 568
+printings and the preview ID replacements. TS26 has 87 identities including
+85 with TS26 as their primary set.
 The [early-set guide](early-set-cards.md) covers all 254 SOR, 264 SHD and 259 TWI identities, including the 506-card completion and its shared engine capabilities.
 The [Homeworlds guide](hmw-cards.md) covers the official-set completion and preview ID changes.
 The [IBH implementation guide](ibh-cards.md) covers the 44 final definitions.
@@ -49,15 +54,15 @@ lists. The expanded Top 8 fixture has all 551/551 target identities implemented,
 supporting all 342 complete available lists, including sideboard identities. Two
 Top 8 records lack complete lists; 19 other events lack imported final results. Its first 49-card batch uses existing
 keywords, Piloting, Plot, Force attack/regroup triggers and Epic aspect-penalty
-exceptions. It does not imply coverage of every official card.
+exceptions.
 The [leader/base expansion](../../.ai/planning/feature-crossfire/leaders-and-bases.md)
-now covers every Leader and Base in the tracked official catalog: 172 leaders and
-103 bases. Every canonical identity has a dedicated implementation, including
+now covers all 180 leaders and 103 bases in the tracked official catalog.
+SKY adds two leaders and four bases. These implementations include
 separate leader/unit/Pilot faces, repeatable deployment, unusual costs, passive
 abilities and multiple-use limits. The final batch adds Dooku and
 [Exploit payment](exploit.md), including interrupted payment and rollback.
-Twin Suns card behavior is supported within two-player practice; this does not
-add multiplayer hosting or make every main-deck card available.
+Twin Suns cards use the two-player practice format. Multiplayer hosting remains
+outside its scope.
 [Base abilities](base-abilities.md) covers limited uses, chosen exhaustion payments,
 combat-damage observers, private resource returns and exact milled-card groups.
 Catalog conformance checks verify IDs, printed statistics, aspects, and the
@@ -109,16 +114,16 @@ The rule baseline is the supplied v8.0 PDF, pinned by version and checksum in
 Test names identify the relevant official rules. This release does not claim
 current competitive-format legality or complete SWU rules coverage.
 
-Practice deck input requires a supported leader/base and 6–120 supported units, events or non-token upgrades.
-It deliberately permits small decks and repeated copies for engine exercises;
-Premier/Eternal/limited deck admission and SWUBASE deck access are later work.
+[Practice deck admission](deck-admission.md) supports SWUBase decks and limited
+pools. It requires one leader, one base and 6–120 non-token main-deck cards.
+Data Vault raises the minimum to 16. Small decks and repeated copies are allowed.
 Unknown cards and unsupported roles are rejected, including when used only as
 resources. There is no silent blank-card fallback. Nested trigger ordering,
 v8 Ambush, base healing, targeted damage, a defeated unit's optional return as a
 ready resource, and unique-copy maintenance are supported for the registered
 cards. Attachments, cumulative upgrade modifiers, Shield damage replacement, Shielded,
-Sentinel, Saboteur and Overwhelm are also implemented. Other keywords, other replacement
-effects and multiplayer remain unsupported.
+Sentinel, Saboteur and Overwhelm are also implemented. The [SKY guide](sky-cards.md)
+covers Purge, Inherit, Bolster and remaining HP as combat damage.
 Private top-deck searches support exact-copy selection, rule-mandated reveals
 and server-randomized remainder order. Events resolve from discard and can initiate modified attacks with scoped power
 bonuses. Sneak Attack provides discounted nested unit play, ready entry and
@@ -178,10 +183,12 @@ the original source and controller even after that physical card leaves play.
 These are the mechanisms exercised by the current cards, not full timing-window
 coverage for every possible ability.
 
-Current version pins are state 109, runtime `1.5.0`, an immutable card
-version/checksum, and browser protocol 41. [Card releases](card-releases.md)
-describes dynamic installation and the minimum accepted card-bundle contract,
-1.5. Contracts 1.0–1.4 are retired. The pre-refactor engine/card tuple remains
+Current pins are state 109, runtime `1.6.0`, an immutable card version/checksum
+and browser protocol 42. SKY adds optional state for purged cards and pending
+event restrictions, plus resumable combat choices. Older games retain their
+original encodings. [Card releases](card-releases.md) describes dynamic
+installation and the supported 1.5 and 1.6 contracts.
+Contracts 1.0–1.4 are retired. The pre-refactor engine/card tuple remains
 supported through its separate built-in baseline data.
 Checkpoint decoding and advancement verify supported versions and preserve
 historical state hashes and facts. [Leader abilities](leader-abilities.md)
@@ -212,12 +219,13 @@ Browser builds reject the engine, host, and projection package exports.
 Players see their own hand and resource faces. Other hand faces follow separate
 player/spectator policies; hand disclosure never grants resource/deck inspection.
 The spectator display preference can hide authorized hands. Decks expose counts.
+All viewers can inspect public discard piles and cards purged from them.
 Only the chooser receives a decision. Ability choices include an ability ID
 and an event-time source label; a hover handle is included only when the same
 incarnation is currently visible. Target choices and uniqueness choices identify
-the physical copy through viewer-scoped handles. Policies are trusted constructor inputs in
-this slice; consent, policy-change commands, admission, and revocation belong to
-the future service. Create a new projector for a new authorization context.
+the physical copy through viewer-scoped handles. The host supplies the
+authorized policy and creates a new projector for a new authorization context.
+See [connection authorization](connections.md) and [transport](transport.md).
 
 Views contain a projector-local revision and epoch, not the authoritative
 revision or random requests. `Projector.command(state, viewCommand)` resolves

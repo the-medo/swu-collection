@@ -5086,7 +5086,7 @@ export function settle(state: GameState): void {
           collectTriggers(state, 'regroup-ready', abilitySources(state));
         break;
       case 'end-attack': {
-        const attack = state.attacks.at(-1);
+        const attack = state.attacks[state.attacks.length - 1];
         if (!attack || attack.id !== frame.attackId) throw new Error('Invalid attack completion');
         // Even when the attacker left before damage the defense ends (v8
         // §§6.3.3c, 6.3.4b). Otherwise keep the pre-damage defenders, including
@@ -6032,7 +6032,7 @@ function applyIntent(
       throw new IllegalInput();
     (attack.damageChoices ??= []).push({ unit: reference(frame.source), stat: intent.mode });
     fact(state, 'mode-chosen', actor, [frame.source]);
-    state.facts.at(-1)!.mode = intent.mode;
+    state.facts[state.facts.length - 1]!.mode = intent.mode;
     return;
   }
   if (frame.kind === 'combat-order') {

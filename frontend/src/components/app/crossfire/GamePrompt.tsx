@@ -57,13 +57,7 @@ export function GamePrompt({
   const [number, setNumber] = useState('');
   const chosenNumber = numbering && number.trim() !== '' ? Number(number) : undefined;
   const validNumber = Number.isSafeInteger(chosenNumber) && chosenNumber! >= 0;
-  const names = useMemo(() => {
-    const titles = new Map<string, string>();
-    if (naming)
-      for (const [id, card] of Object.entries(catalog ?? {}))
-        if (card && !card.preview && !titles.has(card.title)) titles.set(card.title, id);
-    return titles;
-  }, [catalog, naming]);
+  const names = useMemo(() => new Map(decision.nameChoices), [decision.nameChoices]);
   const namedCardId = naming ? names.get(name) : undefined;
   const selection = decision.selection;
   const purging = decision.effect === 'purge' || decision.effect === 'inherit';
@@ -194,7 +188,7 @@ export function GamePrompt({
               role="combobox"
               aria-label="Name a card"
               aria-expanded={namesOpen}
-              disabled={pending || !catalog}
+              disabled={pending || !names.size}
               className="cf-name-select"
               variant="outline"
             >

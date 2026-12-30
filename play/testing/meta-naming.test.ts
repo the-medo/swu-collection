@@ -1,7 +1,7 @@
 import ic27Catalog from '../cards/ic27/catalog.json';
 import skyCatalog from '../cards/sky/catalog.json';
 import { expect, test } from 'bun:test';
-import { bundledCatalog } from '../cards/catalog.ts';
+import { bundledCatalog, release15Catalog, versionsFor } from '../cards/catalog.ts';
 const cardTitles = bundledCatalog.data.titles;
 const cardTitle = (id: string) => bundledCatalog.title(id);
 import { cardDefinition, supportedCards } from '../cards/registry.ts';
@@ -101,6 +101,35 @@ test('naming pins official full titles separately from supported behavior and ig
   expect(() => name(naming, 'invented-card')).toThrow();
   expect(() => advance(s.state, { ...choose(s.state, 'pass'), namedCardId: ids.marine })).toThrow();
   resume(naming, nameInput(naming, 'no-glory--only-results'));
+});
+
+test('only the naming player receives distinct titles from the pinned release, including SKY', () => {
+  for (const catalog of [bundledCatalog, release15Catalog]) {
+    const { state, refs } = scenario(fixture(ryder));
+    state.versions = { ...versionsFor(catalog), engine: catalog.data.requiredEngine };
+    const player = new Projector(state.gameId, { role: 'player', playerId: 'alice' });
+    expect(player.project(state).decision!.nameChoices).toBeUndefined();
+    const naming = play(state, refs.source!);
+    const view = gameViewSchema.parse(player.project(naming));
+    const choices = view.decision!.nameChoices!;
+    const distinct = new Map(choices);
+    expect(choices).toHaveLength(distinct.size);
+    expect(new Set(distinct.keys())).toEqual(new Set(Object.values(catalog.data.titles)));
+    expect(choices.every(([title, id]) => catalog.title(id) === title)).toBe(true);
+    expect(new Projector(state.gameId, { role: 'spectator' }).project(naming).decision).toBeNull();
+    expect(
+      new Projector(state.gameId, { role: 'player', playerId: 'bob' }).project(naming).decision,
+    ).toBeNull();
+    if (catalog === release15Catalog) {
+      expect(distinct.has('Bash')).toBe(false);
+      expect(() => name(naming, 'bash')).toThrow();
+    } else {
+      expect(distinct.get('Bash')).toBe('bash');
+      const after = name(naming, distinct.get('Bash')!);
+      expect(after.namedEffects[0]!.name).toBe('Bash');
+      expect(player.project(after).decision?.nameChoices).toBeUndefined();
+    }
+  }
 });
 
 test('Ryder prohibits every subtitle and nested free plays, but only for the original opponent', () => {

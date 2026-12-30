@@ -561,7 +561,9 @@ test('contributor sanitizer clears live tickets and account removal revokes them
       await tx.unsafe(source.replace(/^BEGIN;$/m, '').replace(/^COMMIT;$/m, ''));
       const [row] = await tx`SELECT count(*)::integer AS count FROM play.connection_tickets`;
       expect(row!.count).toBe(0);
-      await tx.unsafe('TRUNCATE public.session');
+      await tx.unsafe(
+        'TRUNCATE public.oauth_access_token, public.oauth_refresh_token, public.session',
+      );
       throw rollback;
     });
   } catch (error) {

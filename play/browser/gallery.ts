@@ -176,6 +176,16 @@ try {
     entries.push({ file: `${file}.png`, caption });
     console.log('Captured', file);
   }
+  async function checkPilePortraits() {
+    const cards = page.locator('.cf-pile-dialog .cf-pile-cards .cf-card');
+    await cards.first().waitFor();
+    assert(
+      await cards.evaluateAll(items =>
+        items.every(card => Math.abs(card.clientWidth / card.clientHeight - 5 / 7) < 0.02),
+      ),
+      'Inspection must keep each pile card in portrait format',
+    );
+  }
   async function position(next: typeof state, player = 'p1') {
     state = next;
     seat = player;
@@ -413,6 +423,7 @@ try {
     (await page.locator('.cf-pile-dialog .cf-card-art > img').count()) === 12,
     'Resource inspection missing permitted faces',
   );
+  await checkPilePortraits();
   await capture(
     '01f-resource-inspection',
     'Click a resource or its counter to inspect all your resources together.',
@@ -640,7 +651,7 @@ try {
   );
   await capture(
     '05-name-picker',
-    'Search official titles, then select an exact name. Typed spelling is never submitted as the card name.',
+    'Search titles from this game’s card bundle, then select an exact name. Typing alone never submits a name.',
   );
   await page.getByRole('option', { name: 'Consular Security Force', exact: true }).click();
   await page.getByRole('button', { name: 'Confirm name', exact: true }).click();
@@ -651,6 +662,19 @@ try {
   await capture(
     '06-private-choice',
     'The ability reveals only its authorized hand selection in a compact tray; ordinary opponent resources remain hidden.',
+  );
+  await position(galleryPlay(gameId, 'garindan--information-broker'));
+  await page.getByRole('combobox', { name: 'Name a card', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Search card titles', exact: true }).fill('Bash');
+  const bash = page.getByRole('option', { name: 'Bash', exact: true });
+  await bash.waitFor();
+  await capture('sky-name', 'The naming player can choose Bash from the pinned SKY previews.');
+  await bash.click();
+  await page.getByRole('button', { name: 'Confirm name', exact: true }).click();
+  await ready();
+  assert(
+    view.events.some(e => e.type === 'card-named' && e.namedCard === 'Bash'),
+    'Choosing a SKY title did not reach the engine',
   );
   await position(galleryPlay(gameId, 'sense-through-the-force'));
   const numberInput = page.getByRole('spinbutton', { name: 'Choose a number', exact: true });
@@ -751,6 +775,90 @@ try {
     '08a-epic-detail',
     'Grey crossed stars mark the spent base Epic Action and spent leader deployment. Unused actions have no star; legality still comes from the current decision.',
   );
+  // Fortify cards need independent inspection strips, even below a damaged
+  // base sharing the column with a deployed leader's placeholder.
+  {
+    const input = galleryBoard(gameId);
+    input.players[0].leader.deployedAs = 'unit';
+    input.attachments!.push(
+      { card: 'landing-pad', unit: 'own-base' },
+      { card: 'alliance-shield-generator', unit: 'own-base' },
+      { card: 'landing-pad', unit: 'enemy-base' },
+    );
+    await position(scenario(input).state);
+    const commands = sentCommands;
+    const upgrades = page.locator('.cf-base-upgrades .cf-upgrade-underlay .cf-card');
+    for (const [width, height] of [
+      [1600, 1000],
+      [901, 650],
+      [390, 844],
+      [667, 375],
+      [568, 320],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await ready();
+      await checkLayout(page, 'player', true);
+      const strips = await upgrades.evaluateAll(cards =>
+        cards.map(card => {
+          const slot = card.closest('.cf-base-slot')!;
+          const base = slot.querySelector('.cf-host-card .cf-card')!.getBoundingClientRect();
+          const previous = card.parentElement!.previousElementSibling?.querySelector('.cf-card');
+          const top = previous?.getBoundingClientRect().bottom ?? base.bottom;
+          const box = card.getBoundingClientRect();
+          const x = box.left + box.width / 2;
+          const y = (top + box.bottom) / 2;
+          return {
+            x,
+            y,
+            id: card.getAttribute('data-card-handle'),
+            visible:
+              Math.abs(box.width - base.width) < 1 &&
+              Math.abs(box.height - base.height) < 1 &&
+              box.bottom <= slot.getBoundingClientRect().bottom + 1 &&
+              box.bottom - top >= 4 &&
+              card.contains(document.elementFromPoint(x, y)),
+          };
+        }),
+      );
+      assert(
+        strips.length === 3 && strips.every(strip => strip.visible),
+        `Fortify overlaps the leader slot or hides an upgrade at ${width}×${height}`,
+      );
+      if (width === 1600 || width === 390)
+        await capture(
+          `fortify-${width}`,
+          'Each Fortify upgrade has a separate strip below its base, clear of the leader slot.',
+        );
+      if (width === 1600 || width === 568) {
+        const touch = width === 568 ? await page.context().newCDPSession(page) : null;
+        for (const { x, y, id } of strips) {
+          const name = view.cards.find(card => card.id === id)!.face!.name;
+          const title = inspecting.getByRole('heading', { name, exact: true });
+          if (touch) {
+            await touch.send('Input.dispatchTouchEvent', {
+              type: 'touchStart',
+              touchPoints: [{ x, y, id: 1 }],
+            });
+            // Hold through the one-second threshold and the opening animation.
+            await page.waitForTimeout(1200);
+            await title.waitFor();
+            await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+            await page.waitForTimeout(200);
+            assert(await title.isVisible(), 'Releasing a hold selected a different card');
+          } else {
+            await page.mouse.click(x, y, { button: 'right' });
+            await title.waitFor();
+          }
+          await page.keyboard.press('Escape');
+          await inspecting.waitFor({ state: 'hidden' });
+        }
+        await touch?.detach();
+        await page.mouse.move(0, 0);
+      }
+    }
+    assert(sentCommands === commands, 'Inspecting a Fortify strip submitted a game action');
+    await page.setViewportSize({ width: 1600, height: 1000 });
+  }
   // Resolve both public discards through real projected handles. The same
   // printed card exists on both sides and only the selected copy can move.
   {
@@ -759,6 +867,8 @@ try {
     input.players[0].ground!.push({ card: sky(257), ref: 'osha' });
     input.players[0].discard!.push({ card: sky(165), ref: 'own-mace' });
     input.players[1].discard!.push({ card: sky(165), ref: 'other-mace' });
+    // Keep a full fan of hidden cards beside both piles after Rose is played.
+    input.players[1].hand = Array.from({ length: 12 }, () => ({ card: 'battlefield-marine' }));
     input.players[1].hand!.push({ card: sky(115), ref: 'rose' });
     input.players[1].resources = readyResources(12);
     const g = scenario(input),
@@ -801,6 +911,10 @@ try {
     assert(state.players.p1!.purged?.[0] === r['own-mace'], 'Rey did not purge the matching Jedi');
     await position(play(state, r.rose!));
     await page.getByText('Next event blank', { exact: true }).waitFor();
+    assert(
+      (await page.locator('.cf-opponent .cf-hidden-card').count()) === 12,
+      'Expected a full hidden hand beside the purge pile',
+    );
     const commands = sentCommands;
     for (const [width, height, file] of [
       [1600, 1000, 'sky-purge'],
@@ -814,15 +928,28 @@ try {
       await checkLayout(page, 'player', true);
       const measured = await page.locator('.cf-discard-column').evaluateAll(columns =>
         columns.map(col => {
-          const discard = col.querySelector('.cf-pile')!.getBoundingClientRect();
-          const purge = col.querySelector('.cf-purge')!.getBoundingClientRect();
+          const discardButton = col.querySelector('.cf-discard')!;
+          const purgeButton = col.querySelector('.cf-purge')!;
+          const discard = discardButton.getBoundingClientRect();
+          const front = discardButton.querySelector('.cf-pile-art')!.getBoundingClientRect();
+          const purge = purgeButton.getBoundingClientRect();
           const face = col.querySelector('.cf-purge-face')!;
           const box = face.getBoundingClientRect();
           const rotation = new DOMMatrix(getComputedStyle(face).transform);
+          const edge = box.bottom - front.bottom;
+          const center = box.left + box.width / 2;
           return (
             discard.bottom <= purge.top &&
             purge.height >= 23 &&
             purge.width >= 24 &&
+            box.left >= front.left - 1 &&
+            box.right <= front.right + 1 &&
+            edge >= 8 &&
+            edge <= box.height / 2 &&
+            discardButton.contains(
+              document.elementFromPoint(center, (box.top + front.bottom) / 2),
+            ) &&
+            purgeButton.contains(document.elementFromPoint(center, front.bottom + edge / 2)) &&
             box.width > box.height &&
             Math.abs(rotation.b) === 1 &&
             Math.abs(rotation.a) < 0.001
@@ -831,19 +958,36 @@ try {
       );
       assert(
         measured.length === 2 && measured.every(Boolean),
-        'Purge must be sideways below discard at ' + width + '×' + height,
+        'Discard must cover the sideways purge card except for its clickable bottom edge at ' +
+          width +
+          '×' +
+          height,
       );
       if (file)
         await capture(
           file,
           'Permanently removed cards remain inspectable under each discard pile. Rose marks which player has a pending event restriction.',
         );
-      if (width !== 1600 && width !== 390) continue;
-      const pile = page.locator(width === 1600 ? '.cf-opponent .cf-purge' : '.cf-own .cf-purge');
-      await pile.click();
+      const stack = page.locator(
+        width === 1600 ? '.cf-opponent .cf-discard-column' : '.cf-own .cf-discard-column',
+      );
       const dialog = page.locator('.cf-pile-dialog');
+      await stack.locator('.cf-discard').click();
+      await dialog.locator('.cf-card[data-zone="discard"]').first().waitFor();
+      await checkPilePortraits();
+      assert(
+        (await dialog.locator('[data-zone="purged"]').count()) === 0,
+        'Discard includes a purged card',
+      );
+      await dialog.getByRole('button', { name: 'Back to board' }).click();
+      await dialog.waitFor({ state: 'hidden' });
+      const pile = stack.locator('.cf-purge');
+      if (width === 901) await pile.press('Enter');
+      else if (width === 320 || width === 667) await pile.tap({ position: { x: 20, y: 5 } });
+      else await pile.click();
       const removed = dialog.locator('.cf-card[data-zone="purged"]');
       await removed.waitFor();
+      await checkPilePortraits();
       const box = await removed.boundingBox();
       assert(
         !!box && Math.abs(box.width / box.height - 5 / 7) < 0.02,

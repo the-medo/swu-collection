@@ -3,6 +3,7 @@ import {
   useEffect,
   useRef,
   type PointerEvent,
+  type TouchEvent,
   type MouseEvent,
   type KeyboardEvent,
 } from 'react';
@@ -57,6 +58,11 @@ export function useCardInspection(
     onPointerUp: (event: PointerEvent<HTMLElement>) => {
       clear();
       if (consumed.current) event.preventDefault();
+    },
+    onTouchEnd: (event: TouchEvent<HTMLElement>) => {
+      // The browser can target its follow-up click at the newly opened
+      // inspector, outside the original card's click capture handler.
+      if (consumed.current && event.cancelable) event.preventDefault();
     },
     onPointerCancel: clear,
     onLostPointerCapture: clear,

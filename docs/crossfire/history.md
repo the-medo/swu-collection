@@ -199,10 +199,11 @@ explicitly deleting the source game cascades to its bookmarks. Compaction does n
 Creation runs in the game worker, anchoring the displayed committed position after
 validating its viewer epoch/revision. The account API lists, renames and removes
 bookmarks without reconstructing state. An account can retain 300 bookmarks. Labels
-are limited to 120 characters. The board/replay header creates bookmarks; the
-Crossfire home page offers rename/delete and exact-position links. Browser caches
-are session-scoped and cleared on session unmount. Contributor exports remove the
-entire private `play` schema's contents, including bookmarks.
+are limited to 120 characters. The board toolbar and replay controls create
+bookmarks. The Crossfire home page offers rename/delete and exact-position
+links. Browser caches are session-scoped and cleared on session unmount.
+Contributor exports remove all data in the private `play` schema, including
+bookmarks.
 
 ## Practice from a bookmark
 

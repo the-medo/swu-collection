@@ -137,7 +137,9 @@ export function GameCard({
                 capturedBack && 'cf-captured-back',
                 token && `cf-token cf-token-${face?.cardId}`,
                 isUnit && !card.attachedTo && 'cf-card-unit',
-                card.zone === 'base' && 'cf-card-landscape',
+                card.zone === 'base' &&
+                  (face?.kind === 'leader' || face?.kind === 'base') &&
+                  'cf-card-landscape',
                 card.attachedTo && 'cf-card-upgrade',
                 highlighted && 'cf-card-highlighted',
                 (selected || amount > 0) && 'cf-card-selected',

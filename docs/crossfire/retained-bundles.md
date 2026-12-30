@@ -28,8 +28,9 @@ size and SHA-256 before executing server-owned code; it has no browser/upload
 interface. Private checkpoints and recorded random inputs never go to browsers.
 
 `play:archive:verify` requires exactly the current version. It completes a
-practice game, verifies every recorded-input prefix and resumes the shared complex
-continuation fixtures in fresh processes. Unit tests also exercise corrupted
+practice game, verifies every recorded-input prefix and resumes 371 existing
+continuations and six [SKY positions](../../play/testing/sky-continuations.ts)
+in fresh processes. Unit tests also exercise corrupted
 artifacts, conflicting publication and pruning that preserves the current build.
 These checks prove recovery of the current engine without retaining old engines.
 
@@ -60,27 +61,31 @@ as they are implemented.
 
 ## Expanded resolution workload
 
-The current benchmark uses named continuations from
-[the shared fixture builder](../../play/testing/continuations.ts): nested triggers,
-private search, search randomness, borrowed-trigger ordering, Shield replacement,
-Piloting-only healing, delayed-player selection, delayed-effect ordering and a
-round-40 history produced by actual passing/regroup inputs. The focused suite
+The current benchmark uses 371 named continuations from
+[the shared fixture builder](../../play/testing/continuations.ts) and the six
+[SKY continuations](../../play/testing/sky-continuations.ts) used by the archive
+verifier. These cover Purge, Inherit, Bolster, combat damage and event effects alongside
+nested triggers, private search, search randomness, borrowed-trigger ordering,
+Shield replacement, Piloting-only healing, delayed-player selection, delayed-effect
+ordering and a round-40 history produced by actual passing/regroup inputs.
+The focused suite
 checks exact decoded transitions and all three viewer projections for these
 positions. The archive verifier resumes each fixture in a fresh process through the current
 executable. A missing, stale or multi-version archive fails verification.
 
 The benchmark warms each operation 30 times and records 300 command, encoding,
 decoding and three-viewer projection samples per fixture. It verifies three
-fresh-process resumes per fixture and retains 100 mixed game states for a GC-
-bounded memory observation. It reports byte sizes for checkpoints and individual
-player/spectator projections. The output includes hardware, engine pins, Git
-revision, a dirty-play-tree flag and the fixture/harness content hash.
+fresh-process resumes per fixture. For the memory measurement it retains
+100 independent game states, including the round-40 game, all six SKY positions
+and 93 positions spaced evenly across the other fixtures. The report lists
+the sampled names and byte sizes for checkpoints and individual player and
+spectator projections. It includes hardware, engine pins, Git revision, a
+dirty-play-tree flag and the fixture and harness content hash.
 
 Run measurements from committed code for durable comparison. The original
 baseline above remains historical; its simpler workload and sample counts are
 different. These measurements still exclude database commits, transport,
 backpressure and production concurrency.
-
 
 The [2026-09-09 complex workload report](benchmarks/2026-09-09-complex-engine.json)
 was recorded from clean play code at `be5fe525` using engine 0.10.0 on Bun 1.3.14,

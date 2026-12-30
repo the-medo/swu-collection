@@ -391,6 +391,7 @@ export function BoardPosition({
     const cards = view.cards.filter(c => c.controller === player && c.zone === 'base');
     const leader = cards.find(c => c.face?.kind === 'leader');
     const base = cards.find(c => c.face?.kind === 'base');
+    const upgrades = base ? view.cards.filter(c => c.attachedTo === base.id && !c.face?.token) : [];
     const deployed = view.cards.find(
       c => c.owner === player && c.face?.printedKind === 'leader' && c.zone !== 'base',
     );
@@ -410,27 +411,16 @@ export function BoardPosition({
       <div className="cf-command-slot cf-base-slot">
         {base && capturedCards(base)}
         {base && (
-          <div
-            className="cf-attached-stack cf-base-upgrades"
-            style={
-              {
-                '--upgrade-count': view.cards.filter(
-                  c => c.attachedTo === base.id && !c.face?.token,
-                ).length,
-              } as CSSProperties
-            }
-          >
-            {view.cards
-              .filter(c => c.attachedTo === base.id && !c.face?.token)
-              .map((card, index) => (
-                <div
-                  key={card.id}
-                  className="cf-upgrade-underlay"
-                  style={{ '--upgrade-index': index + 1 } as CSSProperties}
-                >
-                  {renderCard(card)}
-                </div>
-              ))}
+          <div className="cf-attached-stack cf-base-upgrades">
+            {upgrades.map((card, index) => (
+              <div
+                key={card.id}
+                className="cf-upgrade-underlay"
+                style={{ '--upgrade-index': index + 1 } as CSSProperties}
+              >
+                {renderCard(card)}
+              </div>
+            ))}
             <div className="cf-host-card">{renderCard(base)}</div>
             {[
               ...new Set(
@@ -463,6 +453,7 @@ export function BoardPosition({
       <section
         className={`cf-command ${player === upper ? 'cf-opponent' : 'cf-own'}`}
         aria-label={`${label(player)} base area`}
+        style={{ '--upgrade-count': upgrades.length } as CSSProperties}
       >
         {player === upper ? leaderSlot : baseSlot}
         {player === upper ? baseSlot : leaderSlot}
@@ -474,7 +465,7 @@ export function BoardPosition({
     const hand = view.cards.filter(c => c.zone === 'hand' && c.controller === player);
     const discard = view.cards.filter(c => c.zone === 'discard' && c.owner === player);
     const purged = view.cards.filter(c => c.zone === 'purged' && c.owner === player);
-    const removed = purged.at(-1)?.face;
+    const removed = purged[purged.length - 1]?.face;
     const resources = view.cards.filter(
       c => c.zone === 'resources' && c.controller === player && c.face?.kind !== 'player-token',
     );
@@ -489,7 +480,8 @@ export function BoardPosition({
         <div className="cf-supplies" data-purged={!!removed}>
           <div className="cf-discard-column">
             <button
-              className="cf-pile"
+              type="button"
+              className="cf-pile cf-discard"
               aria-haspopup="dialog"
               data-available={discard.some(c => available.includes(c.id))}
               onClick={() => setPile({ player, zone: 'discard' })}
@@ -799,7 +791,7 @@ export function BoardPosition({
           {rail(lower)}
         </div>
         {!logOpen && (
-          <aside className={readOnly ? 'cf-log-rail' : 'cf-log-body'} aria-label="Match activity">
+          <aside className="cf-log-body" aria-label="Match activity">
             {activity}
           </aside>
         )}

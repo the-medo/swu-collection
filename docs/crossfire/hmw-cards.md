@@ -2,8 +2,8 @@
 
 Crossfire implements all **275 canonical identities with an HMW printing** in
 the official catalog, including reprints and tokens. This completes the earlier
-180-card preview batch with **88 new definitions**. The registry contains 1,768
-definitions across all supported sets.
+180-card preview batch with **88 new definitions**. At that release the registry
+contained 1,768 definitions across all supported sets.
 
 The official card text is in `server/db/json/card-list.json`.
 `play/cards/hmw/catalog.json` pins the printed data for the 268 non-reprint,
@@ -13,8 +13,8 @@ registry entry. Rules behavior follows the repository's pinned SWU v8.0 baseline
 
 ## Release and preview identity transition
 
-These additions originally shipped in runtime/card release **1.2.0**. Current
-card bundles require **1.5.0**; contracts 1.0–1.4 have been retired.
+These additions originally shipped in runtime/card release **1.2.0**. The minimum
+supported [card contract](card-releases.md) is now **1.5**. Contracts 1.0–1.4 are retired.
 Deploy the compatible API/game worker before activating the card bundle.
 Exporting or merging source does not activate a release; follow
 [card releases](card-releases.md) for export, publication and administrator activation.

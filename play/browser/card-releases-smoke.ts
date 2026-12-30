@@ -35,7 +35,8 @@ try {
   await initializeCardBundles(sql);
   original = catalogFor({ versions: await activeCardVersions(sql) });
   const data = structuredClone(original.data);
-  data.version = `1.0.${Date.now()}`;
+  const [major, minor] = data.requiredEngine.split('.');
+  data.version = `${major}.${minor}.${Date.now()}`;
   const marine = data.cards.find(c => c.cardId === 'battlefield-marine')!;
   if (marine.kind === 'unit') marine.power = 9;
   candidate = new CardCatalog(data);

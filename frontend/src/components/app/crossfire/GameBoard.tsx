@@ -169,7 +169,7 @@ export default function GameBoard({
               available.
             </p>
           )}
-          <div className="cf-live-board">
+          <div className="cf-board">
             {/* Only the position resets with the projection epoch. Keep dialogs and drafts mounted. */}
             <div className="cf-log-rail">{gameHeader}</div>
             {abandoned || !state.view ? (

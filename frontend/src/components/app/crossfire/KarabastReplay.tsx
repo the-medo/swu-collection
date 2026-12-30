@@ -5,7 +5,6 @@ import {
   NotebookPen,
   ChevronLeft,
   ChevronRight,
-  MessagesSquare,
   Pause,
   Play,
   SkipBack,
@@ -18,10 +17,9 @@ import { useCardList } from '@/api/lists/useCardList.ts';
 import type { Replay } from '../../../../../shared/karabast/recording.ts';
 import { BoardPosition } from './BoardPosition.tsx';
 import { GameCatalog } from './gameCatalog.ts';
-import { CrossfireLogo } from './CrossfireLogo.tsx';
+import { BoardReviewPanel } from './BoardReviewPanel.tsx';
 import { karabastView, rounds } from './karabastView.ts';
 import './board.css';
-import './replay.css';
 
 export default function KarabastReplay({ id }: { id: string }) {
   const recording = useKarabastReplay(id);
@@ -150,155 +148,147 @@ function Playback({ replay }: { replay: Replay }) {
           <Helmet>
             <title>Karabast replay | SWUBASE</title>
           </Helmet>
-          <header className="cf-header">
-            <div className="flex items-center gap-3">
-              <CrossfireLogo dark className="cf-header-logo h-7 w-12" />
-              <h1 className="cf-wordmark">
-                CROSSFIRE<small>KARABAST</small>
-              </h1>
-              <span className="cf-header-phase">
-                Game {replay.gameNumber} · {replay.format}
-              </span>
-            </div>
-            <div className="cf-header-controls">
-              <span className="whitespace-nowrap text-xs tabular-nums" aria-label="Base health">
-                <span className="text-cyan-200">You {hp('p1')}</span> ·{' '}
-                <span className="text-orange-200">Opp. {hp('p2')}</span> HP
-              </span>
-              <Button
-                className="cf-log-toggle"
-                variant="ghost"
-                size="sm"
-                aria-label="Toggle game log"
-                onClick={() => setLog(!log)}
-              >
-                <MessagesSquare />
-              </Button>
-              <Link to="/statistics/history" className="cf-leave">
-                History
-              </Link>
-            </div>
-          </header>
-          <div className="cf-replay-controls">
-            {showNote && replay.version === 2 && replay.note && (
-              <div className="w-full max-h-24 overflow-auto rounded-md border border-slate-700 bg-slate-900 p-2 text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">
-                {replay.note}
-              </div>
-            )}
-            <div className="cf-replay-transport">
-              {controls.map(({ label, icon: Icon, disabled, click }) => (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  key={label}
-                  aria-label={label}
-                  disabled={disabled}
-                  onClick={click}
-                >
-                  <Icon />
-                </Button>
-              ))}
-            </div>
-            <span className="text-xs tabular-nums">
-              {position + 1} / {end + 1}
-              {elapsed !== null && (
-                <span className="ml-2 text-cyan-200" aria-label="Elapsed time">
-                  {Math.floor(elapsed / 60000)}:
-                  {String(Math.floor(elapsed / 1000) % 60).padStart(2, '0')}
+          <div className="cf-board cf-review-board">
+            <BoardReviewPanel
+              title="Karabast"
+              backTo="/statistics/history"
+              backLabel="History"
+              logOpen={log}
+              toggleLog={() => setLog(!log)}
+              playback={
+                <>
+                  <div className="cf-replay-transport">
+                    {controls.map(({ label, icon: Icon, disabled, click }) => (
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        key={label}
+                        aria-label={label}
+                        disabled={disabled}
+                        onClick={click}
+                      >
+                        <Icon />
+                      </Button>
+                    ))}
+                  </div>
+                  <span className="text-xs tabular-nums">
+                    {position + 1} / {end + 1}
+                    {elapsed !== null && (
+                      <span className="ml-2 text-cyan-200" aria-label="Elapsed time">
+                        {Math.floor(elapsed / 60000)}:
+                        {String(Math.floor(elapsed / 1000) % 60).padStart(2, '0')}
+                      </span>
+                    )}
+                  </span>
+                  <input
+                    className="cf-replay-scrubber"
+                    aria-label="Replay position"
+                    type="range"
+                    min={0}
+                    max={end}
+                    value={position}
+                    onChange={event => seek(Number(event.target.value))}
+                  />
+                </>
+              }
+            >
+              <div className="cf-review-actions">
+                <span className="text-xs text-slate-400">
+                  Game {replay.gameNumber} · {replay.format}
                 </span>
-              )}
-            </span>
-            <input
-              className="cf-replay-scrubber"
-              aria-label="Replay position"
-              type="range"
-              min={0}
-              max={end}
-              value={position}
-              onChange={event => seek(Number(event.target.value))}
-            />
-            <div className="cf-replay-options">
-              {bookmarks.length > 0 && (
+                <span className="whitespace-nowrap text-xs tabular-nums" aria-label="Base health">
+                  <span className="text-cyan-200">You {hp('p1')}</span> ·{' '}
+                  <span className="text-orange-200">Opp. {hp('p2')}</span> HP
+                </span>
+              </div>
+              <div className="cf-replay-options">
+                {bookmarks.length > 0 && (
+                  <select
+                    aria-label="Jump to bookmark"
+                    value={bookmarks.some(b => b.index === position) ? position : ''}
+                    onChange={event => seek(Number(event.target.value))}
+                  >
+                    <option disabled value="">
+                      Bookmarks ({bookmarks.length})
+                    </option>
+                    {bookmarks.map(mark => (
+                      <option key={mark.index} value={mark.index}>
+                        {mark.label}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                {replay.version === 2 && replay.note && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setShowNote(open => !open)}
+                    aria-expanded={showNote}
+                  >
+                    <NotebookPen />
+                    Private note
+                  </Button>
+                )}
+                {replay.version === 2 && (
+                  <label className="cf-replay-follow">
+                    <input
+                      type="checkbox"
+                      checked={timed}
+                      onChange={event => setTimed(event.target.checked)}
+                    />
+                    Recorded timing
+                  </label>
+                )}
                 <select
-                  aria-label="Jump to bookmark"
-                  value={bookmarks.some(b => b.index === position) ? position : ''}
-                  onChange={event => seek(Number(event.target.value))}
+                  aria-label="Jump to round"
+                  value={view.round}
+                  onChange={event => seek(numbers.indexOf(Number(event.target.value)))}
                 >
-                  <option disabled value="">
-                    Bookmarks ({bookmarks.length})
-                  </option>
-                  {bookmarks.map(mark => (
-                    <option key={mark.index} value={mark.index}>
-                      {mark.label}
+                  {[...new Set(numbers)].map(n => (
+                    <option key={n} value={n}>
+                      Round {n}
                     </option>
                   ))}
                 </select>
-              )}
-              {replay.version === 2 && replay.note && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setShowNote(open => !open)}
-                  aria-expanded={showNote}
+                <select
+                  aria-label="Playback speed"
+                  value={speed}
+                  onChange={e => setSpeed(Number(e.target.value))}
                 >
-                  <NotebookPen />
-                  Private note
+                  {[0.5, 1, 2, 4].map(n => (
+                    <option key={n} value={n}>
+                      {n}×
+                    </option>
+                  ))}
+                </select>
+                <Button variant="ghost" onClick={() => setFlip(!flip)}>
+                  Flip board
                 </Button>
+                <span className="text-xs text-cyan-200">
+                  {replay.partial ? 'Partial recording' : 'Private'}
+                </span>
+              </div>
+              {showNote && replay.version === 2 && replay.note && (
+                <div className="w-full max-h-24 overflow-auto rounded-md border border-slate-700 bg-slate-900 p-2 text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">
+                  {replay.note}
+                </div>
               )}
-              {replay.version === 2 && (
-                <label className="cf-replay-follow">
-                  <input
-                    type="checkbox"
-                    checked={timed}
-                    onChange={event => setTimed(event.target.checked)}
-                  />
-                  Recorded timing
-                </label>
-              )}
-              <select
-                aria-label="Jump to round"
-                value={view.round}
-                onChange={event => seek(numbers.indexOf(Number(event.target.value)))}
-              >
-                {[...new Set(numbers)].map(n => (
-                  <option key={n} value={n}>
-                    Round {n}
-                  </option>
-                ))}
-              </select>
-              <select
-                aria-label="Playback speed"
-                value={speed}
-                onChange={e => setSpeed(Number(e.target.value))}
-              >
-                {[0.5, 1, 2, 4].map(n => (
-                  <option key={n} value={n}>
-                    {n}×
-                  </option>
-                ))}
-              </select>
-              <Button variant="ghost" onClick={() => setFlip(!flip)}>
-                Flip board
-              </Button>
-              <span className="text-xs text-cyan-200">
-                {replay.partial ? 'Partial recording' : 'Private'}
-              </span>
-            </div>
+            </BoardReviewPanel>
+            <BoardPosition
+              view={view}
+              seat="p1"
+              bottomSeat={flip ? 'p2' : 'p1'}
+              readOnly
+              readOnlyLabel={
+                position === end
+                  ? { win: 'You won', loss: 'You lost', draw: 'Draw' }[replay.outcome]
+                  : 'Karabast'
+              }
+              pending={false}
+              logOpen={log}
+              closeLog={() => setLog(false)}
+            />
           </div>
-          <BoardPosition
-            view={view}
-            seat="p1"
-            bottomSeat={flip ? 'p2' : 'p1'}
-            readOnly
-            readOnlyLabel={
-              position === end
-                ? { win: 'You won', loss: 'You lost', draw: 'Draw' }[replay.outcome]
-                : 'Karabast'
-            }
-            pending={false}
-            logOpen={log}
-            closeLog={() => setLog(false)}
-          />
         </div>
       </GameCatalog.Provider>
     </MotionConfig>

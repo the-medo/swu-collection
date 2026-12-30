@@ -1,11 +1,38 @@
 # Icons 2027 cards
 
-Crossfire implements all 151 canonical identities in the
+## Official 1.6.0 catalog
+
+The [official catalog](../../server/db/json/card-list.json) and the public
+merged provider agreed on December 30, 2026. All 196 identities with an
+IC27 printing are implemented across 568 printings. The provider had no
+additional active IC27 previews. The [1.6 additions](../../play/cards/release-1.6.ts)
+complete IC27 and TS26. [Conformance tests](../../play/testing/ic27-final.test.ts)
+check both sets and the complete official identity list.
+
+Director Krennic, Architect of Annihilation now discounts a unit with printed
+cost **seven or more** by two. The retained 1.5 bundle preserves the original
+preview restriction of seven or less, original names and the original IDs.
+New decks use the official IDs in the right column. See the
+[preview identity map](../../play/cards/ic27/preview-identities.json) and
+[release instructions](card-releases.md).
+
+| 1.5 preview ID                      | 1.6 official ID                      |
+| ----------------------------------- | ------------------------------------ |
+| `kaydel-connix--keep-going`         | `kaydel-connix--keep-going-`         |
+| `rose--in-the-fight`                | `rose-tico--in-the-fight`            |
+| `dexter-jettster--obi-wannnn`       | `dexter-jettster--obi-wannnn---`     |
+| `red-leader---wait-for-my-signal`   | `red-leader--wait-for-my-signal`     |
+| `enfys-nest--no-more`               | `enfys-nest--no-more-`               |
+| `general-hux--fire-ventral-cannons` | `general-hux--fire-ventral-cannons-` |
+| `millennium-falcon--ya-hoo`         | `millennium-falcon--ya-hoo-`         |
+
+## November 2026 preview snapshot
+
+Crossfire 1.5.0 implemented all 151 canonical identities in the
 [SWUDB IC27 search](https://swudb.com/search/set:IC27?sortorder=preview&sortdir=desc)
 retrieved November 4, 2026. The [printing inventory](../../play/testing/fixtures/ic27-printings.json)
-pins the complete list, including token cards and the currently revealed Prestige
-printing of Cassian Andor, Blending In (587). Coverage applies to this snapshot;
-future reveals still require implementation.
+pins that list, including token cards and the Prestige printing of Cassian
+Andor, Blending In (587). The following notes describe that preview snapshot.
 
 The original [SWUBASE standard catalog](https://swubase.com/cards/sets/ic27?csCategory=all&csVariant=standard)
 provided 83 identities: seven leaders, 71 units and five events, obtained from
@@ -29,7 +56,7 @@ text was checked against his
 [card image](https://images.swubase.com/cards/preview/kanan-jarrus--sometimes-i-hate-being-right-preview-standard-front-1793827646955.webp).
 
 The complete snapshot is included in card release **1.5.0**, requiring engine
-**1.5.0**. State format 109 and browser protocol 41 remain compatible. The current
+**1.5.0**. That release used state format 109 and browser protocol 41. The
 1.5 card contract includes printed-cost equality, own-base HP conditions, private
 optional-play choices, and simultaneous unit/base damage. Contracts 1.0–1.4
 have been retired. Publishing and activation follow

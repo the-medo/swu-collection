@@ -24,8 +24,9 @@ be checked when SKY rules are published.
 
 - **Purge** permanently removes the selected physical card. Osha can choose
   either discard. Purging creates no discard or defeat trigger. Crossfire keeps
-  these already public cards in a read-only record per owner, shown sideways
-  below discard. Players, spectators and replays can inspect either pile.
+  these already public cards in a read-only record per owner. The top card turns
+  sideways behind discard. Its exposed bottom edge and count open the pile.
+  Players, spectators and replay viewers can inspect either owner's pile.
   The source and removed cards have separate references in the game log.
 - **Inherit** pays by purging a matching card from the ability controller's
   discard before resolving the benefit. Leia and Thrawn's Legionnaire say

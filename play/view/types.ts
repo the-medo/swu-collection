@@ -58,6 +58,7 @@ export type VisibleEvent = {
 export type VisibleDecision = {
   presentation?: { title: string; text: string };
   inheritedFrom?: VisibleReference;
+  nameChoices?: [title: string, cardId: string][];
   resourcePlan?: { confirmed: boolean; cards: string[] } | null;
   inspectedCards: { id: string; face: NonNullable<VisibleCard['face']> }[];
   id: string;

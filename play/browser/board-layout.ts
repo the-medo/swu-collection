@@ -45,8 +45,40 @@ export async function checkLayout(
             `${child.classList[0]} outside table at ${Math.round(box.left)},${Math.round(box.top)}–${Math.round(box.right)},${Math.round(box.bottom)}`,
           );
       }
+      for (const rail of element.querySelectorAll('.cf-player-rail')) {
+        const label = rail.querySelector('.cf-rail-label')!.getBoundingClientRect();
+        const supplies = rail.querySelector('.cf-supplies')!.getBoundingClientRect();
+        const resources = rail.querySelector('.cf-resource-row')!.getBoundingClientRect();
+        for (const back of rail.querySelectorAll<HTMLElement>('.cf-hidden-card')) {
+          const box = back.getBoundingClientRect();
+          if (box.left < Math.max(supplies.right, resources.right) || box.right > label.left)
+            issues.push('hidden hand overlaps player controls');
+          if (Math.abs(back.offsetWidth / back.offsetHeight - 5 / 7) > 0.03)
+            issues.push('hidden card lost its portrait shape');
+        }
+      }
       for (const arena of document.querySelectorAll('.cf-arena')) {
         if (getComputedStyle(arena).borderWidth !== '0px') issues.push('arena border');
+        const flag = arena.querySelector('.cf-initiative')?.getBoundingClientRect();
+        if (!flag) continue;
+        for (const token of arena.querySelectorAll('.cf-unit-tokens .cf-card')) {
+          const box = token.getBoundingClientRect();
+          if (box.right > flag.left && box.top < flag.bottom && box.bottom > flag.top)
+            issues.push('initiative covers a unit token');
+        }
+      }
+      for (const card of element.querySelectorAll<HTMLElement>(
+        '.cf-command-slot .cf-card-landscape',
+      )) {
+        const slot = card.closest('.cf-command-slot')!;
+        if (
+          !card.offsetHeight ||
+          card.offsetWidth > slot.clientWidth + 1 ||
+          Math.abs(card.offsetWidth - (card.offsetHeight * 7) / 5) > 1.25
+        )
+          issues.push(
+            `leader or base lost landscape shape at ${card.offsetWidth}×${card.offsetHeight}`,
+          );
       }
       for (const slot of document.querySelectorAll('.cf-base-slot')) {
         const token = slot.querySelector('.cf-force-over-base .cf-card')?.getBoundingClientRect();
@@ -56,8 +88,68 @@ export async function checkLayout(
       }
       const header = document.querySelector<HTMLElement>('.cf-log-rail > .cf-live-header');
       if (mode === 'history') {
-        if (header || document.querySelectorAll('.cf-game .cf-header').length !== 1)
-          issues.push('read-only header');
+        const panel = document.querySelector('.cf-review-panel');
+        if (!panel) return [...issues, 'missing replay or report controls'];
+        if (
+          header ||
+          !panel.querySelector('.cf-review-header') ||
+          document.querySelectorAll('.cf-game .cf-header').length !== 1
+        )
+          issues.push('read-only controls outside the rail');
+        const sidebar = narrow ? panel : panel.querySelector('.cf-review-sidebar')!;
+        const box = sidebar.getBoundingClientRect();
+        const playback = panel.querySelector('.cf-replay-controls');
+        const bar = playback && (narrow ? panel : playback).getBoundingClientRect();
+        if (bar) {
+          if (
+            bar.top !== 0 ||
+            bar.left !== 0 ||
+            Math.abs(bar.right - innerWidth) > 1 ||
+            Math.abs(table.top - bar.bottom) > 1 ||
+            bar.height > 82
+          )
+            issues.push('replay toolbar above table');
+        } else if (table.top !== 0) issues.push('bar above saved position');
+        if (sidebar.scrollWidth > sidebar.clientWidth) issues.push('review controls too wide');
+        if (narrow) {
+          if (
+            !bar &&
+            (Math.abs(box.top - table.bottom) > 1 ||
+              Math.abs(box.bottom - innerHeight) > 1 ||
+              box.height > 82)
+          )
+            issues.push('mobile review strip');
+        } else {
+          const activity = document.querySelector('.cf-log-body')!.getBoundingClientRect();
+          if (box.left < table.right - 1 || box.bottom > activity.top + 1 || activity.height < 150)
+            issues.push('review controls outside the activity column');
+          if (Math.abs(table.bottom - innerHeight) > 1 || Math.abs(box.top - table.top) > 1)
+            issues.push('review table height');
+        }
+        const back = narrow && playback ? ':scope > .cf-leave' : '.cf-review-header a';
+        if (
+          narrow &&
+          playback &&
+          !panel.querySelector(back)?.nextElementSibling?.isSameNode(playback)
+        )
+          issues.push('back link must precede playback');
+        for (const control of panel.querySelectorAll(
+          back +
+            ', .cf-replay-transport button, .cf-replay-scrubber' +
+            (narrow ? ', .cf-review-toggle, .cf-log-toggle' : ''),
+        )) {
+          const rect = control.getBoundingClientRect();
+          const bounds = bar && playback?.contains(control) ? bar : box;
+          if (
+            rect.width < 24 ||
+            rect.height < (control.matches('input') ? 15 : 24) ||
+            rect.left < bounds.left - 1 ||
+            rect.right > bounds.right + 1 ||
+            rect.top < bounds.top - 1 ||
+            rect.bottom > bounds.bottom + 1
+          )
+            issues.push(`${control.getAttribute('aria-label')} clipped`);
+        }
       } else if (!header) issues.push('missing live header');
       else {
         const box = header.getBoundingClientRect();

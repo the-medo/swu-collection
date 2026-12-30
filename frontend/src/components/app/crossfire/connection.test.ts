@@ -439,6 +439,161 @@ async function replayHarness() {
   const seekId = () => JSON.parse(socket.sent.at(-1)!).requestId as string;
   return { ...f, socket, seekId };
 }
+const savedBookmark = (id: string): ServerMessage => ({
+  type: 'bookmark-saved',
+  bookmark: {
+    id,
+    lobbyId: crypto.randomUUID(),
+    position: h(100),
+    branch: h(99),
+    label: 'Earlier position',
+    createdAt: new Date().toISOString(),
+    available: true,
+  },
+});
+test('a late save clears only its own timeout warning', async () => {
+  const { client, socket, timer } = await replayHarness();
+  const id = crypto.randomUUID();
+  expect(client.saveBookmark(id, 'Earlier position')).toBe(true);
+  expect(await timer()).toBe(10_000);
+  expect(client.store.state.notice).toContain('Check your bookmarks');
+  socket.receive(savedBookmark(id));
+  expect(client.store.state.bookmark?.id).toBe(id);
+  expect(client.store.state.notice).toBeNull();
+});
+test('an earlier bookmark cannot end a newer report save or replace its confirmation', async () => {
+  const { client, socket, timer, timers } = await replayHarness();
+  const first = crypto.randomUUID();
+  const report = crypto.randomUUID();
+  expect(client.saveBookmark(first, 'Earlier position')).toBe(true);
+  await timer();
+  expect(client.saveBookmark(report, 'Report', 'Please check this position.')).toBe(true);
+  expect(client.store.state.notice).toBeNull();
+  socket.receive(savedBookmark(first));
+  expect(client.store.state.bookmarkPending).toBe(true);
+  expect(timers.size).toBe(1);
+  socket.receive(savedBookmark(report));
+  expect(client.store.state.bookmarkPending).toBe(false);
+  expect(timers.size).toBe(0);
+  socket.receive(savedBookmark(first));
+  expect(client.store.state.bookmark?.id).toBe(report);
+});
+test('a late save rejection cannot interrupt a newer save, even with an older worker', async () => {
+  for (const tagged of [true, false]) {
+    const { client, socket, timer, timers } = await replayHarness();
+    const first = crypto.randomUUID();
+    const second = crypto.randomUUID();
+    client.saveBookmark(first, 'Earlier position');
+    await timer();
+    client.saveBookmark(second, 'New position');
+    socket.receive({ type: 'error', code: 'conflict', ...(tagged && { commandId: first }) });
+    expect(client.store.state.bookmarkPending).toBe(true);
+    expect(timers.size).toBe(1);
+    socket.receive(savedBookmark(second));
+    expect(client.store.state.bookmark?.id).toBe(second);
+    expect(client.store.state.notice).toBeNull();
+    expect(timers.size).toBe(0);
+  }
+});
+test('a rejected bookmark ends only its own request and preserves the replay controls', async () => {
+  const { client, socket, timers } = await replayHarness();
+  const id = crypto.randomUUID();
+  client.saveBookmark(id, 'Position');
+  socket.receive({ type: 'error', code: 'conflict', commandId: id });
+  expect(client.store.state.bookmarkPending).toBe(false);
+  expect(client.store.state.notice).toContain('save this position');
+  expect(client.store.state.replay?.position).toBe(h(100));
+  expect(timers.size).toBe(0);
+});
+test('a practice retry with the same invitation ID survives the initial rejection', async () => {
+  const { client, socket, timer, timers } = await replayHarness();
+  const id = crypto.randomUUID();
+  client.acceptPractice(id);
+  await timer();
+  client.acceptPractice(id);
+  socket.receive({ type: 'error', code: 'busy', commandId: id });
+  expect(client.store.state.practicePending).toBe(true);
+  expect(client.store.state.notice).toBeNull();
+  expect(timers.size).toBe(1);
+  socket.receive({ type: 'practice-created', id, lobbyId: crypto.randomUUID() });
+  expect(client.store.state.practice?.id).toBe(id);
+  expect(timers.size).toBe(0);
+});
+test('a late practice error cannot replace a newer bookmark warning', async () => {
+  const { client, socket, timer } = await replayHarness();
+  const id = crypto.randomUUID();
+  client.acceptPractice(id);
+  await timer();
+  client.saveBookmark(crypto.randomUUID(), 'New position');
+  await timer();
+  socket.receive({ type: 'error', code: 'busy', commandId: id });
+  expect(client.store.state.notice).toContain('Check your bookmarks');
+});
+test('a late practice confirmation replaces the timeout warning with the new game', async () => {
+  const { client, socket, timer } = await replayHarness();
+  const id = crypto.randomUUID();
+  const lobbyId = crypto.randomUUID();
+  client.acceptPractice(id);
+  expect(client.store.state.practicePending).toBe(true);
+  expect(await timer()).toBe(10_000);
+  expect(client.store.state.practicePending).toBe(false);
+  expect(client.store.state.notice).toContain('Check your invitations');
+  socket.receive({ type: 'practice-created', id, lobbyId });
+  expect(client.store.state.practice).toEqual({ id, lobbyId });
+  expect(client.store.state.notice).toBeNull();
+});
+test('retrying a practice invitation clears the previous failure while awaiting confirmation', async () => {
+  const { client, socket } = await replayHarness();
+  const id = crypto.randomUUID();
+  client.acceptPractice(id);
+  socket.receive({ type: 'error', code: 'busy', commandId: id });
+  expect(client.store.state.notice).toContain('Replay is busy');
+  client.acceptPractice(id);
+  expect(client.store.state.practicePending).toBe(true);
+  expect(client.store.state.notice).toBeNull();
+});
+test('only the current invitation can confirm a practice game', async () => {
+  const { client, socket, timer, timers } = await replayHarness();
+  const first = crypto.randomUUID();
+  const second = crypto.randomUUID();
+  client.acceptPractice(first);
+  await timer();
+  client.acceptPractice(second);
+  socket.receive({ type: 'practice-created', id: first, lobbyId: crypto.randomUUID() });
+  expect(client.store.state.practicePending).toBe(true);
+  expect(timers.size).toBe(1);
+  socket.receive({ type: 'practice-created', id: second, lobbyId: crypto.randomUUID() });
+  expect(client.store.state.practice?.id).toBe(second);
+  expect(client.store.state.practicePending).toBe(false);
+  expect(timers.size).toBe(0);
+});
+test('a late practice confirmation leaves a new bookmark timeout active', async () => {
+  const { client, socket, timer } = await replayHarness();
+  const id = crypto.randomUUID();
+  client.acceptPractice(id);
+  await timer();
+  expect(client.saveBookmark(crypto.randomUUID(), 'New position')).toBe(true);
+  socket.receive({ type: 'practice-created', id, lobbyId: crypto.randomUUID() });
+  expect(client.store.state.bookmarkPending).toBe(true);
+  expect(await timer()).toBe(10_000);
+  expect(client.store.state.bookmarkPending).toBe(false);
+  expect(client.store.state.notice).toContain('Check your bookmarks');
+});
+test('a late bookmark leaves the practice warning active until confirmation or disconnect', async () => {
+  const { client, socket, timer, timers } = await replayHarness();
+  const id = crypto.randomUUID();
+  expect(client.saveBookmark(id, 'Earlier position')).toBe(true);
+  await timer();
+  const request = crypto.randomUUID();
+  client.acceptPractice(request);
+  socket.receive(savedBookmark(id));
+  expect(client.store.state.bookmark?.id).toBe(id);
+  expect(await timer()).toBe(10_000);
+  expect(client.store.state.notice).toContain('Check your invitations');
+  client.acceptPractice(request);
+  client.stop();
+  expect(timers.size).toBe(0);
+});
 test('rapid replay seeks consume obsolete transport deltas without replacing the requested position', async () => {
   const f = await replayHarness();
   expect(f.client.choose(h(3))).toBe(false);

@@ -1,6 +1,7 @@
 import { CrossfireExits } from '../../server/lib/crossfire/exits.ts';
 import { CrossfireChat } from '../../server/lib/crossfire/chat.ts';
 import { CrossfireBookmarks } from '../../server/lib/crossfire/bookmarks.ts';
+import { CrossfirePractice } from '../../server/lib/crossfire/practice.ts';
 import { CrossfireUndo } from '../../server/lib/crossfire/undo.ts';
 import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
@@ -11,6 +12,7 @@ import { CrossfireConnections } from '../../server/lib/crossfire/connections.ts'
 import { PostgresGameStore } from '../storage/postgres.ts';
 import { GameWorker } from '../worker/games.ts';
 import { ReplayService } from '../history/replay-service.ts';
+import { ReplayError } from '../history/cache.ts';
 import { serverMessageSchema } from '../view/parse.ts';
 import { createGameServer } from '../worker/server.ts';
 import { applyViewDelta } from '../view/delta.ts';
@@ -99,6 +101,7 @@ function serve(
   replayService = new ReplayService(url!),
   notifyReport?: Parameters<typeof createGameServer>[9],
   chat = new CrossfireChat(sql),
+  practice?: CrossfirePractice,
 ): Service {
   const worker = new GameWorker(new PostgresGameStore(sql), { idleMs: 0 });
   const service = createGameServer(
@@ -109,7 +112,7 @@ function serve(
     replayService,
     new CrossfireUndo(sql),
     new CrossfireBookmarks(sql),
-    undefined,
+    practice,
     chat,
     notifyReport,
     new CrossfireExits(sql),
@@ -609,6 +612,20 @@ async function connectReplay(address: string, lobby: Awaited<ReturnType<typeof s
   return probe;
 }
 
+test('a busy practice replay identifies the rejected invitation on the sender socket', async () => {
+  class BusyPractice extends CrossfirePractice {
+    override async prepare(): Promise<never> {
+      throw new ReplayError('capacity');
+    }
+  }
+  const lobby = await start();
+  const s = serve({}, undefined, undefined, undefined, new BusyPractice(sql));
+  const review = await connectReplay(s.address, lobby);
+  const id = randomUUID();
+  review.send({ type: 'practice-accept', id });
+  expect(await review.next('error')).toEqual({ type: 'error', code: 'busy', commandId: id });
+});
+
 test('replay sessions preserve live seats, isolate private perspectives and navigate by permitted deltas', async () => {
   const lobby = await start();
   const s = serve();
@@ -770,13 +787,15 @@ test('report submission delivers after commit outside the game queue and preserv
   reporter.send({ ...base, id: randomUUID() });
   await reporter.next('bookmark-saved');
   expect(notified).toEqual([]);
+  const staleId = randomUUID();
   reporter.send({
     ...base,
-    id: randomUUID(),
+    id: staleId,
     revision: base.revision + 100,
     report: 'Stale report',
   });
-  await reporter.next('error');
+  const rejected = await reporter.next('error');
+  expect(rejected).toMatchObject({ commandId: staleId, code: 'conflict' });
   expect(notified).toEqual([]);
   const id = randomUUID();
   try {
