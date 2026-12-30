@@ -458,8 +458,11 @@ try {
     'Leader',
   ]);
   const sets = publicPage.locator('details').filter({ has: publicPage.getByLabel('Subject type') });
-  await expect(sets.getByRole('button').first()).toContainText('Homeworlds');
-  await expect(sets.locator('img').first()).toHaveAttribute('src', /logos\/hmw\.png$/);
+  await expect(sets.getByRole('button').first()).toContainText('Legacy of Skywalker');
+  await expect(sets.getByRole('button', { name: /Homeworlds/ }).locator('img')).toHaveAttribute(
+    'src',
+    /logos\/hmw\.png$/,
+  );
   await publicPage.getByRole('checkbox', { name: 'Twin Suns', exact: true }).check();
   await publicPage.getByRole('checkbox', { name: 'Constructed', exact: true }).check();
   await expect(publicPage.getByRole('checkbox', { name: 'Premier', exact: true })).toBeChecked();

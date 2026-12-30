@@ -98,12 +98,12 @@ describe('preview card payload validation', () => {
     expect(template.preview).toBe(true);
     expect(template.previewStatus).toBe('active');
     expect(template.karabast_id_to_swubase_id).toBe('');
-    expect(template.set).toBe(SwuSet.ASH);
+    expect(template.set).toBe(SwuSet.SKY);
     expect(template.arenas).toContain(SwuArena.GROUND);
-    expect(template.variants['example-card-preview-standard']?.set).toBe(SwuSet.ASH);
-    expect(template.variants['example-card-preview-standard']?.fullSetName).toBe(
-      'Ashes of the Empire',
-    );
+    expect(template.variants['example-card-preview-standard']).toMatchObject({
+      set: SwuSet.SKY,
+      fullSetName: 'Legacy of Skywalker',
+    });
     expect(Object.keys(template.variants)).toContain('example-card-preview-standard');
   });
 });

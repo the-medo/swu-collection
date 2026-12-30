@@ -1,4 +1,4 @@
-import { rotationBlocks, setInfo } from '../lib/swu-resources/set-info.ts';
+import { rotationBlockArray, setInfo } from '../lib/swu-resources/set-info.ts';
 import { SwuSet } from './enums.ts';
 import type { CardDataWithVariants, CardListVariants } from '../lib/swu-resources/types.ts';
 
@@ -110,11 +110,8 @@ export const getDailySnapshotFormatSortOrder = (formatId: number): number => {
 };
 
 // Remove a set here when promoting it from preview to the released formats.
-export const previewSetMap: Partial<Record<SwuSet, true>> = {};
-
-const premierRotationSetMap = {
-  ...rotationBlocks[2].setMap,
-  ...rotationBlocks[3].setMap,
+export const previewSetMap: Partial<Record<SwuSet, true>> = {
+  [SwuSet.SKY]: true,
 };
 
 const withoutPreviewSets = (sets: Partial<Record<SwuSet, true>>) =>
@@ -122,8 +119,18 @@ const withoutPreviewSets = (sets: Partial<Record<SwuSet, true>>) =>
     Object.entries(sets).filter(([set]) => !previewSetMap[set as SwuSet]),
   ) as Partial<Record<SwuSet, true>>;
 
-export const premierSetMap = withoutPreviewSets(premierRotationSetMap);
-const previewPremierSetMap = { ...premierSetMap, ...previewSetMap };
+// Each Premier format uses its latest two blocks. The first preview in a new
+// block rotates the preview format before it rotates released Premier.
+function getPremierSets(includePreviews: boolean) {
+  const [previous, current] = rotationBlockArray
+    .map(block => (includePreviews ? block.setMap : withoutPreviewSets(block.setMap)))
+    .filter(sets => Object.keys(sets).length > 0)
+    .slice(-2);
+  return { ...previous, ...current };
+}
+
+export const premierSetMap = getPremierSets(false);
+const previewPremierSetMap = getPremierSets(true);
 const allSetMap = Object.fromEntries(Object.keys(setInfo).map(set => [set, true])) as Partial<
   Record<SwuSet, true>
 >;
@@ -153,7 +160,7 @@ export const cardFiltersByFormat: Record<string, FilterByFormat> = {
     setMap: eternalSetMap,
   },
   previewPremier: {
-    title: 'Premier + preview',
+    title: 'Next Set Preview - Premier',
     filterCallback: card => hasPrintingInSets(card, previewPremierSetMap),
     setMap: previewPremierSetMap,
   },

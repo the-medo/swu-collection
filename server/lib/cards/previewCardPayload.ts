@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { SwuArena, SwuAspect, SwuRarity, SwuSet } from '../../../types/enums.ts';
-import { setInfo } from '../../../lib/swu-resources/set-info.ts';
+import { setArraySorted, setInfo } from '../../../lib/swu-resources/set-info.ts';
+import { previewSetMap } from '../../../types/Format.ts';
 import { transformToId } from '../../../lib/swu-resources/lib/transformToId.ts';
 import type { CardDataWithVariants, CardListVariants } from '../../../lib/swu-resources/types.ts';
 
@@ -146,6 +147,7 @@ export type PreviewCardPayload = CardDataWithVariants<CardListVariants> & {
 
 export function createPreviewCardPayloadTemplate(): PreviewCardPayload {
   const variantId = 'example-card-preview-standard';
+  const set = setArraySorted.find(code => previewSetMap[code]) ?? setArraySorted[0];
 
   return {
     cardId: '',
@@ -173,7 +175,7 @@ export function createPreviewCardPayloadTemplate(): PreviewCardPayload {
     keywords: [],
     arenas: [SwuArena.GROUND],
     rarity: SwuRarity.COMMON,
-    set: SwuSet.ASH,
+    set,
     preview: true,
     previewStatus: 'active',
     karabast_id: '',
@@ -182,8 +184,8 @@ export function createPreviewCardPayloadTemplate(): PreviewCardPayload {
       [variantId]: {
         variantId,
         swuId: 0,
-        set: SwuSet.ASH,
-        fullSetName: 'Ashes of the Empire',
+        set,
+        fullSetName: setInfo[set].name,
         cardNo: 0,
         baseSet: true,
         hasNonfoil: true,

@@ -29,6 +29,7 @@ export enum SwuSet {
   ASH = 'ash',
   HMW = 'hmw',
   IC27 = 'ic27',
+  SKY = 'sky',
 }
 
 export enum SwuAspect {
