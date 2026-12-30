@@ -55,21 +55,139 @@ The importer reuses existing Melee responses. Explicit history refreshes check t
 
 ## 2. Run the historical lookup on this machine
 
-Build a Bun CLI under `scripts/` with separate inventory, pilot, resume, status and export operations. These operations are proposed. Inventory reads only the verified local worktree database. The fetch worker needs no database credentials, session cookies or production access. Keep its private state outside the checkout under the user's local state directory, with owner-only permissions.
+### Prepare a private queue offline
 
-- **Inventory** — snapshot eligible imported event IDs and decklist GUIDs, deduplicate requests, report missing/ambiguous keys and record the source generation and parser version. Allow date, event and maximum-request limits. Default to an offline count. Skip already completed keys when refreshing the inventory.
-- **Pilot** — start with 100 decklists spread across seasons, including a known rename if available. Compare a small sample with public profiles or event player details through the same limiter. Review mismatches, missing authors, duplicate accounts within one event, response latency and throttling. Stop on contradictory evidence or a changed page layout. Record the measured success rate before expanding.
-- **Collection** — one process lock and one request in flight. Start with a conservative wait of 3 seconds plus 0–1 second of jitter after each response, including retries. Restrict requests to fixed Melee URLs, bound time and response size, and refuse redirects. At 62,174 lookups the average waiting time alone is about **60 hours**. Allow several days with network latency, breaks and retries.
-- **Backoff** — honor `Retry-After` in seconds or HTTP-date form across the entire queue. On 429, wait at least 60 seconds and increase the delay exponentially with jitter. Retry timeouts, 408 and 5xx up to three times with increasing delays. Pause the run on repeated 429s, 401/403, challenge pages or consecutive unexpected responses. Persist the earliest next request time through restarts. Mark 404/410 unavailable for this run. Never speed up to catch up after a pause.
-- **Recovery** — use a local SQLite checkpoint per source key. Commit status, attempt count, retry time, parser version and minimal parsed evidence atomically after each attempt. Run under a local background service so closing a terminal has no effect. On interruption finish or release the active item, then resume only due work. Preserve manual pauses across service restarts. Report counts and estimated remaining time without printing personal data. Keep raw HTML, bios and cookies out of storage.
-- **Gaps** — measure results before a second pass. For missing lists, use event-scoped player details only when a reliable bridge from the original entry exists. For old match-only events, reconcile against unambiguous round and competitor evidence. Defer anything supported only by a nickname, rank or present-day ownership of an old handle. Review the extra request budget separately.
+Run the [local Bun CLI](../scripts/worktree-dev/melee-backfill/cli.ts) from the worktree root on Linux. Use a worktree bootstrapped from the verified public sanitized generation. Inventory checks the worktree path, database identity, dump digest in the setup metadata and Docker ownership labels. It reads event IDs, dates and list references through a read-only PostgreSQL transaction in that container. Other commands need only the local checkpoint and Bun. Do not copy production credentials or supply a Melee cookie.
+
+```bash
+cli=scripts/worktree-dev/melee-backfill/cli.ts
+bun --no-env-file "$cli" inventory
+bun --no-env-file "$cli" inventory --save
+bun --no-env-file "$cli" status
+```
+
+With no arguments the CLI counts candidates only. Inventory accepts inclusive `--from YYYY-MM-DD`, `--to YYYY-MM-DD`, `--event ID` and `--limit N` filters. It checks uniqueness across all imported events first. Each saved candidate has one Melee event ID and a unique decklist GUID. Ambiguous events, duplicate or missing lists and match-only events stay out of the queue. Rerunning `inventory --save` after completion replaces the selection while retaining outcomes for previously seen keys. Newly imported lists can be added this way. An interrupted run must be resumed first.
+
+Private state lives under `${XDG_STATE_HOME:-$HOME/.local/state}/swubase/melee-backfill/`. Use the same state directory for all commands. Keep it outside checkouts, restrict it to the owner and never publish it. The SQLite database contains identifiers and observed handles. It stores no HTML, bios, cookies or SWUBase user IDs.
+
+### Collect by tournament and current username
+
+Use the standings workflow for the historical run. It reads public Melee pages without credentials. A single worker waits **1–1.25 seconds after each response**, including retries. It preserves any longer `Retry-After` delay, backs off at least a minute on 429 and pauses on a second 429 before ten consecutive successes. It allows up to three retries on transient failures and stops on sustained errors, access denials, redirects, parser changes or contradictions. Each request has a 20 second timeout and a 2 MB response limit.
+
+First run the small live check. It uses two events near opposite ends of the inventory, preferring events with 40–150 eligible lists. It cross-checks up to five player detail responses against public profiles. The command can adopt a saved inventory or a paused decklist pilot with no existing GUIDs or conflicts. Once selected, the standings workflow locks that snapshot against replacement. A separate inventory needs a separate private state directory.
+
+```bash
+bun --no-env-file "$cli" standings --check
+bun --no-env-file "$cli" status
+```
+
+Look for `check-passed`, the expected profile count, complete sample list coverage and no unresolved conflicts before launching the full collection. Use `--limit N` to cap HTTP attempts in either command that fetches standings. Repeat the same command after a cap or interruption. The service below starts or resumes full collection from the saved checkpoint. It exits on a safety stop and never automatically resumes.
+
+```bash
+bun_bin=$(bun --no-env-file -e 'console.log(process.execPath)')
+systemd-run --user --collect --unit=swubase-melee-backfill --working-directory="$PWD" \
+  --property=UMask=0077 --property=TimeoutStopSec=45 \
+  --property="UnsetEnvironment=TOURNAMENT_COOKIE TOURNAMENT_ORIGIN" \
+  --setenv="XDG_STATE_HOME=${XDG_STATE_HOME:-$HOME/.local/state}" \
+  "$bun_bin" --no-env-file "$cli" standings
+bun --no-env-file "$cli" status
+```
+
+Use `systemctl --user stop swubase-melee-backfill` to finish the active request and pause. Check `systemctl --user is-active swubase-melee-backfill` and CLI status before restarting. A killed worker can leave the reason as `running`. The process lock releases when it exits. Keep the worktree and development host available until collection finishes. Review the stop reason before resuming. Never bypass an access block.
+
+An access refusal or challenge stops the whole worker and holds that job. Resolve the cause before continuing. After investigation, a normal restart leaves held jobs aside. Use `bun --no-env-file "$cli" requeue --reason REASON` offline to requeue the held jobs matching a reason in `status`, then repeat `standings --check` for an unfinished sample or `standings` for the full run. Events restart at their round selector. The cooldown survives. This command cannot release identity conflicts.
+
+The worker processes event pages before the remaining account lookups. Each eligible link needs the exact event, round and list GUID, one player, and a matching event-scoped player ID. The worker groups fresh usernames case-insensitively within the run and checks one entrant's player details per group, including the username, list and account GUID. It keeps older tournament labels unchanged. A stored name or a placement cannot establish ownership or a persistent link.
+
+Compare `sampleExpected` with `sampleLinked` during the check. For events processed so far, `expected` counts eligible lists, `linked` counts exact matches, and `missing` includes unmatched lists and held events. `partialEvents` counts events with some missing lists and at least one match. `accounts` counts successful individual lookups. `resolved` includes other appearances grouped with those accounts, which require separate review. The number of distinct usernames and the remaining time estimate become meaningful after all events have been scanned. Check held jobs, missing links and contradictions before using the results.
+
+### Export for offline review
+
+After completion, use `bun --no-env-file "$cli" export`. Each export writes `evidence.jsonl` and `manifest.json` into a new private subdirectory. Version 2 distinguishes directly verified `player-details` rows from `standings-username` candidates. Candidates carry `requiresReview: true`, the directly verified list reference and both observation times. Handle reuse or changes during collection can invalidate these associations. Keep them out of automatic production writes. Held jobs and incomplete events are excluded. Verify scope, totals, format and SHA-256 before any transfer. The CLI has no production import operation.
+
+### Original single-list workflow
+
+For a separate inventory, `pilot`, `run` and `resume` still use one request per list plus any profile checks, with the same pacing and safety stops. `requeue --state unresolved` (or `failed` or `unavailable`) applies only to that workflow. Its version 1 export contains direct decklist evidence. Use `bun --no-env-file test scripts/worktree-dev/melee-backfill/backfill.test.ts` for offline regression checks.
 
 ## 3. Rehearse, then import into production
 
-1. **Export minimal evidence.** Produce a private, versioned JSONL file and manifest with run ID, source generation, parser version, counts and SHA-256. Each first-pass row carries the external Melee tournament ID, decklist GUID, account GUID, source, observation time and observed username if available. Keep any later entrant-based records in a separately validated format. Exclude local database IDs, SWUBase users, verification data, raw responses and unrelated tournament data.
-2. **Rehearse offline.** Use the same strictly validated importer locally and in production. Default to a read-only dry run. Validate the entire file, trusted checksum and uniqueness before writing. Resolve the current target by Melee tournament ID plus decklist GUID. Compare the target's stored tournament label with fresh observations without changing the label. Report new links, identical links, missing or changed rows, duplicates, conflicts and skipped active imports. Reconcile totals. Test a second application with zero changes, interruption/resume and batch rollback.
-3. **Apply separately after review.** Confirm the intended production target, deployed schema, recovery point and reviewed manifest. Transfer only the private artifact through the existing private connection. Repeat the dry run against current rows, review differences from the local rehearsal and start with a small canary. Require explicit apply mode bound to the reviewed checksum. Use short transactions per event with row locks and a fresh check for concurrent imports or changed keys. Never overwrite newer, conflicting or ambiguous links. Persist a batch journal of accepted changes. No Melee calls, full tournament reimports, screenshots, notifications or account linking during this operation.
-4. **Verify and recover.** Compare coverage, rejected rows and unchanged original results. Check sampled histories, account isolation and a repeat dry run. Revert only changes still owned by the batch, preserving later evidence, existing players and unrelated links. Send divergent rows to review. Retain the private artifact through verification and the rollback window, then remove it and the local checkpoints. Reconcile new events since the snapshot against normal capture.
+### Local evidence review
+
+Keep the original private standings export unchanged. Save the SHA-256 printed at export time separately. The verifier takes an export directory name inside the private state directory and checks the entire JSONL file against that digest before opening the worktree database. It checks row shape, provenance, uniqueness within events and the direct reference behind each grouped appearance.
+
+Use the [review bundle builder](../scripts/worktree-dev/melee-backfill/reviewBundle.ts) for independently checked additions. It accepts fresh standings and event-scoped player details. A detail check must contain the exact list, entrant, matching username and account GUID. Check the tournament and round when collecting standings. If final standings are empty, use the most recent nonempty earlier round. Where a standing has no list, require the event entrant's own details to contain an eligible list from that event. A label or rank can help select a record to inspect but cannot support a link. Keep contradictory cases separate until corroborated.
+
+The version 3 review bundle records the original digest and permits multiple independently verified appearances per account. Both versions keep `standings-username` rows under review. Verifying one of those rows does not promote other rows in its group.
+
+### Local rehearsal
+
+Run these commands from the worktree that supplied the sanitized snapshot. Set `bundle` to the private export directory name and `digest` to the independently retained SHA-256. Only the matching worktree's labelled local PostgreSQL container is supported.
+
+```bash
+tool=scripts/worktree-dev/melee-backfill/rehearse.ts
+bun --no-env-file "$tool" --export "$bundle" --sha256 "$digest"
+bun --no-env-file "$tool" --export "$bundle" --sha256 "$digest" --rehearse
+```
+
+By default the tool stages data in temporary tables and reads the target tables in a read-only transaction. Check the counts for missing or changed keys, duplicates, active imports, conflicts and rows needing review. A label difference is informative only. Existing appearances that match the event, entrant and deck but have no account are reported as `unresolved-existing` and left alone.
+
+The optional rehearsal exercises the real identity constraints inside a transaction, starts with one event, processes the rest, checks a repeat application and rolls back. Only new direct links are eligible. Original labels, accounts and tournament results stay unchanged. There is no commit or production option.
+
+Run the classification and rollback regression tests on a migrated worktree with `SWUBASE_MELEE_DB_TEST=1 bun --no-env-file test scripts/worktree-dev/melee-backfill/rehearsal*.test.ts`. The database test uses temporary tables and synthetic identities.
+
+### Offline importer and recovery
+
+The [operator CLI](../scripts/melee-backfill/import.ts) reads the reviewed version 3 bundle and uses the existing PostgreSQL connection. It never calls Melee or runs a tournament import. Only new, direct player-detail evidence can be inserted. The grouped rows remain review candidates, even when other appearances from that account passed spot checks. To verify more appearances, collect exact evidence and review a new file separately.
+
+**Before a production run**
+
+1. Deploy the [development-data sanitizer](../scripts/remote-dev/sql/001-core-data.sql) separately and verify journal and identity rows are removed from contributor dumps. Apply migration `0105_melee_backfill_journal` through the usual deployment process. The migration creates an empty journal.
+2. Confirm the application release, intended database, backup and recovery point. Use a single direct database session with temporary table permissions. A transaction-pooling proxy cannot preserve this session's lock and staging tables. Avoid overlapping manual reimports and maintenance.
+3. Transfer just the export directory containing `manifest.json` and `evidence.jsonl` over the private connection. Put it under `${XDG_STATE_HOME:-$HOME/.local/state}/swubase/melee-backfill/` outside the checkout. The operator must own the base and export directories (0700) and both files (0600). Keep the reviewed SHA-256 separately. Leave the local collection databases on the development machine.
+4. Run from the deployed repository root with its configured `DATABASE_URL` already in the environment. The URL must explicitly name the host, user and database. Only the optional `sslmode` query parameter is accepted. Set `target` independently to the expected `HOST:PORT/DATABASE`, `bundle` to the export directory name and `digest` to the retained SHA-256. Do not put credentials on the command line.
+
+**Preview and apply**
+
+Use `--env-file=/dev/null` with the deployment image's Bun 1.2.19 to keep checkout environment files out of this command.
+
+```bash
+run_melee_import() {
+  bun --env-file=/dev/null scripts/melee-backfill/import.ts \
+    --target "$target" --export "$bundle" --sha256 "$digest" "$@"
+}
+run_melee_import
+```
+
+The preview validates the entire file before connecting. It stages evidence in session-local tables and reads the target in a read-only transaction. Compare `records`, `direct`, `requiresReview`, `outcomes`, `labelDifferences` and `eligible` against the local rehearsal. Investigate unexpected changes, conflicts and active jobs. The journal tracks previously accepted rows even after a tournament clear. Only `eligible` counts fresh inserts.
+
+On separate approval for production writes, take the operation-specific confirmation from the reviewed preview. Each value binds the action to the digest, target and direct rows. It is a stale-plan check. It conveys no database permissions.
+
+```bash
+run_melee_import --canary --confirm "$canary_plan"
+run_melee_import
+```
+
+The canary commits one event with at most 25 eligible entries. Check the inserted count and sampled histories, preserved labels, unchanged results and connection isolation. Check that the journal has no protected rows. Use the new preview's `approvals.apply` only after reviewing the canary.
+
+```bash
+run_melee_import --apply --confirm "$apply_plan"
+run_melee_import
+```
+
+Each event holds row locks, checks for active jobs and reclassifies the current targets. The importer commits the new appearances, observations, deck associations and journal entries together. It leaves tournament rows and account connections alone. Check that the final preview has zero eligible entries or review any newly eligible events. A fresh preview is required after a timeout, interruption or changed plan. Earlier events may already be committed. Only unjournaled eligible rows can resume. If a previously written row has changed or rollback has begun, automatic continuation is disabled.
+
+**Recovery**
+
+Use the same file, target and verified checksum. Review a new preview and the backup before authorizing recovery. Use `approvals.rollback` to undo **all recoverable rows from that file**, including the canary.
+
+```bash
+run_melee_import --rollback --confirm "$rollback_plan"
+run_melee_import
+```
+
+Recovery checks the original keys, account, label, observations, links and PostgreSQL row versions. A later update, additional observation or match, changed target, missing row or active import can protect a receipt. Review `journal.protected` manually. Restoring a dump can change row versions and prevent automatic recovery. Newly created players are removed only while unchanged, unreferenced and unconnected. Previously existing players stay intact. Review a fresh preview to resume interrupted recovery. Retain the artifact throughout the recovery window. The journal stores line numbers, the digest, internal IDs and transaction metadata so a cleared or reverted row cannot be recreated from the same file.
+
+Run the committed-restart and recovery fixtures only on a migrated local worktree using `SWUBASE_MELEE_DB_TEST=1 bun --env-file=.env.worktree test scripts/melee-backfill/*.test.ts`. They use a temporary isolated schema in the labelled worktree database.
 
 ## 4. Show the history on SWUBase
 
