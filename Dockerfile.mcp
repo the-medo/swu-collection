@@ -29,7 +29,7 @@ COPY server/lib/user-files ./server/lib/user-files
 COPY server/lib/canvases/backgrounds.ts server/lib/canvases/shareStorage.ts server/lib/canvases/recoverPrintings.ts ./server/lib/canvases/
 COPY server/auth/accountRestriction.ts ./server/auth/accountRestriction.ts
 COPY server/db/schema ./server/db/schema
-COPY server/db/lists.ts ./server/db/lists.ts
+COPY server/db/lists.ts server/db/searchText.ts ./server/db/
 COPY server/db/json ./server/db/json
 EXPOSE 3210
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s CMD bun -e 'fetch("http://127.0.0.1:" + process.env.MCP_PORT + "/health").then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))'

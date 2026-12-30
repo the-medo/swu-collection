@@ -8,8 +8,7 @@ on:
       - 'Dockerfile.mcp*'
       - 'shared/**'
       - 'server/**'
-      - 'lib/swu-resources/types.ts'
-      - 'lib/swu-resources/set-info.ts'
+      - 'lib/**'
       - 'types/**'
       - 'frontend/src/lib/mcpPrivacy*'
       - 'frontend/src/components/app/canvas/CanvasScene.tsx'
@@ -43,3 +42,5 @@ jobs:
           bun-version: '1.4.2'
       - run: bun ci
       - run: bun run mcp:check
+      - name: Build MCP image and smoke-test runtime imports
+        run: docker build -f Dockerfile.mcp -t swubase-mcp:ci .
