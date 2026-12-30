@@ -466,6 +466,60 @@ signal.pause()
             with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
                 options([*base, *flags])
 
+    def test_multi_gpu_cloud_shards_actors_across_servers_and_aggregates_stats(self):
+        base = ["--cloud", "--run", "unit", "--initial", "start", "--validation-run", "smoke",
+                "--workers", "116"]
+        league = league_for([dict(name="start", pin="pin0")], 1)
+        clean_env = {k: v for k, v in os.environ.items() if k != "CUDA_VISIBLE_DEVICES"}
+        with (TemporaryDirectory() as tmp, patch.object(iterate, "STORE", Path(tmp)),
+              patch.dict(os.environ, clean_env, clear=True),
+              patch.object(torch.cuda, "device_count", return_value=4),
+              redirect_stdout(StringIO())):
+            job = iterate.Iteration(options(base))
+            self.assertEqual(job.server_count(), 4)
+            self.assertEqual(iterate.Iteration(options([*base, "--games", "100", "--chunk", "64"])).server_count(), 2)
+            with patch.dict(os.environ, {"CUDA_VISIBLE_DEVICES": "4,5,6,7"}):
+                self.assertEqual(job.server_devices(), ["4", "5", "6", "7"])
+            envs = []
+            procs = []
+            def fake_launch(command, output, lock, env=None):
+                idx = len(procs)
+                envs.append(env)
+                p = Mock()
+                p.stdout = StringIO(json.dumps(dict(device="cuda", port=9000+idx, members=["pin0"])) + "\n")
+                p.poll.return_value = None
+                procs.append(p)
+                return p
+            statuses = {}
+            for p in range(9000, 9004):
+                statuses[p] = iter([
+                    dict(members=[dict(checkpoint="pin0", largest=8, requests=1, batches=1, rows=10, errors=0)]),
+                    dict(members=[dict(checkpoint="pin0", largest=64, requests=11, batches=6, rows=110, errors=0)]),
+                ])
+            run_calls = []
+            def fake_run(*command, output=False):
+                run_calls.append(command)
+                if command[0] == "actor":
+                    return dict(checkpoint="pin0", positions=256, maxAbs=1e-6, invariant=True)
+                return None
+            record = dict(run="unit-g001", league=league)
+            with (patch.object(iterate, "launch", side_effect=fake_launch),
+                  patch.object(iterate, "terminate") as stop,
+                  patch.object(select, "select", return_value=([True], [], [])),
+                  patch.object(iterate, "status", side_effect=lambda port: next(statuses[port])),
+                  patch.object(job, "run", side_effect=fake_run),
+                  patch.object(job, "save")):
+                job.generate(record, 42)
+            self.assertEqual([e["CUDA_VISIBLE_DEVICES"] for e in envs], ["0", "1", "2", "3"])
+            self.assertEqual(stop.call_count, 4)
+            self.assertEqual([c for c in run_calls if c[0] == "actor"],
+                             [("actor", "start", p) for p in range(9000, 9004)])
+            gen = [c for c in run_calls if c[0] == "generate"][0]
+            self.assertEqual(gen[gen.index("--port")+1], "9000,9001,9002,9003")
+            self.assertEqual(record["actor"]["preflight"]["servers"], 4)
+            self.assertEqual(record["actor"]["stats"],
+                             [dict(checkpoint="pin0", largest=64, requests=40, batches=20, rows=400)])
+
 
 if __name__ == "__main__":
     unittest.main()

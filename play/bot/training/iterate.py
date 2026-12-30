@@ -208,11 +208,11 @@ def terminate(proc):
         proc.wait()
 
 
-def launch(command, output, lock):
+def launch(command, output, lock, env=None):
     return subprocess.Popen(
         [sys.executable, "-S", HERE/"supervise.py", str(os.getpid()), *command],
         cwd=ROOT, start_new_session=True, pass_fds=(lock,) if lock is not None else (),
-        text=True, stdout=subprocess.PIPE if output else None)
+        env=env, text=True, stdout=subprocess.PIPE if output else None)
 
 
 def status(port):
@@ -321,6 +321,19 @@ class Iteration:
         finally:
             terminate(proc)
 
+    def server_devices(self):
+        if self.device != "cuda" or not self.args.cloud:
+            return []
+        gpus = max(1, torch.cuda.device_count())
+        visible = ([x.strip() for x in os.environ["CUDA_VISIBLE_DEVICES"].split(",") if x.strip()]
+                   if os.environ.get("CUDA_VISIBLE_DEVICES") else [str(i) for i in range(gpus)])
+        chunks = math.ceil(self.args.games / self.args.chunk)
+        count = min(gpus, len(visible), max(1, self.args.workers // 16), max(1, chunks))
+        return visible[:count]
+
+    def server_count(self):
+        return max(1, len(self.server_devices()))
+
     @contextmanager
     def server(self, league):
         members = [league["current"], *league["past"]]
@@ -328,19 +341,29 @@ class Iteration:
                    "--batch", "64", "--wait-ms", ".25" if self.args.smoke else "2"]
         for item in members[1:]:
             command.extend(["--member", item["name"]])
-        proc = launch(command, True, self.lock)
+        devices = self.server_devices()
+        count = max(1, len(devices))
+        procs, ports = [], []
         try:
-            if not select.select([proc.stdout], [], [], min(90, self.remaining() or 90))[0]:
-                raise TimeoutError("Actor server did not start")
-            ready = json.loads(proc.stdout.readline())
-            if ready["members"] != [m["pin"] for m in members] or ready["device"] != self.device:
-                raise ValueError("Unexpected actor checkpoint or device")
-            yield ready["port"]
-            if proc.poll() is not None:
+            for index in range(count):
+                env = {**os.environ, "CUDA_VISIBLE_DEVICES": devices[index]} if count > 1 else None
+                proc = launch(command, True, self.lock, env=env)
+                procs.append(proc)
+            for proc in procs:
+                if not select.select([proc.stdout], [], [], min(90, self.remaining() or 90))[0]:
+                    raise TimeoutError("Actor server did not start")
+                ready = json.loads(proc.stdout.readline())
+                if ready["members"] != [m["pin"] for m in members] or ready["device"] != self.device:
+                    raise ValueError("Unexpected actor checkpoint or device")
+                ports.append(ready["port"])
+            yield ports
+            if any(proc.poll() is not None for proc in procs):
                 raise RuntimeError("Actor server exited during generation")
         finally:
-            terminate(proc)
-            proc.stdout.close()
+            for proc in procs:
+                terminate(proc)
+                if proc.stdout:
+                    proc.stdout.close()
 
     def generate(self, record, seed):
         args, league, run = self.args, record["league"], record["run"]
@@ -353,20 +376,34 @@ class Iteration:
                    "--ast-only", "--league", json.dumps(league, separators=(",", ":")), *self.flags]
         if (root/"run.json").exists():
             command.append("--resume")
-        with self.server(league) as port:
-            preflight = self.run("actor", league["current"]["name"], port, output=True)
-            if (not preflight["invariant"] or preflight["checkpoint"] != league["current"]["pin"]
-                    or not 0 <= preflight["maxAbs"] < 1e-4):
-                raise ValueError("Failed actor preflight")
-            before = status(port)
-            self.run(*command, "--port", port)
-            after = status(port)
-            stats = []
-            for first, last in zip(before["members"], after["members"], strict=True):
-                if last["errors"] or first["checkpoint"] != last["checkpoint"]:
-                    raise ValueError("Actor error or changed model")
-                stats.append(dict(checkpoint=last["checkpoint"], largest=last["largest"],
-                                  **{k: last[k]-first[k] for k in ("requests", "batches", "rows")}))
+        with self.server(league) as ports:
+            preflights = []
+            for port in ports:
+                check = self.run("actor", league["current"]["name"], port, output=True)
+                if (not check["invariant"] or check["checkpoint"] != league["current"]["pin"]
+                        or not 0 <= check["maxAbs"] < 1e-4):
+                    raise ValueError("Failed actor preflight")
+                preflights.append(check)
+            preflight = dict(checkpoint=preflights[0]["checkpoint"], positions=preflights[0]["positions"],
+                             maxAbs=max(p["maxAbs"] for p in preflights), invariant=True,
+                             servers=len(ports))
+            before = [status(port) for port in ports]
+            self.run(*command, "--port", ",".join(map(str, ports)))
+            after = [status(port) for port in ports]
+            totals = {}
+            for s_before, s_after in zip(before, after, strict=True):
+                for first, last in zip(s_before["members"], s_after["members"], strict=True):
+                    if last["errors"] or first["checkpoint"] != last["checkpoint"]:
+                        raise ValueError("Actor error or changed model")
+                    pin = last["checkpoint"]
+                    entry = totals.setdefault(pin, dict(checkpoint=pin, largest=0,
+                                                        requests=0, batches=0, rows=0))
+                    entry["largest"] = max(entry["largest"], last["largest"])
+                    for k in ("requests", "batches", "rows"):
+                        entry[k] += last[k] - first[k]
+                if "--resume" not in command and s_after["members"][0]["rows"] - s_before["members"][0]["rows"] <= 0:
+                    raise ValueError("Unused inference server")
+            stats = list(totals.values())
             if "--resume" not in command and stats[0]["rows"] <= 0:
                 raise ValueError("Unused inference server")
         record["actor"] = dict(preflight=preflight, stats=stats, resumed="--resume" in command)

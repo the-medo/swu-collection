@@ -293,7 +293,8 @@ async function run() {
   const cloud = !!v.cloud,
     disk = Number(v['disk-gb']),
     limit = quota(cloud, disk);
-  const port = Number(v.port);
+  const portText = v.port ?? '';
+  const ports = /^\d+(,\d+)*$/.test(portText) ? portText.split(',').map(Number) : [];
   const train = Number(v.train),
     validation = league ? 0 : Number(v.validation),
     seed = Number(v.seed),
@@ -304,9 +305,10 @@ async function run() {
     (league &&
       (!v['ast-only'] ||
         v['exclude-failed'] !== undefined ||
-        !Number.isSafeInteger(port) ||
-        port < 1 ||
-        port > 65535)) ||
+        !ports.length ||
+        ports.length > workers ||
+        new Set(ports).size !== ports.length ||
+        ports.some(p => !Number.isSafeInteger(p) || p < 1 || p > 65535))) ||
     (v.smoke && (!league || cloud || train > 30)) ||
     (v['exclude-failed'] !== undefined &&
       (!v.resume || !/^\d+(,\d+)*$/.test(v['exclude-failed']))) ||
@@ -412,7 +414,7 @@ async function run() {
         text,
         cloud,
         disk,
-        expert: league ? { seed, port, league } : undefined,
+        expert: league ? { seed, port: ports[worker % ports.length]!, league } : undefined,
       }),
     );
     const stop = join(dir, 'STOP');
