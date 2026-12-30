@@ -68,7 +68,7 @@ function setup(id: string, userId: string) {
         amount: 1,
         language: 'EN',
         condition: 1,
-        note: null,
+        note: '',
         ...overrides,
       }),
     });
@@ -137,6 +137,26 @@ bulkTest(
         note: 'keep',
       });
     }),
+);
+
+bulkTest('bulk quantity changes only replace an existing note when given text', () =>
+  withList(async ({ change, rows }) => {
+    const filters = { sets: ['jtl'], variants: ['Hyperspace FOIL'] };
+    const vader = async () =>
+      (await rows()).find(row => row.cardId === 'darth-vader--scourge-of-squadrons');
+    await change({ ...filters, amount: 2, note: 'keep' });
+    for (const note of ['', null, '   ']) {
+      await change({ ...filters, amount: 1, note });
+      expect(await vader()).toMatchObject({ amount: 3, note: 'keep' });
+      await change({ ...filters, amount: -1, note });
+      expect(await vader()).toMatchObject({ amount: 2, note: 'keep' });
+    }
+
+    await change({ ...filters, amount: 1, note: 'reserved' });
+    expect(await vader()).toMatchObject({ amount: 3, note: 'reserved' });
+    await change({ ...filters, amount: -1, note: 'available' });
+    expect(await vader()).toMatchObject({ amount: 2, note: 'available' });
+  }),
 );
 
 bulkTest('invalid, unowned and empty bulk requests leave the list untouched', () =>

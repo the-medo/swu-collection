@@ -38,7 +38,9 @@ export async function changeBulkCollectionCards(
   userId: string,
   data: ZCollectionBulkInsertRequest,
 ) {
-  const { amount, condition, language, note } = data;
+  const { amount, condition, language } = data;
+  // A blank Bulk note means leave each existing card's note unchanged.
+  const note = data.note?.trim() ? data.note : undefined;
   return db.transaction(async tx => {
     const [owned] = await tx
       .select({ id: collection.id })
@@ -74,7 +76,7 @@ export async function changeBulkCollectionCards(
               collectionCard.condition,
               collectionCard.language,
             ],
-            set: { amount: sql`${collectionCard.amount} + ${amount}`, note: note ?? undefined },
+            set: { amount: sql`${collectionCard.amount} + ${amount}`, note },
           });
         changed += added.count;
       } else if (amount < 0) {
@@ -102,7 +104,7 @@ export async function changeBulkCollectionCards(
           .update(collectionCard)
           .set({
             amount: sql`greatest(0, ${collectionCard.amount} + ${amount})`,
-            note: note ?? undefined,
+            note,
           })
           .where(matching);
         changed += reduced.count;
