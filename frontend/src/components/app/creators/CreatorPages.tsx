@@ -31,7 +31,7 @@ export function CreatorDirectory({
 }) {
   const { q = '', page, language = '' } = search;
   const tags = normalizeTagIds(search.tags?.split(',').filter(Boolean) ?? []);
-  const returnTo = useCreatorReturnTo();
+  const returnTo = useCreatorReturnTo('profile');
   const query = useHubQuery(
     creatorKeys.directory(q, page, language, tags),
     () => hubApi.creators(q, page, language || undefined, tags.join(',') || undefined),

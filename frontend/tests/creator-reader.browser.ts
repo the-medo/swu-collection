@@ -232,6 +232,36 @@ try {
     )
     .toBeLessThan(80);
 
+  // Publisher links on a creator's own cards must not wrap the profile in itself.
+  const resultsUrl = page.url();
+  await discoveryCards.first().getByRole('link', { name: profile.name, exact: true }).click();
+  const publisher = cards.first().getByRole('link', { name: profile.name, exact: true });
+  const profileHref = `/creators/${profile.slug}?returnTo=${encodeURIComponent('/content?page=2')}`;
+  await expect(publisher).toHaveAttribute('href', profileHref);
+  await tabs.getByRole('link', { name: 'Articles (48)', exact: true }).click();
+  await expect(publisher).toHaveAttribute('href', profileHref);
+  const articlesUrl = page.url();
+  await cards.first().locator('h3 a').click();
+  const backToResults = page.getByRole('link', { name: '← Back to results', exact: true });
+  await expect(backToResults).toBeVisible();
+  const articleUrl = page.url();
+  const oldLink = new URL(articleUrl);
+  oldLink.searchParams.set(
+    'returnTo',
+    `/creators/${profile.slug}/articles?returnTo=${encodeURIComponent(profileHref)}`,
+  );
+  await page.goto(oldLink.href);
+  await expect(page).toHaveURL(articleUrl);
+  await page.reload();
+  await backToResults.click();
+  await expect(page).toHaveURL(articlesUrl);
+  await backToResults.click();
+  await expect(page).toHaveURL(resultsUrl);
+  await page.goBack();
+  await expect(page).toHaveURL(articlesUrl);
+  await page.goForward();
+  await expect(page).toHaveURL(resultsUrl);
+
   await page.goto(`${server.url}creators?q=Reader&language=en`);
   const directoryLinks = page.getByRole('link', { name: 'Explore creator', exact: true });
   await directoryLinks.nth(8).scrollIntoViewIfNeeded();

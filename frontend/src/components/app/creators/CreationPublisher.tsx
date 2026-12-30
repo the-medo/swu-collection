@@ -14,7 +14,7 @@ export function CreationPublisher({
   avatar?: boolean;
   compact?: boolean;
 }) {
-  const returnTo = useCreatorReturnTo();
+  const returnTo = useCreatorReturnTo('profile');
   const identity = creation.creator ?? creation.author;
   if (!identity) return <span>Deleted user</span>;
   const content = (

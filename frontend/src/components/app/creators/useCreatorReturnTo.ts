@@ -1,6 +1,7 @@
 import { useLocation } from '@tanstack/react-router';
-import { creatorReturnToSchema } from './creatorNavigationSearch.ts';
+import { creatorResultsReturnToSchema, creatorReturnToSchema } from './creatorNavigationSearch.ts';
 
-export function useCreatorReturnTo() {
-  return useLocation({ select: location => creatorReturnToSchema.parse(location.href) });
+export function useCreatorReturnTo(target: 'profile' | 'publication') {
+  const schema = target === 'profile' ? creatorResultsReturnToSchema : creatorReturnToSchema;
+  return useLocation({ select: location => schema.parse(location.href) });
 }
