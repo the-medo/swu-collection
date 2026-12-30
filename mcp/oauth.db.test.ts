@@ -117,7 +117,11 @@ async function tokenRequest(body: Record<string, string>) {
     body: new URLSearchParams(body),
   });
 }
-async function authorizationQuery(withSession: boolean, resources = [resource]) {
+async function authorizationQuery(
+  withSession: boolean,
+  resources = [resource],
+  scope = requestedScopes,
+) {
   const verifier =
     crypto.randomUUID().replaceAll('-', '') + crypto.randomUUID().replaceAll('-', '');
   const challenge = Buffer.from(
@@ -127,7 +131,7 @@ async function authorizationQuery(withSession: boolean, resources = [resource]) 
     response_type: 'code',
     client_id: clientId,
     redirect_uri: 'http://127.0.0.1:8391/callback',
-    scope: requestedScopes,
+    scope,
     code_challenge: challenge,
     code_challenge_method: 'S256',
     state: 'fixture-state',
@@ -376,6 +380,38 @@ afterAll(async () => {
     }
   }
 });
+
+test.skipIf(!enabled)(
+  'an older client can still request deck access but needs a new registration for new scopes',
+  async () => {
+    const oldRequest = [...MCP_DEFAULT_SCOPES, MCP_DECK_SCOPE].join(' ');
+    const newRequest = oldRequest + ' decks:history';
+    const previous = MCP_AUTH_SCOPES.filter(
+      scope =>
+        ![
+          'tournaments:read',
+          'decks:history',
+          'collections:write',
+          'prices:read',
+          'games:read',
+          'teams:stats:read',
+          'replays:read',
+        ].includes(scope),
+    );
+    try {
+      await sql`update oauth_client set scopes = ${sql.array(previous)} where client_id = ${clientId}`;
+      const current = await authorizationQuery(true, [resource], oldRequest);
+      expect(current.location.pathname).toBe('/mcp/consent');
+      const upgrade = await authorizationQuery(true, [resource], newRequest);
+      expect(upgrade.location.searchParams.get('error')).toBe('invalid_scope');
+      expect(upgrade.location.searchParams.has('code')).toBe(false);
+    } finally {
+      await sql`update oauth_client set scopes = ${sql.array([...MCP_AUTH_SCOPES])} where client_id = ${clientId}`;
+    }
+    const fresh = await authorizationQuery(true, [resource], newRequest);
+    expect(fresh.location.pathname).toBe('/mcp/consent');
+  },
+);
 
 test.skipIf(!enabled)(
   'OAuth login, card-only consent, deck permission upgrade, PKCE and refresh work with real auth',

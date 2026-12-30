@@ -150,7 +150,12 @@ export function PermissionsButton() {
           {
             icon: ShieldCheck,
             title: 'Check your connection',
-            text: 'Ask your agent to run get_my_mcp_access. To stop access, end the SWUBase session that granted it and disconnect in your AI app. For permanent revocation, contact SWUBase support.',
+            text: 'Ask your agent to run get_my_mcp_access. If your AI app reports invalid_scope for a new permission, remove its old SWUBase registration and add the server again.',
+          },
+          {
+            icon: LockKeyhole,
+            title: 'Stop access',
+            text: 'End the SWUBase session that granted access and disconnect in your AI app. For permanent revocation, contact SWUBase support.',
           },
         ].map(({ icon: Icon, title, text }) => (
           <div className="flex gap-3 text-sm" key={title}>

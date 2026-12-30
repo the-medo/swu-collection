@@ -76,6 +76,11 @@ try {
   expect(JSON.parse(config).mcpServers.swubase.url).toBe(mcpGuide.endpoint);
   await page.keyboard.press('Escape');
   await expect(button('Connect')).toBeFocused();
+  await button('Permissions').click();
+  await expect(page.getByRole('dialog')).toContainText('invalid_scope');
+  await expect(page.getByRole('dialog')).toContainText('add the server again');
+  await page.keyboard.press('Escape');
+  await expect(button('Permissions')).toBeFocused();
 
   await section('Examples').click();
   await expect(page.getByText('Disruptive Burst', { exact: true })).toBeVisible();

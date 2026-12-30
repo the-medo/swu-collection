@@ -448,11 +448,28 @@ describe the underlying authorization and transport.
 
 ## Enabling connected operations on an existing installation
 
-1. Reapply [the restricted grants](../mcp/deploy/grants.sql) as the database
-   owner. The additions read version snapshots, change notes and stored price
-   columns. The MCP role cannot read private card notes, game records or replay
-   payloads, and cannot write versions or collection rows. No new migration is needed
-   for these tools.
+Before merging, confirm that GitHub Actions owns deployments and Coolify Auto
+Deploy is off for MCP. Pause further pushes during rollout. A push changing
+`mcp/deploy/grants.sql` holds the MCP request in Actions. Direct Coolify
+triggers, later pushes and manual deployments can bypass that hold.
+
+1. Reapply [the complete restricted grants](../mcp/deploy/grants.sql), including
+   the Canvas grants, as the database owner. For this release the required tables
+   already exist and the grants are additive. Apply them before merging. With
+   the connection set to the intended SWUBase database, run
+   `psql -X -v ON_ERROR_STOP=1 --single-transaction -f mcp/deploy/grants.sql`.
+   Verify these reads as the restricted MCP login. Even an ordinary `get_deck`
+   looks up a version ID. A successful health check alone cannot verify access.
+
+   ```sql
+   SELECT id, deck_id, version_number, metadata, saved_at, automatic, change_note FROM deck_version LIMIT 0;
+   SELECT version_id, card_id, board, quantity FROM deck_version_card LIMIT 0;
+   SELECT card_id, variant_id FROM card_standard_variant LIMIT 0;
+   SELECT card_id, variant_id, source_type, updated_at, price, data FROM card_variant_price LIMIT 0;
+   ```
+
+   The role cannot read private card notes, game records or replay payloads,
+   or write versions or collection rows. No new migration is needed.
 2. Keep `MCP_RESOURCE_URL` identical in both runtimes. The MCP issuer must be the
    main app’s `BETTER_AUTH_URL` origin with `/api/auth` appended. Set a new random
    `MCP_OPERATIONS_SECRET` of at least 32 characters on both services using runtime
@@ -460,13 +477,16 @@ describe the underlying authorization and transport.
    Share the same value across replicas. Never place it in a frontend variable,
    build argument, client configuration or tracked file.
 3. Roll out the main app with consent support and the service route before MCP.
+   Verify the new revision in Coolify and HTTP 200 from `/api/health/ready`.
+   Check any other selected services in the [deployment plan](deployment.md).
    Allow HTTPS from MCP to `POST /api/mcp/operations` on that exact issuer origin.
    The main app authenticates the signed body and expiry, rechecks the live grant,
    runs only explicitly registered handlers and checks access again before returning
    a result. Browser cookies, browser origins and bearer headers are refused here.
    Keep the body and `x-mcp-operation` header out of proxy logs.
-4. MCP omits connected tools when its secret is absent or too short. These tools
-   cover collection creation, previews and writes, version saves and note edits,
+4. Run **Deploy changed services** manually on `main` for `mcp` only with
+   **dry run** unchecked. MCP omits connected tools when its secret is absent or
+   too short. These tools cover collection creation, previews and writes, version saves and note edits,
    game and team statistics and replay review. Private game sync via the shared
    manifest tools is unavailable in that mode. Direct reads and existing tools
    remain usable. A mismatched key fails closed. Rotation expires pending
@@ -476,7 +496,11 @@ describe the underlying authorization and transport.
    list of registered names, for example `save_deck_version,apply_collection_edit,analyze_replay`.
    An unknown name prevents startup. Verify `/tools.json` on the MCP host and
    the authenticated `tools/list`. The website snapshot represents the build.
-   Check its release ID against the live directory. Reconnect for new permissions.
+   Check its release ID against the live directory. Test an existing client's
+   `get_deck`, then try a price, a Canvas read and a connected read with consent.
+   If a new permission returns `invalid_scope`, remove the old client registration
+   in the AI app and add the server again. Signing in again with the same client
+   ID keeps its original scope list. Resume pushes after verification.
    Native Crossfire review also requires the existing enabled Crossfire services
    and participant access. Companion imports remain usable independently.
 
@@ -636,7 +660,10 @@ manual `mcp` selection. Migration pushes hold **both MCP and Crossfire** until t
 main app's migrations are verified. Crossfire uses the existing protected
 approval job; MCP is omitted from the automatic deployment matrix and requires
 a manual run for service `mcp` after verification. Re-running the push retains
-the MCP hold. A separate `Check MCP` workflow runs the
+the MCP hold. Changes to `mcp/deploy/grants.sql` also hold MCP.
+Follow the [existing installation steps](#enabling-connected-operations-on-an-existing-installation)
+to verify the restricted role and main app before the manual run.
+A separate `Check MCP` workflow runs the
 focused typecheck, unit tests, deployment selection tests and a Docker image build with an import smoke test without database or production credentials.
 OAuth, reconnect challenges, revocation, collection/deck privacy, write retries
 and conflicts, folder-sharing access and database grants are covered by the
