@@ -95,6 +95,8 @@ from `extension/store/screenshots/` in order, captions each one, then checks
 the listing for the captions and generated thumbnails. It skips the package
 build and version submission.
 
-A rerun skips an existing sequence of matching captions. If any caption is
-missing or unexpected, inspect the gallery in Developer Hub first. The action
-will never remove or replace existing images.
+After the first upload, record the returned preview IDs in order in
+`firefox-screenshots.mjs`. With these IDs recorded, a rerun verifies the
+gallery and fills in missing English captions after resizing completes.
+If an image is missing, reordered or has an unexpected caption, inspect
+the gallery in Developer Hub. The action never removes or replaces images.
