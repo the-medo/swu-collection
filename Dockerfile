@@ -23,6 +23,7 @@ COPY --link . .
 # Package the unlisted download outside frontend/dist while the guide and icon sources exist.
 RUN python3 extension/store/package.py --download-only
 WORKDIR /app/frontend
+ARG VITE_COMPANION_FIREFOX_LISTING
 RUN bun run direct-build
 RUN find . -mindepth 1 ! -regex '^./dist\(/.*\)?' -delete
 

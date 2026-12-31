@@ -13,6 +13,7 @@ import {
 } from '../../shared/karabast/recording.ts';
 
 declare const SWUBASE_ORIGIN: string;
+declare const SWUBASE_FIREFOX: boolean;
 const endpoint = SWUBASE_ORIGIN + '/api/karabast-recordings';
 const storage = chrome.storage.session;
 const options: RequestInit = { credentials: 'include', cache: 'no-store', redirect: 'error' };
@@ -208,6 +209,41 @@ type Command = {
   resultsOnly?: boolean;
   mode?: 'results' | 'record';
 };
+
+// Firefox partitions the embedded panel's cookies. Fetch just the totals
+// from the background page, independently of the capture and upload queue.
+SWUBASE_FIREFOX &&
+  chrome.runtime.onConnect.addListener(port => {
+    const sender = port.sender;
+    if (
+      port.name !== 'panel-tracker' ||
+      sender?.url?.split('?')[0] !== chrome.runtime.getURL('game.html') ||
+      !sender.tab?.id ||
+      sender.frameId === 0 ||
+      !isKarabast(sender.tab.url)
+    )
+      return port.disconnect();
+    const controller = new AbortController();
+    port.onDisconnect.addListener(() => controller.abort());
+    async function totals(message: { owner: string; query: string }) {
+      const { owner } = await chrome.storage.local.get('owner');
+      if (typeof owner !== 'string' || owner !== message.owner) return;
+      const params = new URLSearchParams(message.query);
+      const response = await fetch(endpoint + '/tracker?' + params, {
+        ...options,
+        headers: { 'X-Swubase-Account': owner },
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(6000)]),
+      });
+      if (response.ok) return response.json();
+    }
+    function load(message: { owner: string; query: string }) {
+      port.onMessage.removeListener(load);
+      void totals(message)
+        .then(result => port.postMessage(result ?? null))
+        .catch(() => port.disconnect());
+    }
+    port.onMessage.addListener(load);
+  });
 
 async function panel(message: Command, tabId: number, owner: unknown) {
   const key = 'tab:' + tabId;

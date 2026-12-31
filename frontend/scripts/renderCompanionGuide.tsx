@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { CompanionGuide } from '../src/components/app/companion/CompanionGuide.tsx';
 
 // Bundle the policy with the extension so it is available even before sign-in.
-export function renderCompanionGuide(origin: string) {
+export function renderCompanionGuide(origin: string, firefox = false) {
   return (
     '<!doctype html>' +
     renderToStaticMarkup(
@@ -24,7 +24,7 @@ export function renderCompanionGuide(origin: string) {
         `}</style>
         </head>
         <body>
-          <CompanionGuide origin={origin} />
+          <CompanionGuide origin={origin} firefox={firefox} />
         </body>
       </html>,
     )

@@ -102,10 +102,14 @@ export async function changeMaintenance(
   return companionStatus();
 }
 
-// Unpacked builds have different extension IDs. Bind admission to the exact
-// Chrome origin that made the authenticated, account-pinned POST.
+// Firefox assigns a UUID per profile. Keep the ticket bound to the exact
+// extension origin that made the authenticated, account-pinned POST.
 export function extensionOrigin(origin?: string): origin is string {
-  return !!origin && /^chrome-extension:\/\/[a-p]{32}$/.test(origin);
+  return (
+    !!origin &&
+    (/^chrome-extension:\/\/[a-p]{32}$/.test(origin) ||
+      /^moz-extension:\/\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(origin))
+  );
 }
 export function issueTeamTicket(scope: Scope) {
   const ticket = crypto.randomUUID();

@@ -7,6 +7,7 @@ import type { Preferences } from './decks/model.ts';
 import { art, brandMark, el, icon } from './decks/elements.ts';
 
 declare const SWUBASE_ORIGIN: string;
+declare const SWUBASE_FIREFOX: boolean;
 
 type Status = {
   user?: CompanionUser | null;
@@ -155,7 +156,9 @@ function render(status: Status) {
         ? 'Recording paused. Sign in to the original account.'
         : pending
           ? status.sessionOnly
-            ? 'Local storage unavailable. Retry before closing Chrome.'
+            ? SWUBASE_FIREFOX
+              ? 'Local storage unavailable. Retry before closing Firefox.'
+              : 'Local storage unavailable. Retry before closing Chrome.'
             : 'Upload pending. Your game is still in this browser.'
           : status.notice ||
             (recording ? 'Ready for your next game.' : 'Results and card stats · Replays off.');
@@ -221,7 +224,8 @@ retry.onclick = () => void refresh('retry');
 void refresh();
 
 // Run independently so an offline release check never blocks recorder controls.
-void availableUpdate(SWUBASE_ORIGIN)
+// Firefox installations never offer the Chrome download, even during testing.
+void (SWUBASE_FIREFOX ? Promise.resolve(undefined) : availableUpdate(SWUBASE_ORIGIN))
   .then(update => {
     if (!update) return;
     const banner = get('#update');

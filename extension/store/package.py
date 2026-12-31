@@ -1,4 +1,4 @@
-"""Build the Chrome Web Store upload and offline guide without touching extension/dist."""
+"""Build store packages without touching extension/dist."""
 from argparse import ArgumentParser
 from hashlib import sha256
 from json import loads
@@ -31,13 +31,18 @@ def write_archive(path, files):
             raise ValueError(f"Invalid archive {path.name}")
 
 
-def build(folder, build_bun):
-    run([build_bun, "extension/build.ts", ORIGIN, str(folder)], cwd=ROOT, check=True)
+def build(folder, build_bun, firefox):
+    command = [build_bun, "extension/build.ts", ORIGIN, str(folder)]
+    if firefox:
+        command.append("firefox")
+    run(command, cwd=ROOT, check=True)
     files = {name: (folder / name).read_bytes() for name in FILES}
     manifest = loads(files["manifest.json"])
     scripts = manifest["content_scripts"]
     hosts = {"https://karabast.net/*", "https://www.karabast.net/*"}
     if (manifest["manifest_version"] != 3 or manifest["permissions"] != ["storage", "alarms"]
+            or manifest["background"] != ({"scripts": ["worker.js"]} if firefox else {"service_worker": "worker.js"})
+            or ("browser_specific_settings" in manifest) != firefox
             or manifest["host_permissions"] != [ORIGIN + "/*"]
             or {js for rule in scripts for js in rule["js"]} != {"main.js", "bridge.js", "picker.js", "launch.js"}
             or any(set(rule["matches"]) != ({ORIGIN + "/*"} if rule["js"] == ["launch.js"] else hosts) for rule in scripts)
@@ -119,19 +124,52 @@ def guide(manifest, upload, icon):
     return files
 
 
+def firefox_sources():
+    # Allowlist build inputs. Never send local profiles, credentials, or test data.
+    paths = [
+        "package.json", "bun.lock", "tsconfig.json", "frontend/package.json", "frontend/bun.lock",
+        "extension/build.ts", "extension/version.ts", "extension/store/package.py",
+        "extension/game.html", "extension/game.css", "extension/popup.html",
+        "extension/popup.css", "extension/skyline.svg",
+        "frontend/scripts/renderCompanionGuide.tsx",
+        "frontend/src/components/app/companion/CompanionGuide.tsx",
+        "frontend/src/components/app/companion/links.ts",
+        "frontend/src/assets/logo_icon.svg", "frontend/src/assets/logo-dark-theme.svg",
+        "server/db/lists.ts", "server/db/json/card-list.json", "server/db/json/country-list.ts",
+        "server/db/json/currency-list.ts", "server/lib/cards/selectDefaultVariant.ts",
+        "lib/swu-resources/types.ts", "shared/lib/deckFolders.ts", "shared/lib/tournamentBracket.ts",
+        "types/DeckFolder.ts", "shared/types/cardMetrics.ts",
+    ]
+    tracked = run(["git", "ls-files", "-z", "extension/src", "shared/karabast"],
+                  cwd=ROOT, check=True, capture_output=True, text=True).stdout.split("\0")
+    paths.extend(path for path in tracked if path.endswith((".ts", ".css")))
+    return {"README.md": (STORE / "firefox-source.md").read_bytes(),
+            **{name: (ROOT / name).read_bytes() for name in paths}}
+
+
 def package():
     parser = ArgumentParser()
-    parser.add_argument("--download-only", action="store_true", help="Skip the offline store kit")
+    parser.add_argument("--firefox", action="store_true", help="Build a Firefox Add-ons submission")
+    parser.add_argument("--download-only", action="store_true", help="Skip the offline store kit or Firefox review sources")
     parser.add_argument("--build-bun", default="bun", help="Bun executable for the extension build, matching the API image")
     args = parser.parse_args()
-    output = ROOT / ".swubase/chrome-store"
+    output = ROOT / ".swubase" / ("firefox-store" if args.firefox else "chrome-store")
     output.mkdir(exist_ok=True, parents=True)
     with TemporaryDirectory(dir=output) as temp:
         folder = Path(temp)
-        manifest, files = build(folder, args.build_bun)
+        manifest, files = build(folder, args.build_bun, args.firefox)
         upload = folder / f"swubase-companion-{manifest['version']}.zip"
+        if args.firefox:
+            upload = folder / f"{upload.stem}-firefox.zip"
         kit = folder / f"{upload.stem}-store-kit.zip"
         write_archive(upload, files)
+        if args.firefox:
+            if not args.download_only:
+                source = folder / f"{upload.stem}-source.zip"
+                write_archive(source, firefox_sources())
+                print(f"Firefox review sources: {source.replace(output / source.name)}")
+            print(f"Firefox submission: {upload.replace(output / upload.name)}")
+            return
         if args.download_only:
             print(f"Companion download: {upload.replace(output / upload.name)}")
             return

@@ -4,10 +4,14 @@ import { companionListing } from './links';
 export function CompanionGuide({
   origin,
   section,
+  firefox = false,
 }: {
   origin: string;
+  firefox?: boolean;
   section?: 'help' | 'privacy' | 'contact';
 }) {
+  const browser = section ? 'Your browser' : firefox ? 'Firefox' : 'Chrome';
+  const browserName = section ? 'your browser' : browser;
   return (
     <article className="container mx-auto max-w-4xl space-y-10 px-4 py-8 [&_a]:underline [&_a]:underline-offset-4">
       <header hidden={!!section} className="space-y-4">
@@ -30,10 +34,19 @@ export function CompanionGuide({
         <h2>Getting started</h2>
         <ol className="list-decimal space-y-3 pl-6 leading-7 marker:font-semibold">
           <li>
-            <a href={companionListing} rel="noreferrer">
-              Get Companion from the Chrome Web Store
-            </a>{' '}
-            and sign in to SWUBASE in the same Chrome profile. Check your name in the popup.
+            {firefox ? (
+              <>
+                Allow Companion on SWUBASE and Karabast. Sign in to SWUBASE in the same Firefox
+                profile. Check your name in the popup.
+              </>
+            ) : (
+              <>
+                <a href={companionListing} rel="noreferrer">
+                  Get Companion from the Chrome Web Store
+                </a>{' '}
+                and sign in to SWUBASE in the same Chrome profile. Check your name in the popup.
+              </>
+            )}
           </li>
           <li>
             Open or reload{' '}
@@ -97,11 +110,17 @@ export function CompanionGuide({
         </p>
         <h3>Updating Companion</h3>
         <p>
-          Chrome updates Web Store installations automatically. If you loaded Companion from a ZIP,
-          follow the update link in the popup. Finish your game and wait for pending uploads.
-          Extract the new ZIP into the original folder, click Reload on Companion in{' '}
-          <code>chrome://extensions</code> and refresh SWUBASE and Karabast. If you switch to the
-          Store version, disable the unpacked copy first and check your settings again.
+          {firefox ? (
+            'Firefox updates installations from Mozilla Add-ons automatically. Temporary installations are removed when you restart Firefox.'
+          ) : (
+            <>
+              Chrome updates Web Store installations automatically. If you loaded Companion from a
+              ZIP, follow the update link in the popup. Finish your game and wait for pending
+              uploads. Extract the new ZIP into the original folder, click Reload on Companion in{' '}
+              <code>chrome://extensions</code> and refresh SWUBASE and Karabast. If you switch to
+              the Store version, disable the unpacked copy first and check your settings again.
+            </>
+          )}
         </p>
         <h3>Missing deck or replay?</h3>
         <p>
@@ -122,14 +141,18 @@ export function CompanionGuide({
       >
         <h2>SWUBASE Companion privacy policy</h2>
         <p>
-          Updated 23 December 2026. This policy covers the SWUBASE Companion Chrome extension. The{' '}
-          <a href={origin + '/privacy'}>website privacy policy</a> also applies when you visit
+          {section
+            ? 'Updated 31 December 2026. This policy covers SWUBASE Companion for Chrome and Firefox.'
+            : firefox
+              ? 'Updated 31 December 2026. This policy covers the SWUBASE Companion Firefox extension.'
+              : 'Updated 23 December 2026. This policy covers the SWUBASE Companion Chrome extension.'}{' '}
+          The <a href={origin + '/privacy'}>website privacy policy</a> also applies when you visit
           SWUBASE.
         </p>
         <h3>Account and site access</h3>
         <p>
-          Companion checks your existing SWUBASE sign-in to load your profile, decks and recordings.
-          Chrome sends the session cookie to SWUBASE over HTTPS. Companion uses your account ID,
+          Companion checks your existing SWUBASE sign-in to load your profile, decks and recordings.{' '}
+          {browser} sends the session cookie to SWUBASE over HTTPS. Companion uses your account ID,
           name, display name and avatar URL. It does not read or store your password or copy your
           sign-in cookie.
         </p>
@@ -173,9 +196,22 @@ export function CompanionGuide({
         </p>
         <h3>Version checks</h3>
         <p>
-          When you open the popup of an unpacked installation, Companion checks SWUBASE for a new
-          download. The check sends no account details, cookies or installed version. Chrome stores
-          the release information locally for six hours and remembers which update you dismissed.
+          {section && (
+            <>
+              Firefox updates signed installations through Mozilla Add-ons. Companion does not check
+              for a separate Firefox download.{' '}
+            </>
+          )}
+          {firefox && !section ? (
+            'Firefox manages updates for signed installations. Companion does not check for a separate download.'
+          ) : (
+            <>
+              When you open the popup of an unpacked {section ? 'Chrome ' : ''}installation,
+              Companion checks SWUBASE for a new download. The check sends no account details,
+              cookies or installed version. Chrome stores the release information locally for six
+              hours and remembers which update you dismissed.
+            </>
+          )}
         </p>
         <h3>Game results and recordings</h3>
         <p>
@@ -231,25 +267,30 @@ export function CompanionGuide({
           uses no advertising or analytics SDK.
         </p>
         <p>
-          SWUBASE’s use and transfer of data received through Companion follow the{' '}
-          <a href="https://developer.chrome.com/docs/webstore/program-policies/limited-use">
-            Chrome Web Store User Data Policy, including Limited Use
-          </a>
-          . We use this data only to provide, secure and improve Companion’s features. We do not
-          sell it, use it for advertising or use it for credit decisions.
+          {(!firefox || section) && (
+            <>
+              SWUBASE’s use and transfer of data received through Companion follow the{' '}
+              <a href="https://developer.chrome.com/docs/webstore/program-policies/limited-use">
+                Chrome Web Store User Data Policy, including Limited Use
+              </a>
+              .{' '}
+            </>
+          )}
+          We use this data only to provide, secure and improve Companion’s features. We do not sell
+          it, use it for advertising or use it for credit decisions.
         </p>
         <h3>Storage, controls and deletion</h3>
         <p>
-          Chrome stores the recording account ID and preferences such as layout, last selected deck
-          and version IDs, team choice and visibility, automatic loading choice and dismissed
+          {browser} stores the recording account ID and preferences such as layout, last selected
+          deck and version IDs, team choice and visibility, automatic loading choice and dismissed
           notices locally. The current deck, unfinished game and latest replay reference stay in
-          browser session storage. Closing the tab or restarting Chrome can discard unfinished
-          games. Completed games awaiting upload, including notes and bookmarks, stay in the
-          extension’s local IndexedDB across restarts. Chrome wakes Companion to retry them for the
-          original account. Saving a game removes its queued copy. When you turn off recording or
-          results, Companion asks before discarding unsent games. If Chrome storage is unavailable,
-          recording stops immediately and Companion finishes deletion before you can enable
-          recording again. Uninstalling the extension also clears unsent games.
+          browser session storage. Closing the tab or restarting {browserName} can discard
+          unfinished games. Completed games awaiting upload, including notes and bookmarks, stay in
+          the extension’s local IndexedDB across restarts. {browser} wakes Companion to retry them
+          for the original account. Saving a game removes its queued copy. When you turn off
+          recording or results, Companion asks before discarding unsent games. If {browserName}{' '}
+          storage is unavailable, recording stops immediately and Companion finishes deletion before
+          you can enable recording again. Uninstalling the extension also clears unsent games.
         </p>
         <p>
           Turn off Save game results in the popup to stop Companion saving results and replays.

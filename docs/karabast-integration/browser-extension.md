@@ -1,11 +1,12 @@
 # SWUBASE Companion development build
 
-The Chromium extension records the player's view of a two-player Karabast
+The desktop extension for Chromium and Firefox records the player's view of a two-player Karabast
 game. Completed games appear in personal Statistics history, with playback
 on the Crossfire board. The recording contains a sequence of positions.
 Crossfire does not execute the game or allow play from a position.
 
-For a store build, see the [Chrome Web Store submission guide](chrome-store.md).
+For store builds, see the [Chrome Web Store submission guide](chrome-store.md)
+or the [Firefox release guide](firefox.md).
 The release archive uses the production origin and is separate from the worktree build.
 
 ## Unlisted production test
@@ -203,11 +204,12 @@ rejects the join or the host reloads during creation, send a new invitation.
 When several Karabast tabs are open, the API prioritizes a running game,
 then the most recently focused eligible tab. Teammates never see tab activity.
 
-With either team switch enabled, the service worker opens one WebSocket per
+With either team switch enabled, the background script opens one WebSocket per
 Karabast tab at `/api/ws/companion`. It obtains a single-use ticket from
 `POST /api/karabast-recordings/teams/socket` using the signed-in user’s session
 and account header. A ticket expires in 15 seconds and is bound to the exact
-extension origin, session, account, team and tab. The first frame carries
+extension origin, session, account, team and tab. Firefox assigns a different
+`moz-extension://` UUID to each profile. The first frame carries
 the ticket. Keep it out of URLs, logs and page messages.
 
 The worker sends changes and commands on the socket. Each tab gets its own

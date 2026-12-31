@@ -239,6 +239,10 @@ async function player(id: string) {
   const details = popup.getByRole('switch', { name: 'Share match details' });
   const spectate = popup.getByRole('switch', { name: 'Let teammates spectate' });
   for (const toggle of [show, online, details, spectate]) await expect(toggle).toBeChecked();
+  // A fresh profile records by default. Exercise team play with both saves disabled.
+  await expect(popup.locator('#action')).toBeChecked();
+  await popup.locator('#results').click();
+  await expect(popup.locator('#results')).not.toBeChecked();
   await expect(popup.locator('#action')).not.toBeChecked();
   return {
     id,

@@ -7,6 +7,7 @@ import type {
 } from '../../../shared/karabast/team.ts';
 
 declare const SWUBASE_ORIGIN: string;
+declare const SWUBASE_FIREFOX: boolean;
 type Scope = { owner: string; teamId: string; client: string };
 type Reply = { view?: TeamView; error?: number; live?: boolean };
 const channels = new Map<number, Channel>();
@@ -104,7 +105,10 @@ class Channel {
     }
   }
   private async pulse() {
-    if (this.awaitingPong) return this.stop();
+    // Firefox can suspend an idle background page even with an open socket.
+    // Checking the tab with the browser keeps the page active for live tabs.
+    if ((SWUBASE_FIREFOX && (await chrome.tabs.get(this.tab)).discarded) || this.awaitingPong)
+      return this.stop();
     // A slow document load or a sleeping tab is inconclusive. Keep the
     // server lease available for a reload or the next HTTPS request.
     if (!(await this.notify('team-pulse'))) return this.stop();
