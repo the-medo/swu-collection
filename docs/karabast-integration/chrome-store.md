@@ -186,6 +186,56 @@ steps to match the live test account before submitting.
 5. To test capture, check Game recording is on before a new two-player game. Look above chat for Recording. Save a note and bookmark a position. Reach round 2 and play to completion with a consenting partner in the same tab. Check the summary and totals in the end-game dialog. Open the saved replay, review your note and jump to the bookmark. Karabast may require its own login for private lobbies. Reopen Companion and click Watch latest replay. Turn recording off when finished.
 ~~~
 
+## Release an update from GitHub
+
+1. Bump `extension/version.ts` in the release PR. Merge to `main` and wait for
+   the app deployment. Complete the live checks below. Update the description,
+   images, privacy disclosures and reviewer instructions in the
+   [Developer Dashboard](https://chrome.google.com/webstore/devconsole) as needed.
+   The API submits the current draft with the ZIP. Avoid concurrent edits or
+   uploads. For 0.16.0, notify players about access to existing team replays
+   before deploying the server changes.
+2. Open [Release Companion](https://github.com/the-medo/swu-collection/actions/workflows/release-companion.yml)
+   and select **Run workflow** on **main**. Leave **Submit** unchecked for a
+   read-only check. It tests and packages the extension, matches its SHA-256
+   to the deployed ZIP and checks the published version and review state.
+3. To release, run again with **Submit** checked. Alternatively, tag the
+   deployed commit on `main` with `companion-v` and its exact manifest version.
+   **Creating this tag on GitHub submits for review automatically.** Use one
+   method per release. For example, to submit 0.16.0 from the current main tip
+   after verifying its deployment, run the following.
+
+~~~bash
+git fetch origin main
+git tag companion-v0.16.0 origin/main
+git push origin refs/tags/companion-v0.16.0
+~~~
+
+Both methods use [automatic publication after Google approval](https://developer.chrome.com/docs/webstore/api/reference/rest/v2/publishers.items/publish).
+The Actions summary reports the submission state. Check the dashboard for the
+final decision. For deferred publication, use the manual dashboard upload below.
+On a checksum mismatch, check the deployed commit and production Bun version.
+If upload or review submission fails, inspect the dashboard for an existing
+draft, pending review or warnings before retrying. The workflow never cancels a
+review or retries a write. The API can report asynchronous upload success
+without returning the draft version, so keep manual uploads separate.
+
+### Publisher configuration
+
+The `chrome-web-store` GitHub environment allows the branch `main` and tags
+matching `companion-v*`. Set the environment secret `CWS_PUBLISHER_ID` from **Publisher →
+Settings**. Set the variables `CWS_SERVICE_ACCOUNT` (the email linked under **Account** in the
+[store dashboard](https://developer.chrome.com/docs/webstore/service-accounts))
+and `CWS_IDENTITY_PROVIDER` (the full Google Workload Identity provider name).
+Keep the Chrome Web Store API, IAM Credentials API and Security Token Service enabled.
+
+The dedicated Google service account has no project roles or private keys.
+Its Workload Identity User binding trusts the GitHub repository ID in the
+dedicated pool. The provider also checks the owner ID, environment, event,
+ref and workflow path. The tag workflow calls `release-companion.yml` from
+`main`. Keep that trust condition in sync if renaming the repository,
+workflow, branch or environment. Pull requests only run the build and tests.
+
 ## Launch checks
 
 1. **Publisher.** Complete [registration and the one-time fee](https://developer.chrome.com/docs/webstore/register),
@@ -210,7 +260,7 @@ steps to match the live test account before submitting.
    Confirm countries and payment disclosures with the publisher. Use free
    distribution if all advertised functionality is free. See
    [distribution settings](https://developer.chrome.com/docs/webstore/cws-dashboard-distribution).
-5. **Upload.** Use only the inner extension ZIP. Review the listing preview,
+5. **Manual upload.** Use only the inner extension ZIP. Review the listing preview,
    disclosures and private test account. Choose deferred publication to
    control launch after [submission](https://developer.chrome.com/docs/webstore/publish).
    Save the assigned item ID and monitor publisher email for decisions.
@@ -242,7 +292,7 @@ bun run extension:store
 
 For a byte-for-byte comparison with the deployed ZIP, pass
 `--build-bun /path/to/bun` to `bun run extension:store` using the version
-pinned by the API Dockerfile. The offline guide still uses a recent Bun
+pinned by Release Companion (1.3.14 for the current deployment). The guide uses a recent Bun
 with `Bun.markdown` on PATH. Record the commit, manifest version and
 SHA-256 of the ZIP. Recheck the deployed download before submission.
 
