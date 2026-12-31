@@ -44,11 +44,13 @@ function install(
     if (!hidden.has(node)) hidden.set(node, node.style.display);
     if (node.style.display !== 'none') node.style.setProperty('display', 'none', 'important');
   }
-  function matches(json: string) {
+  function matches(deckValue: string) {
     return (
       !disposed &&
       available(surface) &&
-      fields.every(({ field, radio }) => radio.checked && controls(field)?.input?.value === json)
+      fields.every(
+        ({ field, radio }) => radio.checked && controls(field)?.input?.value === deckValue,
+      )
     );
   }
   function sync() {
@@ -59,7 +61,15 @@ function install(
       const current = controls(field)!;
       hide(field);
       hide(current.section);
-      if (current.checkbox instanceof HTMLElement) hide(current.checkbox);
+      if (current.checkbox instanceof HTMLElement) {
+        // Unlike JSON, a link can be saved to Karabast's own library.
+        // Leave that native choice visible whenever it can take effect.
+        if (submitted?.startsWith('https://')) {
+          if (hidden.has(current.checkbox))
+            current.checkbox.style.display = hidden.get(current.checkbox)!;
+          hidden.delete(current.checkbox);
+        } else hide(current.checkbox);
+      }
     }
     if (lobby) hide(importButton(root)!);
     return true;
@@ -102,11 +112,11 @@ function install(
       throw Error('Deck no longer available. Reload the page to update your list.');
     if (result?.error === 422)
       throw Error('Check the leader, base and card list in SWUBASE. This deck cannot be imported.');
-    if (!result?.json)
+    if (!result?.input)
       throw Error('Could not load this deck. Reopen the form or choose a different deck.');
-    return result.json;
+    return result.input;
   }
-  async function writeDeck(json: string, automatic = false) {
+  async function writeDeck(deckValue: string, automatic = false) {
     const unavailable = 'Deck input unavailable. Try Karabast controls.';
     if (disposed || !available(surface)) throw Error(unavailable);
     // The host can restore saved preferences while the export is in flight.
@@ -131,12 +141,12 @@ function install(
       throw Error(unavailable);
     }
     original ??= input.value;
-    if (input.value !== json) fill(input, json);
-    submitted = json;
+    if (input.value !== deckValue) fill(input, deckValue);
+    submitted = deckValue;
     // Controlled sibling panels may update on the next render. The lobby's
     // native import callback also needs the newly rendered deck value.
-    if (lobby || !matches(json)) await frame();
-    if (!matches(json)) {
+    if (lobby || !matches(deckValue)) await frame();
+    if (!matches(deckValue)) {
       restore();
       throw Error(unavailable);
     }
@@ -144,9 +154,9 @@ function install(
   function shortcut(launch: typeof joinQueue) {
     return async (deck: DeckChoice) => {
       // Recheck the account and refetch any edits before submitting a native form.
-      const json = await exportDeck(deck.versionId ?? deck.id);
-      await writeDeck(json);
-      await launch(surface, () => matches(json));
+      const deckValue = await exportDeck(deck.versionId ?? deck.id);
+      await writeDeck(deckValue);
+      await launch(surface, () => matches(deckValue));
     };
   }
   const picker = mountPicker(host, shelf, {
@@ -193,8 +203,8 @@ function install(
       if (!result?.saved) throw Error('Could not update favorites.');
     },
     apply: async (deck: DeckChoice, automatic) => {
-      const json = await exportDeck(deck.versionId ?? deck.id);
-      await writeDeck(json, automatic);
+      const deckValue = await exportDeck(deck.versionId ?? deck.id);
+      await writeDeck(deckValue, automatic);
       if (automatic && !launched) return;
       if (lobby) {
         const button = importButton(root);
@@ -202,7 +212,7 @@ function install(
           !button ||
           button.disabled ||
           button.textContent?.trim() !== 'Import Deck' ||
-          !matches(json)
+          !matches(deckValue)
         )
           throw Error('Deck changes are unavailable. Check your lobby status.');
         button.click();
@@ -228,7 +238,7 @@ function install(
       const deck = picker.current();
       const format = lobbyFormat(surface);
       if (!deck || !format || !submitted || !matches(submitted) || picker.showing()) return;
-      const json = submitted;
+      const deckValue = submitted;
       return {
         owner,
         deck,
@@ -239,7 +249,7 @@ function install(
             surface,
             () =>
               valid() &&
-              matches(json) &&
+              matches(deckValue) &&
               picker.current() === deck &&
               lobbyFormat(surface) === format &&
               !picker.showing(),

@@ -23,10 +23,12 @@ const card = z
     capturedBy: key.optional(),
     exhausted: z.boolean().optional(),
     damage: count.optional(),
-    hp: count.optional(),
+    // Upgrades such as Weakness apply negative HP modifiers.
+    hp: z.int().min(-500).max(500).optional(),
     power: z.int().min(-500).max(500).optional(),
     sentinel: z.boolean().optional(),
   })
+  .refine(c => c.kind === 'upgrade' || (c.hp ?? 0) >= 0)
   .refine(
     c =>
       !['hand', 'resources'].includes(c.zone) ||
@@ -120,6 +122,47 @@ export const compositionSchema = z
       (!d.secondLeader || d.secondLeader.count === 1),
   );
 const selection = z.strictObject({ deckId: z.guid(), deckVersionId: z.guid().nullable() });
+// Only aggregate counters by card UID, public matchup identifiers and the
+// selected list for server-side verification.
+// Never accept replay frames, actions, notes or arbitrary metadata here.
+export const matchupSchema = z.strictObject({
+  leader: key.nullable(),
+  base: key,
+  opponentLeader: key.nullable(),
+  opponentBase: key,
+});
+export const cardTotalsSchema = z
+  .record(
+    key,
+    z.strictObject({
+      drawn: count.optional(),
+      played: count.optional(),
+      resourced: count.optional(),
+    }),
+  )
+  .refine(metrics => Object.keys(metrics).length <= 500);
+export const summaryFields = matchupSchema.extend({
+  // Omitted totals leave a prior upload alone. Null retracts the Companion
+  // counters from an ending that was undone and cannot be reconstructed.
+  cardMetrics: cardTotalsSchema.nullish(),
+  gameId: z.uuid(),
+  lobbyId: z.uuid(),
+  seriesId: z.uuid(),
+  gameNumber: v1.shape.gameNumber,
+  format: v1.shape.format,
+  startedAt: v1.shape.startedAt,
+  finishedAt: v1.shape.finishedAt,
+  outcome: outcomeSchema,
+  roundNumber: round,
+  match: matchSchema,
+  selection: selection.nullable(),
+  deck: compositionSchema.nullable(),
+});
+export const gameSummarySchema = summaryFields.refine(
+  r => Date.parse(r.startedAt) <= Date.parse(r.finishedAt) && !!r.selection === !!r.deck,
+);
+export type GameSummary = z.infer<typeof gameSummarySchema>;
+
 const targets = z.array(key).max(100);
 const logged = { logIndex: index.optional(), actor: seat };
 const animated = { seq: index, batch: index, target: key };
@@ -255,19 +298,4 @@ export function reachedRoundTwo(
   );
 }
 
-// Keep the full history for playback. Only the surviving branch contributes
-// to statistics. The undo position itself is a restore, never a new play.
-export function activePositions(frames: Position[]) {
-  const branch: Position[] = [];
-  for (const frame of frames) {
-    if (frame.undo) {
-      while (
-        branch.length &&
-        (frame.undo.toSequence === null || branch.at(-1)!.sequence > frame.undo.toSequence)
-      )
-        branch.pop();
-    }
-    branch.push(frame);
-  }
-  return branch;
-}
+export { activePositions } from './observations.ts';

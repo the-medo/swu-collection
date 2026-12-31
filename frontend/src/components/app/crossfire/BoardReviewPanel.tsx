@@ -14,7 +14,7 @@ import './replay.css';
 
 export function BoardReviewPanel({
   title,
-  backTo = '/crossfire',
+  backTo = { to: '/crossfire' },
   backLabel,
   playback,
   practice,
@@ -24,7 +24,9 @@ export function BoardReviewPanel({
   children,
 }: {
   title: string;
-  backTo?: '/crossfire' | '/statistics/history';
+  backTo?:
+    | { to: '/crossfire' | '/statistics/history' }
+    | { to: '/teams/$teamId/statistics/history'; params: { teamId: string } };
   backLabel: string;
   playback?: ReactNode;
   practice?: boolean;
@@ -37,7 +39,7 @@ export function BoardReviewPanel({
   const titleId = useId();
   const label = practice ? 'Practice invitation' : playback ? 'Replay options' : 'Report details';
   const backLink = (
-    <Link to={backTo} className="cf-leave" title={backLabel} aria-label={backLabel}>
+    <Link {...backTo} className="cf-leave" title={backLabel} aria-label={backLabel}>
       <ArrowLeft size={16} />
       <span>{backLabel}</span>
     </Link>

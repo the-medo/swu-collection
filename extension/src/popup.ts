@@ -13,6 +13,7 @@ type Status = {
   error?: boolean;
   denied?: boolean;
   enabled: boolean;
+  resultsOnly?: boolean;
   connected?: boolean;
   pending?: boolean;
   sessionOnly?: boolean;
@@ -26,6 +27,8 @@ const avatar = get('#avatar');
 const account = get('#account');
 const state = get('#state');
 const action = get<HTMLButtonElement>('#action');
+const results = get<HTMLButtonElement>('#results');
+let discardToResults = false;
 const connect = get<HTMLButtonElement>('#connect');
 const retry = get<HTMLButtonElement>('#retry');
 const latest = get<HTMLAnchorElement>('#latest');
@@ -48,6 +51,7 @@ link('#history', '/statistics/history').prepend(icon('recent'));
 link('#stats', '/statistics/decks').prepend(icon('chart'));
 deck.append(icon('external'));
 latest.prepend(icon('replay'));
+get('#result-icon').append(icon('chart'));
 get('#indicator').append(icon('record'));
 get('summary').prepend(icon('lock'));
 get('summary').append(icon('down'));
@@ -128,17 +132,23 @@ function render(status: Status) {
       ? 'Check your connection to SWUBASE and try again.'
       : enabled
         ? 'Sign back in to resume recording.'
-        : 'Sign in to pick decks and save private replays. Karabast can read your chosen deck, even if private.';
+        : 'Sign in to pick decks. Results and replays save by default. Karabast can read your chosen deck, even if private.';
   connect.textContent = status.denied ? 'Open SWUBASE' : error ? 'Try again' : 'Sign in to SWUBASE';
   connect.onclick = () =>
     error
       ? void refresh()
       : void chrome.tabs.create({ url: status.denied ? SWUBASE_ORIGIN : signIn });
   get('#recorder').hidden = action.hidden = !user && !enabled;
+  const recording = enabled && !status.resultsOnly;
+  results.setAttribute('aria-checked', String(enabled));
+  results.onclick = () => void refresh(enabled ? 'disable' : 'enable', user?.id, !enabled);
+  get('#recording-hint').textContent = recording
+    ? 'Team replays show your hand and resources.'
+    : 'Turn on to save replays and private notes.';
   state.textContent = !enabled
     ? status.discardPending
       ? 'Off · Pending local deletion. Try enabling again when storage is available to finish cleanup.'
-      : 'Off · Send your board, deck, hand, resources and actions to SWUBASE for replays and stats.'
+      : 'Companion won’t save games. Linked Karabast stats are separate.'
     : error
       ? 'Couldn’t check recording status.'
       : !connected
@@ -147,11 +157,12 @@ function render(status: Status) {
           ? status.sessionOnly
             ? 'Local storage unavailable. Retry before closing Chrome.'
             : 'Upload pending. Your game is still in this browser.'
-          : status.notice || 'Ready for your next game.';
-  action.setAttribute('aria-checked', String(enabled));
-  action.title = enabled ? 'Disable recording' : 'Enable recording';
+          : status.notice ||
+            (recording ? 'Ready for your next game.' : 'Results and card stats · Replays off.');
+  action.setAttribute('aria-checked', String(recording));
+  action.title = recording ? 'Disable recording' : 'Enable recording';
   get('#recorder').classList.toggle('attention', !!pending || (enabled && !connected));
-  action.onclick = () => void refresh(enabled ? 'disable' : 'enable', user?.id);
+  action.onclick = () => void refresh(recording ? 'disable' : 'enable', user?.id, recording);
   retry.hidden = !connected || !pending;
   latest.hidden = !connected || !last;
   if (!latest.hidden)
@@ -172,15 +183,20 @@ function render(status: Status) {
   }
 }
 
-async function refresh(type = 'status', owner?: string) {
-  const buttons = [action, connect, retry, discard];
+async function refresh(type = 'status', owner?: string, resultsOnly = false) {
+  const buttons = [action, results, connect, retry, discard];
   for (const button of buttons) button.disabled = true;
   confirmation.hidden = true;
-  const enabled = action.getAttribute('aria-checked') === 'true';
+  const unavailable = {
+    error: true,
+    enabled: results.getAttribute('aria-checked') === 'true',
+    resultsOnly: action.getAttribute('aria-checked') === 'false',
+  };
   try {
     if (type === 'enable' || type === 'disable' || type === 'discard') {
-      const change = await chrome.runtime.sendMessage({ type, owner });
+      const change = await chrome.runtime.sendMessage({ type, owner, resultsOnly });
       if (change?.confirm) {
+        discardToResults = resultsOnly;
         confirmation.hidden = false;
         cancel.focus();
         return;
@@ -189,11 +205,9 @@ async function refresh(type = 'status', owner?: string) {
     const result: Status | undefined = await chrome.runtime.sendMessage({
       type: type === 'retry' ? 'retry' : 'status',
     });
-    render(
-      result?.error || !result ? { error: true, enabled: result?.enabled ?? enabled } : result,
-    );
+    render(result?.enabled === undefined ? unavailable : result);
   } catch {
-    render({ error: true, enabled });
+    render(unavailable);
   } finally {
     for (const button of buttons) button.disabled = false;
   }
@@ -202,7 +216,7 @@ cancel.onclick = () => {
   confirmation.hidden = true;
   action.focus();
 };
-discard.onclick = () => void refresh('discard');
+discard.onclick = () => void refresh('discard', undefined, discardToResults);
 retry.onclick = () => void refresh('retry');
 void refresh();
 

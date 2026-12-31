@@ -5,6 +5,7 @@ import {
   compositionSchema,
   signalsSchema,
   type RecordingV2,
+  type GameSummary,
   activePositions,
   frameSchema,
   matchSchema,
@@ -34,7 +35,24 @@ export const observationSchema = z.discriminatedUnion('kind', [
 export type Draft = Omit<RecordingV2, 'outcome' | 'finishedAt'> & {
   outcome: Recording['outcome'] | null;
   finishedAt: string | null;
+  cardMetrics?: GameSummary['cardMetrics'];
+  // The lobby supplied an outcome while the actual final board was delayed.
+  awaitingBoard?: true;
 };
+
+// Only a previously complete draft can have this flag. Replace the
+// synthetic ending and run all normal gap checks on the real update.
+function beforeLobbyFallback(draft: Draft): Draft {
+  if (!draft.awaitingBoard) return draft;
+  const { awaitingBoard: _, ...original } = draft;
+  return {
+    ...original,
+    partial: false,
+    frames: original.frames.slice(0, -1),
+    outcome: null,
+    finishedAt: null,
+  };
+}
 
 export function advanceRecording(
   previous: Draft | undefined,
@@ -77,7 +95,7 @@ export function advanceRecording(
         ? selected.selection
         : null;
   const current: Draft = continued
-    ? prior
+    ? beforeLobbyFallback(prior)
     : {
         version: 2,
         gameId: event.gameId,
@@ -93,7 +111,7 @@ export function advanceRecording(
         startedAt: now,
         finishedAt: null,
         outcome: null,
-        partial: event.frame.phase !== 'setup',
+        partial: event.frame.phase !== 'setup' || event.frame.p1.resources > 0,
         frames: [],
       };
   const { outcome } = event;
@@ -146,7 +164,7 @@ export function advanceRecording(
     outcome === current.outcome &&
     stableKey(match) === stableKey(current.match)
   )
-    return previous;
+    return current;
   return {
     ...current,
     frames,

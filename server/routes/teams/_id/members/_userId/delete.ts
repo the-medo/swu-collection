@@ -1,3 +1,4 @@
+import { invalidateGameResultSockets } from '../../../../../lib/ws/gameResultsRealtime.ts';
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
@@ -13,6 +14,7 @@ export const teamsIdMembersUserIdDeleteRoute = new Hono<AuthExtension>().delete(
     const { id: teamId, userId } = c.req.valid('param');
     const result = await removeTeamMember(teamId, userId, user.id);
     if (result.status !== 200) return c.json({ message: result.message }, result.status);
+    invalidateGameResultSockets({ teamId });
     return c.json({ data: result.data });
   },
 );

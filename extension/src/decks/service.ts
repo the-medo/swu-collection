@@ -4,7 +4,8 @@ import type {
   DeckLibrary,
   TournamentLibrary,
 } from '../../../shared/karabast/decks.ts';
-import { layouts, makeShelf, type Preferences } from './model.ts';
+
+import { deckInput, layouts, makeShelf, type Preferences } from './model.ts';
 declare const SWUBASE_ORIGIN: string;
 const url = SWUBASE_ORIGIN + '/api/karabast-recordings/decks';
 const options: RequestInit = { credentials: 'include', cache: 'no-store', redirect: 'error' };
@@ -156,7 +157,7 @@ export async function deckMessage(
       headers: { 'X-Swubase-Account': message.owner },
     });
     if (!response.ok) return { error: response.status };
-    const { data, list, deckId, deckVersionId } = await response.json();
+    const { data, list, deckId, deckVersionId, linkable } = await response.json();
     if (message.type === 'deck-list') return { list };
     if (!Array.isArray(data?.deck) || !Array.isArray(data.sideboard)) return { error: 422 };
     const cards = [
@@ -166,9 +167,11 @@ export async function deckMessage(
       ...data.deck,
       ...data.sideboard,
     ];
-    const json = JSON.stringify(data);
+    // Karabast only recognizes SWUBase stats for native deck links. Local
+    // decks cannot be fetched by karabast.net and must stay on the JSON path.
+    const input = deckInput(SWUBASE_ORIGIN, message.id, linkable, data);
     // Match the native JSON parser in forceteki-client/src/app/_utils/checkJson.ts.
-    if (json.length > 5000) return { error: 413 };
+    if (input.length > 5000) return { error: 413 };
     if (
       !data.deck.length ||
       cards.some(
@@ -177,8 +180,7 @@ export async function deckMessage(
       )
     )
       return { error: 422 };
-    // Only keep the selected export in the extension worker. The game page
-    // receives the ordinary Karabast JSON, without private version metadata.
+    // Keep the exact export for comparison against the actual lobby list.
     await chrome.storage.session.set({
       ['selected:' + tabId]: {
         owner: message.owner,
@@ -192,7 +194,7 @@ export async function deckMessage(
         },
       },
     });
-    return { json };
+    return { input };
   }
   if (message.type === 'deck-used') {
     await chrome.storage.session.remove('launch:' + tabId);

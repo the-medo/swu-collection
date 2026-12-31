@@ -3,10 +3,10 @@ import { isPracticeResult } from '../../../../../shared/lib/statisticsScope.ts';
 import { useSession } from '@/lib/auth-client.ts';
 import { useGetGameResults } from '@/api/game-results/useGetGameResults.ts';
 import { useMemo } from 'react';
-import { GameResult } from '../../../../../server/db/schema/game_result.ts';
+import type { GameResult } from '../../../../../server/db/schema/game_result.ts';
 import { useSearch } from '@tanstack/react-router';
 import { format } from 'date-fns';
-import { MatchResult } from '@/components/app/statistics/lib/MatchResult.ts';
+import type { MatchResult } from '@/components/app/statistics/lib/MatchResult.ts';
 import { useTeamDataMap } from '@/components/app/statistics/lib/useTeamDataMap.ts';
 import { createMatchResultBasedOnGameResult } from '@/components/app/statistics/lib/lib.ts';
 import {
@@ -69,7 +69,8 @@ export const useGameResults = (
   } = useGetGameResults({
     dateFrom: datetimeFrom,
     dateTo: datetimeTo,
-    enabled: !!session.data,
+    enabled: !!session.data && (!teamId || !!teamDataMap.accessRevision),
+    accessRevision: teamDataMap.accessRevision,
     userId: session.data?.user.id,
     teamId,
   });
@@ -121,13 +122,15 @@ export const useGameResults = (
 
         if (sFormatId && game.otherData?.deckInfo?.formatId !== sFormatId) return;
         if (sKarabastFormat && game.format !== sKarabastFormat) return;
-        if (teamId && game.deckId && !teamDataMap.decks[game.deckId]) return;
+        if (
+          teamId &&
+          (!game.deckId ||
+            !teamDataMap.decks[game.deckId] ||
+            !Object.hasOwn(teamDataMap.members, game.userId))
+        )
+          return;
 
-        // Never show private replay links in a shared team view.
-        gamesObject[game.id] =
-          teamId && game.otherData?.karabastReplay
-            ? { ...game, otherData: { ...game.otherData, karabastReplay: undefined } }
-            : game;
+        gamesObject[game.id] = teamId ? { ...game } : game;
       }
     });
 
@@ -166,7 +169,8 @@ export const useGameResults = (
     const matchesObject: Record<string, MatchResult> = {};
 
     gamesArray.forEach(game => {
-      const series = game.otherData?.karabastReplay?.seriesId;
+      // Keep the shared native match ID for games between teammates.
+      const series = teamId ? undefined : game.otherData?.karabastReplay?.seriesId;
       let matchId = series ? `karabast-browser:${series}` : game.matchId || `manual-${game.id}`;
       if (!matchesObject[matchId]) {
         matchesObject[matchId] = createMatchResultBasedOnGameResult(

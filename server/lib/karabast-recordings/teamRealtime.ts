@@ -152,6 +152,14 @@ async function snapshot(teamId: string, peers: Peer[]) {
   };
 }
 
+// The website can read shared presence without joining a lobby, renewing a
+// lease, or receiving the extension's match details and invitation capabilities.
+export async function companionRoster(teamId: string, owner: string) {
+  const { team, members } = await snapshot(teamId, []);
+  const view = rooms.view(team, members, owner, '');
+  return view?.members.map(({ id, name, image, state }) => ({ id, name, image, state }));
+}
+
 function active(peer: Peer) {
   return subscribers.get(peer.teamId)?.has(peer);
 }

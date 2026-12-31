@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
+import { z } from 'zod';
 import { zValidator } from '@hono/zod-validator';
 import { and, eq } from 'drizzle-orm';
 import type { AuthExtension } from '../auth/auth.ts';
@@ -8,6 +9,7 @@ import { team } from '../db/schema/team.ts';
 import { teamMember } from '../db/schema/team_member.ts';
 import { teamSync, teamSocketScope } from '../../shared/karabast/team.ts';
 import {
+  companionRoster,
   extensionOrigin,
   issueTeamTicket,
   limitTeam,
@@ -37,6 +39,10 @@ export const karabastTeamRoute = new Hono<AuthExtension>()
       maintenance: teamMaintenance(),
       data: data.map(t => ({ ...t, online: onlineCount(t.id, owner) })),
     });
+  })
+  .get('/:teamId/roster', zValidator('param', z.object({ teamId: z.guid() })), async c => {
+    const data = await companionRoster(c.req.valid('param').teamId, c.get('user')!.id);
+    return data ? c.json({ data }) : c.json({ message: 'Team unavailable.' }, 403);
   })
   .post('/socket', bodyLimit({ maxSize: 512 }), zValidator('json', teamSocketScope), async c => {
     const owner = c.get('user')!.id;

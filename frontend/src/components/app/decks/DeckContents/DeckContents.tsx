@@ -1,3 +1,4 @@
+import { useCompanionReady } from '@/hooks/useCompanionReady';
 import DeckVersions from '../DeckVersions/DeckVersions.tsx';
 import { useGetDeck } from '@/api/decks/useGetDeck.ts';
 import { useSidebar } from '@/components/ui/sidebar.tsx';
@@ -67,13 +68,6 @@ const getDeckCardsKarabastMessage = (count: number) =>
 const getLeaderBaseKarabastMessage = (count: number) =>
   `${count} leader/base ${count === 1 ? 'card is' : 'cards are'} not implemented in Karabast.`;
 
-function subscribeToCompanion(onReady: () => void) {
-  window.addEventListener('swubase:companion-ready', onReady);
-  return () => window.removeEventListener('swubase:companion-ready', onReady);
-}
-
-const isCompanionReady = () => document.documentElement.dataset.swubaseCompanion === 'ready';
-
 const DeckContents: React.FC<DeckContentsProps> = ({
   deckId,
   setDeckId,
@@ -100,7 +94,7 @@ const DeckContents: React.FC<DeckContentsProps> = ({
   const [localTab, setLocalTab] = useState<DeckDetailTab>('decklist');
   const subpages = useRef<HTMLDivElement>(null);
   const user = useUser();
-  const companionReady = React.useSyncExternalStore(subscribeToCompanion, isCompanionReady);
+  const companionReady = useCompanionReady();
   const canLaunchKarabast = companionReady && !embedded && !deckbuilder && !!user && !!detail;
   const sharingId = React.useId();
   const { data: collectionInfoInDecks } = useGetUserSetting('collectionInfoInDecks');

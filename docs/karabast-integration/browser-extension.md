@@ -14,9 +14,19 @@ Share the unlisted `/extension` page directly.
 Anyone with the URL can download the ZIP, including signed-out visitors.
 Keep it out of navigation, search and sitemaps. The page and ZIP both use
 `X-Robots-Tag: noindex, nofollow`. The URL can be forwarded. The popup includes help and privacy.
-The signed-out `/companion` guide shares its source with the packaged help.
-The website privacy policy links to `/companion#privacy`. Neither page
-links to the unlisted ZIP.
+
+The public `/companion` page shares the packaged guide’s help, privacy and
+contact content. Keep `/companion#help`, `/companion#privacy` and
+`/companion#contact` accessible without signing in. The website privacy
+policy links to `/companion#privacy`. Neither page links to the unlisted ZIP.
+
+The overview shows store screenshots until the user signs in and the
+extension signals readiness on this exact origin. Test the personalized
+view with an unpacked build configured for the worktree URL. The three
+panels show the player’s latest distinct Karabast decks, their selected
+team’s shared activity and their latest recordings. Results without
+recordings still count for decks. Reading the roster does not publish
+presence or join a lobby.
 
 The app image runs `python3 extension/store/package.py --download-only` before
 removing the frontend sources. Run that command locally to prepare the download
@@ -34,7 +44,7 @@ Chrome handles Store updates separately.
 
 Any signed-in SWUBASE account can use Companion. A signed-out request to
 `/api/karabast-recordings/account` must get HTTP 401. Team features require
-current membership. Recordings, notes and detailed statistics are owner-only.
+current membership. Notes, bookmarks and detailed recording statistics are owner-only.
 The maintenance dashboard remains admin-only. Leave storage on PostgreSQL
 until the [archive rollout](#private-r2-rollout-before-general-release).
 
@@ -83,8 +93,9 @@ bun run extension:build "$BETTER_AUTH_URL"
    unpacked** and choose `extension/dist`. Reload the extension after rebuilding.
 2. Open the extension and choose **Sign in to SWUBASE**. Sign in to this development
    instance in the same browser profile. Open the popup again, verify the
-   avatar and name, then turn on **Game recording**. The switch is
-   independent of the deck picker.
+   avatar and name. **Save game results** and **Game recording** start on.
+   Recording requires results. Turn recording off to keep results and card totals or
+   turn results off to disable both. The deck picker is independent.
 3. Open a deck in SWUBASE and click **Play on Karabast**, or reload Karabast and start a fresh game. The extension expects the lobby
    and game to appear in the same tab. Look for **Recording this game…** in
    the popup, **REC** on the pinned toolbar icon and the indicator above chat.
@@ -101,9 +112,8 @@ bun run extension:build "$BETTER_AUTH_URL"
    The default advances one position per second at 1×.
 5. If an upload failed, sign back in to the original account. Companion
    retries automatically. Choose **Retry uploads** for an immediate attempt.
-   Disabling recording clears local
-   drafts and pending uploads after confirmation. It leaves already saved
-   games on SWUBASE.
+   Switching off recording or results clears local
+   drafts and pending uploads after confirmation. Games already on SWUBASE stay saved.
 
 Companion uploads a completed game only when its final position confirms round 2
 or later. A game ending in setup, round 1 or an unknown round shows **Not saved**.
@@ -124,6 +134,38 @@ partial recording with no known round keeps its original result.
 **Last deck** opens the most recent picker selection in SWUBASE if you still
 have access. Only that deck summary is requested. Expand **Privacy & deck
 sharing** for details about automatic deck loading and saved games.
+
+## Results and replay controls
+
+From 0.16.0 a first signed-in Karabast visit or popup open pins the SWUBASE
+account and enables both features. An existing account stays pinned. An
+explicit off choice (including a stored null owner from older builds) stays
+off. A different account cannot receive a queued game. Change settings
+before entering a lobby and reload the tab after signing in.
+
+With recording off, Companion compares consecutive positions in the game
+tab to count cards drawn, played and resourced. It keeps only the last
+position in memory. A late start, missed updates or an undo can leave the
+totals unavailable. Authenticated `POST /api/karabast-recordings/result`
+accepts the game and series identity, timing, round, format, outcome, matchup,
+optional card totals by UID and a matching deck selection with its list
+for verification. Main-deck UIDs include undrawn cards for the inclusion
+count even without a deck selection. An omitted total map leaves earlier
+counts intact. An explicit null retracts Companion totals after an undo.
+The server saves no replay or automatic deck version.
+A native report without a deck ID can retain the verified browser association.
+Karabast can still send linked account reports independently with both
+switches off.
+
+A successful replay upload saves the result in the same transaction. The
+recorder also projects the final outcome separately in case the board fails
+validation. For best-of-one games a fresh lobby winner can settle a known
+game if the winning board never arrives. The lobby retains the winner
+across rematches, so the same winner requires a winning board or a new
+rematch request before Companion can settle the next game. A recovered
+replay is partial.
+A rejected or oversized replay can fall back to a result, and a temporary
+replay failure can save the result while the private upload retries.
 
 ## Teammate invitations
 
@@ -255,7 +297,11 @@ field to highlight a deck and press Enter to confirm it.
 
 All layouts support search, format filters and **Karabast controls** to
 restore the original form. Choose **Select deck** to change the selection.
-The native JSON parser may reject long decks or unsupported card IDs. The
+In production, public and unlisted decks use the native
+`https://swubase.com/decks/<id>` URL with the selected parent or saved version.
+This lets Karabast recognize SWUBase for its linked Premier statistics.
+Private decks and local builds use JSON. The native JSON parser may reject
+long decks or unsupported card IDs. The
 original form stays available on unfamiliar layouts and when signed out of SWUBASE.
 
 With a deck ready, choose **Join queue** to refresh that deck or saved version
@@ -370,16 +416,29 @@ Capture depends on which updates the running server makes available.
   blocks their upload until deletion succeeds. Uninstalling clears local data. Long
   games may lose intermediate positions or hit storage limits. Both formats
   accept up to 1,500 positions and 6 MiB of JSON per game.
-- The API saves the compressed replay in private R2 or PostgreSQL. Only the
-  result owner can fetch it. Deleting the underlying game result removes
-  the recording. Personal history includes only replay metadata. Team views
-  omit replay links. Existing sharing rules still apply to game statistics.
+- The API saves the compressed replay in private R2 or PostgreSQL. Deleting
+  the underlying game result removes replay access. Personal history includes
+  replay metadata. Only the owner can fetch replay annotations.
+- Any current member can open **Replay** in team history or deck match history
+  for past and future recordings. The team query returns a replay link
+  without annotations. Each replay request checks both memberships and the
+  deck link in that team before loading the recording. Teammates see the recording
+  player’s hand, resources, mulligan and actions. The server omits notes,
+  bookmarks, deck and sideboard lists. Hidden opponent cards stay hidden.
+  Live spectating settings do not control finished games. Linked Karabast results
+  can auto-add played decks. Check **Auto-add decks** in **Team → Members**.
+  Turning it off leaves existing links in place. Members can also link public
+  and unlisted decks. Notify existing users about replay sharing before release.
 - The [server integration](integration-workflow.md) takes precedence for
   game results and card counters on the same account and Karabast game ID.
-  Browser-only results combine observed moves with recognized play messages.
-  The card stats page excludes these counts unless the viewer opts in. A partial recording
-  supplies no estimated counts. Moving a card from hand to discard alone
-  does not establish whether the card was played or discarded.
+  Personal and team Card Statistics read the same `game_result.card_metrics`.
+  If Karabast sends no counters, a complete replay or the results upload can
+  supply them. A populated Karabast report replaces those totals, in either
+  arrival order. Empty retries preserve existing counts. Games without counts
+  still contribute to the record. Both Companion modes use observed moves and
+  play messages. Moving a card from hand to discard alone does not establish
+  whether the card was played or discarded. Detailed replay analysis stays
+  in the separate private recording panel.
 - This is a development build. Validate with consenting live games before
   distribution. Reconnects, changed packet formats, incomplete series and
   undo can cause gaps. The page can forge observations, so treat browser
@@ -391,8 +450,7 @@ Open **Statistics → Decks**, select a deck and expand **Karabast recording
 statistics** under **Card stats**. Only your complete, included, standard
 Karabast games with a linked deck ID and the current calculation version
 qualify. The panel combines versions. The existing pre/post-sideboard control
-applies. Other history filters and the estimate checkbox affect the existing
-tables separately. A shared deck never grants access to another player's
+applies. Other history filters affect the main table separately. A shared deck never grants access to another player's
 recording statistics.
 
 **Current meta** starts on the latest effective meta date for the result's
@@ -575,7 +633,7 @@ the unlisted ZIP, ordinary accounts, session revocation, launching saved version
 expired launch requests, recording status, end-game summaries, early concessions,
 Deck Stats provider messages, session counts,
 private notes, bookmarks, score corrections and retries after closing the tab.
-It also covers owner-only access, result reconciliation and playback from
+It also covers personal playback, filtered team playback, revocation, result reconciliation and playback from
 history on desktop and a mobile viewport. It checks private
 deck aggregates and exercises R2 transfers, retries, integrity checks and
 deletion against a loopback S3 fixture with disposable data.

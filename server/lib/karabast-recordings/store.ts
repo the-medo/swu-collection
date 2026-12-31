@@ -7,12 +7,14 @@ import { db } from '../../db';
 import { karabastRecording, replayObject } from '../../db/schema/karabast_recording.ts';
 import { gameResult, type GameResultOtherData } from '../../db/schema/game_result.ts';
 import { createKarabastCardIdResolver } from '../game-results/resolveKarabastCardId.ts';
-import { invalidateGameResultSockets } from '../ws/gameResultsRealtime.ts';
+import { notifyGameResultUpserts } from '../game-results/upsertGameResults.ts';
 import { getMergedCardList } from '../cards/cardListProvider.ts';
 import { prepareSelection } from './selection.ts';
-import { browserResult, resolveRecording } from './results.ts';
+import { teamGameAccess } from '../game-results/teamGameAccess.ts';
+import { teamReplay } from './teamReplay.ts';
+import { browserResult, companionCounters, resolveRecording } from './results.ts';
 
-import { digest, type Archive } from './archive.ts';
+import { decodePayload, digest, type Archive } from './archive.ts';
 import { recordingTransaction } from './directUpload.ts';
 import { extractStatistics, calculationVersion } from './statistics.ts';
 import { replaceStatistics } from './derived.ts';
@@ -36,8 +38,8 @@ export async function saveRecording(
     match,
     bookmarkCount: replay.version === 2 ? (replay.bookmarks?.length ?? 0) : 0,
   };
-  const fallback = browserResult(userId, replay, resolve);
-  const stats = extractStatistics(replay, fallback.cardMetrics);
+  const { cardMetrics, ...fallback } = browserResult(userId, replay, resolve);
+  const stats = extractStatistics(replay, cardMetrics);
   const result = await recordingTransaction(async (tx, upload) => {
     // Take the deck lock before the result lock, as in processKarabastGame.
     const finalize =
@@ -46,7 +48,7 @@ export async function saveRecording(
     // The server can replace our provisional stats without touching the replay.
     await tx
       .insert(gameResult)
-      .values(fallback)
+      .values({ ...fallback, cardMetrics })
       .onConflictDoNothing({
         target: [gameResult.userId, gameResult.gameId],
       });
@@ -120,7 +122,11 @@ export async function saveRecording(
       .update(gameResult)
       .set({
         ...(browserOwned ? fallback : {}),
-        ...(browserOwned && replay.version === 2
+        // A partial correction cannot substantiate totals sent for an
+        // earlier ending while the replay service was unavailable.
+        ...companionCounters(existing, info, partial ? null : cardMetrics),
+        ...((browserOwned || (!existing.deckId && !existing.manuallyEdited && selection)) &&
+        replay.version === 2
           ? (selection ?? { deckId: null, deckVersionId: null })
           : {}),
         updatedAt: sql`clock_timestamp() AT TIME ZONE 'UTC'`,
@@ -129,10 +135,34 @@ export async function saveRecording(
       .returning();
     return { id: updated.id, selection };
   }, getArchive);
-  if (result) invalidateGameResultSockets({ userId });
+  if (result) await notifyGameResultUpserts([{ userId, id: result.id }]);
   return result;
 }
 
-export async function readRecording(userId: string, id: string, archive?: Archive) {
-  return readOwnedRecording(db, userId, id, true, archive);
+export async function readRecording(
+  userId: string,
+  id: string,
+  archive?: Archive,
+  teamId?: string,
+) {
+  if (!teamId) return readOwnedRecording(db, userId, id, true, archive);
+  const [row] = await db
+    .select({
+      payload: karabastRecording.payload,
+      digest: karabastRecording.digest,
+      objectId: replayObject.id,
+    })
+    .from(karabastRecording)
+    .leftJoin(replayObject, eq(replayObject.resultId, karabastRecording.resultId))
+    .innerJoin(gameResult, eq(karabastRecording.resultId, gameResult.id))
+    .where(
+      and(
+        eq(gameResult.id, id),
+        eq(gameResult.gameSource, 'karabast'),
+        teamGameAccess(teamId, userId),
+      ),
+    );
+  if (!row) return null;
+  const { replay } = await decodePayload(row, archive);
+  return teamReplay(replay);
 }

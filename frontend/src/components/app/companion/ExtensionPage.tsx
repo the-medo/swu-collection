@@ -79,8 +79,8 @@ const tips = [
   ],
   [
     Video,
-    'Recording starts off',
-    'Turn on Game recording before a match to save private replays, notes and bookmarks in your history. Games must reach round 2.',
+    'Results and replays start on',
+    'Games count from round 2. Team replays show your hand and resources. Turn off Game recording to keep results and card stats without replays. Turn off Save game results to stop both.',
   ],
 ] as const;
 
@@ -119,8 +119,8 @@ export default function ExtensionPage() {
         </div>
         <h1 className="mt-4 max-sm:text-3xl!">SWUBASE Companion</h1>
         <p className="max-w-md text-base text-white/90">
-          Play your SWUBASE decks on Karabast, invite teammates and review your games with private
-          replays.
+          Play your SWUBASE decks on Karabast, invite teammates and replay games from personal or
+          team statistics.
         </p>
         <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2">
           {bytes ? (

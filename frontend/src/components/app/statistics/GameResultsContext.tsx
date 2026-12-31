@@ -1,14 +1,14 @@
 import * as React from 'react';
 import { createContext, useContext, useEffect } from 'react';
 import {
-  StatisticsHistoryData,
+  type StatisticsHistoryData,
   useGameResults,
 } from '@/components/app/statistics/useGameResults.ts';
 import { useSearch } from '@tanstack/react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { useSession } from '@/lib/auth-client.ts';
 import { useAppRealtime } from '@/components/app/realtime/context.ts';
-import { GameResult } from '../../../../../server/db/schema/game_result.ts';
+import type { GameResult } from '../../../../../server/db/schema/game_result.ts';
 import type { GameResultsScope } from '../../../../../shared/types/game-results-realtime.ts';
 
 const GameResultsContext = createContext<StatisticsHistoryData | undefined>(undefined);
@@ -57,7 +57,10 @@ export const GameResultsProvider: React.FC<GameResultsProviderProps> = ({ teamId
       if (!relevant) return;
       // Refetch through the account/team API so Query and Dexie both receive updates.
       void queryClient.invalidateQueries({ queryKey: ['game-results', scopeId] });
-      if (teamId) void queryClient.invalidateQueries({ queryKey: ['team-deck-map', teamId] });
+      if (teamId) {
+        void queryClient.invalidateQueries({ queryKey: ['team-deck-map', teamId] });
+        void queryClient.invalidateQueries({ queryKey: ['team-members', teamId] });
+      }
     });
     const unsubscribe = realtime.subscribe({
       topic: 'game-results',

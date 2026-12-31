@@ -10,6 +10,9 @@ import {
 } from '../../server/lib/karabast-recordings/maintenance.ts';
 import { readRecording, saveRecording } from '../../server/lib/karabast-recordings/store.ts';
 import { saveReplayNote } from '../../server/lib/karabast-recordings/tracker.ts';
+import { upsertGameResults } from '../../server/lib/game-results/upsertGameResults.ts';
+import { saveGameSummary } from '../../server/lib/karabast-recordings/summary.ts';
+import { gameSummary } from '../src/summary.ts';
 import { sampleRecording } from './replay-fixture.ts';
 
 const enabled = process.env.COMPANION_ARCHIVE_TEST === '1';
@@ -231,4 +234,100 @@ test.skipIf(!enabled)(
     });
   },
   10000,
+);
+
+test.skipIf(!enabled)(
+  'native counters replace Companion totals once and empty reports preserve counts in either order',
+  async () => {
+    await fixture(async (userId, archive) => {
+      for (const replay of [true, false]) {
+        for (const nativeFirst of [true, false]) {
+          const game = sampleRecording();
+          const { gameId, lobbyId } = game;
+          const companion = () =>
+            replay
+              ? saveRecording(userId, game, sizes, () => archive)
+              : saveGameSummary(userId, gameSummary(game));
+          const native = (withCounts = false) =>
+            upsertGameResults([
+              {
+                gameId,
+                userId,
+                gameSource: 'karabast',
+                isWinner: false,
+                otherData: { karabastLobbyId: lobbyId, roundNumber: 7 },
+                cardMetrics: withCounts ? { 'battlefield-marine': { drawn: 5 } } : {},
+              },
+            ]);
+          const rows =
+            () => sql`select is_winner, other_data, card_metrics, r.result_id is not null as replay
+            from game_result g left join karabast_recording r on g.id=r.result_id
+            where g.user_id=${userId} and g.game_id=${gameId}`;
+          if (nativeFirst) await native();
+          await companion();
+          await native();
+          await native();
+          const fallback = await rows();
+          expect(fallback).toHaveLength(1);
+          expect(fallback[0].is_winner).toBe(false);
+          expect(fallback[0].replay).toBe(replay);
+          expect(fallback[0].other_data).toEqual({
+            karabastLobbyId: lobbyId,
+            roundNumber: 7,
+            cardMetricsFromCompanion: true,
+          });
+          expect(fallback[0].card_metrics['battlefield-marine']).toEqual({
+            drawn: 2,
+            played: 1,
+            resourced: 1,
+          });
+          const correction = { ...gameSummary(game), cardMetrics: null };
+          if (!replay) {
+            await saveGameSummary(userId, { ...correction, cardMetrics: undefined });
+            expect((await rows())[0].card_metrics).toEqual(fallback[0].card_metrics);
+            await saveGameSummary(userId, correction);
+            expect((await rows())[0].card_metrics).toEqual({});
+            await companion();
+          }
+          await native(true);
+          await companion();
+          await saveGameSummary(userId, correction);
+          await native();
+          const updated = await rows();
+          expect(updated).toHaveLength(1);
+          expect(updated[0].card_metrics).toEqual({ 'battlefield-marine': { drawn: 5 } });
+          expect(updated[0].other_data).toEqual({ karabastLobbyId: lobbyId, roundNumber: 7 });
+          expect(updated[0].replay).toBe(replay);
+        }
+      }
+    });
+  },
+);
+
+test.skipIf(!enabled)(
+  'a partial replay retracts counters from an earlier ending while preserving native counts',
+  async () => {
+    await fixture(async (userId, archive) => {
+      for (const native of [true, false]) {
+        const game = sampleRecording();
+        const summary = gameSummary(game);
+        const saved = await saveGameSummary(userId, summary);
+        if (native) {
+          await upsertGameResults([
+            {
+              userId,
+              gameId: game.gameId,
+              gameSource: 'karabast',
+              otherData: { karabastLobbyId: game.lobbyId },
+              cardMetrics: { 'battlefield-marine': { played: 4 } },
+            },
+          ]);
+        }
+        const corrected = { ...game, partial: true, outcome: 'loss' as const };
+        await saveRecording(userId, corrected, sizes, () => archive);
+        const [row] = await sql`select card_metrics from game_result where id=${saved!.id}`;
+        expect(row.card_metrics).toEqual(native ? { 'battlefield-marine': { played: 4 } } : {});
+      }
+    });
+  },
 );

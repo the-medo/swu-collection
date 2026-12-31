@@ -116,7 +116,11 @@ export type GameResultOtherData = {
   crossfire?: CrossfireGameStatistics;
   karabastLobbyId?: string;
   fromKarabastBrowser?: boolean;
-  karabastReplay?: import('../../../shared/karabast/recording.ts').ReplayMetadata;
+  // A native result may still use Companion's counts until Karabast supplies them.
+  cardMetricsFromCompanion?: boolean;
+  karabastReplay?: import('../../../shared/karabast/recording.ts').ReplayMetadata & {
+    teamId?: string;
+  };
   roundNumber?: number;
   startedAt?: string;
   finishedAt?: string;

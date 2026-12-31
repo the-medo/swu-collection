@@ -1,13 +1,13 @@
 import Dexie from 'dexie';
 import { db } from './db';
 import type { GameResult, GameResultOtherData } from '../../../server/db/schema/game_result';
-import { CardMetrics } from '../../../shared/types/cardMetrics.ts';
+import type { CardMetrics } from '../../../shared/types/cardMetrics.ts';
 
 // Store interface for game results in IndexedDB
-// scopeId is either userId (for personal games) or teamId (for team games)
+// The cache scope includes the viewer and optional team.
 export interface GameResultStore
   extends Omit<GameResult, 'cardMetrics' | 'roundMetrics' | 'otherData'> {
-  scopeId: string; // userId or teamId for indexing
+  scopeId: string;
   cardMetrics: CardMetrics;
   roundMetrics: Record<string, unknown>;
   otherData: GameResultOtherData;
@@ -102,7 +102,7 @@ export async function storeGameResult(gameResult: GameResultStore): Promise<void
 
 /**
  * Store multiple game results (add or update)
- * Only updates if the incoming record has a newer updatedAt
+ * Ignore older responses while refreshing linked metadata for unchanged results.
  */
 export async function storeGameResults(gameResults: GameResultStore[]): Promise<void> {
   if (gameResults.length === 0) return;
@@ -116,13 +116,13 @@ export async function storeGameResults(gameResults: GameResultStore[]): Promise<
       .map(r => [`${r.scopeId}:${r.id}`, r]),
   );
 
-  // Filter to only include records that are newer or don't exist
+  // Do not let a late response overwrite newer counters.
   const recordsToStore = gameResults.filter(newRecord => {
     const existing = existingMap.get(`${newRecord.scopeId}:${newRecord.id}`);
     if (!newRecord.updatedAt) return false;
     if (!existing) return true;
-    // Compare updatedAt - only store if newer
-    return !existing.updatedAt || newRecord.updatedAt > existing.updatedAt;
+    // Linked deck metadata can change without rewriting the result.
+    return !existing.updatedAt || newRecord.updatedAt >= existing.updatedAt;
   });
 
   if (recordsToStore.length > 0) {

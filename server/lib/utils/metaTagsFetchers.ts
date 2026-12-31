@@ -547,10 +547,10 @@ export function getAboutMetaTags() {
 }
 
 export function getCompanionMetaTags() {
-  const description = 'Help, privacy and support for SWUBASE Companion. Learn about sharing decks, playing with teammates, recording games and deleting replays.';
+  const description = 'Pick your SWUBase decks on Karabast, play with teammates and watch your recorded games. Find setup help and privacy settings for the Chrome extension.';
   return {
     description,
-    'og:title': 'SWUBASE Companion | Help and privacy',
+    'og:title': 'SWUBASE Companion | Your decks, your team, on Karabast',
     'og:description': description,
     'og:image': 'https://images.swubase.com/thumbnails/base-thumbnail.webp',
     'og:url': 'https://swubase.com/companion',

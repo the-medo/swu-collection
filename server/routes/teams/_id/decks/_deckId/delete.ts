@@ -1,3 +1,4 @@
+import { invalidateGameResultSockets } from '../../../../../lib/ws/gameResultsRealtime.ts';
 import { Hono } from 'hono';
 import { db } from '../../../../../db';
 import { teamDeck } from '../../../../../db/schema/team_deck.ts';
@@ -29,5 +30,6 @@ export const teamsIdDecksDeckIdDeleteRoute = new Hono<AuthExtension>().delete('/
     return c.json({ message: 'Deck not found in this team' }, 404);
   }
 
+  invalidateGameResultSockets({ teamId });
   return c.json({ message: 'Deck removed from team' });
 });

@@ -1,10 +1,10 @@
+import { hasCardStats } from './cardStatLib.ts';
 import RecordingStatistics from './RecordingStatistics.tsx';
 import * as React from 'react';
-import { MatchResult } from '@/components/app/statistics/lib/MatchResult.ts';
+import type { MatchResult } from '@/components/app/statistics/lib/MatchResult.ts';
 import { useMemo, useState } from 'react';
 import CardStatsTable from './CardStatsTable/CardStatsTable.tsx';
 import GameNumberSelector from './components/GameNumberSelector.tsx';
-import { Checkbox } from '@/components/ui/checkbox.tsx';
 
 interface SubpageCardStatsProps {
   matches: MatchResult[];
@@ -15,7 +15,6 @@ const SubpageCardStats: React.FC<SubpageCardStatsProps> = ({ matches, recordedDe
   const hasRecordings = matches.some(match =>
     match.games.some(game => game.otherData?.karabastReplay),
   );
-  const [includeEstimates, setIncludeEstimates] = useState(false);
   const [gameNumber, setGameNumber] = useState<1 | 2>(); // undefined = all games, 1 = pre-sideboard, 2 = post-sideboard
 
   const filtered = useMemo(() => {
@@ -29,27 +28,11 @@ const SubpageCardStats: React.FC<SubpageCardStatsProps> = ({ matches, recordedDe
       );
     return result;
   }, [matches, gameNumber]);
-  const confirmed = useMemo(
-    () => filtered.filter(g => !g.otherData?.fromKarabastBrowser),
-    [filtered],
-  );
-  const estimateCount = filtered.length - confirmed.length;
+  const games = useMemo(() => filtered.filter(hasCardStats), [filtered]);
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-8">
-        <GameNumberSelector value={gameNumber} onChange={setGameNumber} />
-        {estimateCount > 0 && (
-          <label className="flex items-center gap-2 text-sm">
-            <Checkbox
-              checked={includeEstimates}
-              onCheckedChange={v => setIncludeEstimates(v === true)}
-            />
-            Include estimated card counts from {estimateCount}{' '}
-            {estimateCount === 1 ? 'game' : 'games'}
-          </label>
-        )}
-      </div>
+      <GameNumberSelector value={gameNumber} onChange={setGameNumber} />
       {hasRecordings && recordedDeckId && (
         <RecordingStatistics
           deckId={recordedDeckId}
@@ -64,7 +47,14 @@ const SubpageCardStats: React.FC<SubpageCardStatsProps> = ({ matches, recordedDe
           }
         />
       )}
-      <CardStatsTable games={includeEstimates ? filtered : confirmed} />
+      <div className="text-sm text-muted-foreground" role="status">
+        <p className="font-medium text-foreground">
+          Card data for {games.length} of {filtered.length}{' '}
+          {filtered.length === 1 ? 'game' : 'games'}
+        </p>
+        {games.length < filtered.length && <p>Your record includes games without card data.</p>}
+      </div>
+      {games.length > 0 && <CardStatsTable games={games} />}
     </div>
   );
 };

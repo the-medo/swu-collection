@@ -1,3 +1,5 @@
+import { stableKey } from './positions.ts';
+import { advanceSummary, gameSummary, summaryObservation, summarizeBoard } from './summary.ts';
 import { leaveTeam, teamMessage, teamSettings } from './team/service.ts';
 import { deckMessage } from './decks/service.ts';
 import { cleanupKey, outbox, type Session } from './outbox.ts';
@@ -76,23 +78,28 @@ async function skipUpload(key: string, session: Session) {
   await settle(session);
   await status(shortGameNotice);
 }
-async function upload(key: string, session: Session) {
-  // A retry can come from an older recording queue.
-  if (!reachedRoundTwo(session.draft)) return skipUpload(key, session);
+function postSummary(session: Session) {
+  return fetch(endpoint + '/result', {
+    ...options,
+    method: 'POST',
+    signal: AbortSignal.timeout(8000),
+    headers: { 'Content-Type': 'application/json', 'X-Swubase-Account': session.owner },
+    body: JSON.stringify(gameSummary(session.draft)),
+  }).catch(() => new Response(null, { status: 503 }));
+}
+
+async function postReplay(session: Session) {
+  const { awaitingBoard: _, cardMetrics: _totals, ...recording } = session.draft;
   const raw = new TextEncoder().encode(
-    JSON.stringify({ ...session.draft, note: session.draft.note?.trim() }),
+    JSON.stringify({ ...recording, note: recording.note?.trim() }),
   );
-  if (raw.length > maxRecordingBytes) {
-    await settle(session, true);
-    await status('Game exceeds the upload limit.');
-    return;
-  }
+  if (raw.length > maxRecordingBytes) return new Response(null, { status: 413 });
   // The committed outbox entry survives a lost response and browser restart.
   const compressed = await new Response(
     new Blob([raw]).stream().pipeThrough(new CompressionStream('gzip')),
   ).arrayBuffer();
   const useGzip = compressed.byteLength < raw.length;
-  const response = await fetch(endpoint, {
+  return fetch(endpoint, {
     ...options,
     method: 'POST',
     signal: AbortSignal.timeout(15000),
@@ -103,6 +110,29 @@ async function upload(key: string, session: Session) {
     },
     body: useGzip ? compressed : raw,
   });
+}
+
+async function upload(key: string, session: Session) {
+  if (!reachedRoundTwo(session.draft)) return skipUpload(key, session);
+  let response = session.resultsOnly
+    ? await postSummary(session)
+    : await postReplay(session).catch(() => new Response(null, { status: 503 }));
+  // Don't lose a result to an unsupported position, upload size or replay
+  // service outage. Authentication, conflicts and short games still fail closed.
+  if (!session.resultsOnly && !session.resultId) {
+    if (response.status === 400 || response.status === 413) {
+      // If the summary endpoint itself is offline, leave automatic retry enabled.
+      response = await postSummary(session);
+      if (response.ok) session.resultsOnly = true;
+    } else if (response.status >= 500 && !session.resultSaved) {
+      const saved = await postSummary(session);
+      if (saved.ok) {
+        session.resultSaved = true;
+        await persist(session);
+        if (key.startsWith('tab:') || session.sessionOnly) await storage.set({ [key]: session });
+      }
+    }
+  }
   if (response.status === 422) return skipUpload(key, { ...session, rejected: true });
   if (!response.ok) {
     // Malformed, conflicting or oversized uploads need manual intervention.
@@ -127,7 +157,8 @@ async function upload(key: string, session: Session) {
   if (key.startsWith('queued:')) await storage.remove(key);
   else await storage.set({ [key]: { ...session, pending: false, resultId: data.id } });
   await settle(session);
-  await status('Game saved privately.', data.id);
+  if (session.resultsOnly) await status('Result saved · No replay.');
+  else await status('Game and replay saved.', data.id);
 }
 // The worker serializes all changes to a game, including retries, note
 // edits and later score corrections. Only read one queued recording at a time.
@@ -174,6 +205,8 @@ type Command = {
   sequence?: number;
   note?: string;
   verify?: boolean;
+  resultsOnly?: boolean;
+  mode?: 'results' | 'record';
 };
 
 async function panel(message: Command, tabId: number, owner: unknown) {
@@ -186,7 +219,8 @@ async function panel(message: Command, tabId: number, owner: unknown) {
     if (!value.success || !owner || message.owner !== owner) return;
     const local = await storage.get([noteKey, 'paused:' + tabId]);
     const entry = local[noteKey] as LocalNote | undefined;
-    if (local['paused:' + tabId]) return;
+    if (local['paused:' + tabId] || (await chrome.storage.local.get('resultsOnly')).resultsOnly)
+      return;
     if (entry && entry.owner === owner && entry.gameId === message.gameId) {
       await storage.set({ [noteKey]: { ...entry, note: value.data } });
       return { saved: true, local: true };
@@ -206,12 +240,19 @@ async function panel(message: Command, tabId: number, owner: unknown) {
     return { tabId, state: 'Paused' };
   const { draft } = session;
   if (message.type === 'panel-read') {
-    const view = panelView(session.owner, draft, session.resultId, session.pending);
+    const view = panelView(
+      session.owner,
+      draft,
+      session.resultId,
+      session.pending,
+      session.resultsOnly,
+      session.resultSaved,
+    );
     const local = stored[noteKey] as LocalNote | undefined;
     if (local && local.owner === owner && local.gameId === draft.gameId) view.note = local.note;
     return { tabId, view };
   }
-  if (message.gameId !== draft.gameId) return;
+  if (session.resultsOnly || message.gameId !== draft.gameId) return;
   if (message.type === 'panel-bookmark') {
     const frame = draft.frames.find(f => f.sequence === message.sequence);
     const marks = draft.bookmarks ?? [];
@@ -246,7 +287,16 @@ async function panel(message: Command, tabId: number, owner: unknown) {
 }
 
 async function receive(message: Command, sender: chrome.runtime.MessageSender, receivedAt: string) {
-  const { owner } = await chrome.storage.local.get('owner');
+  let { owner, resultsOnly } = await chrome.storage.local.get(['owner', 'resultsOnly']);
+  // A missing key is a fresh profile. An explicit null is an opt-out,
+  // including profiles upgraded from the original off switch.
+  if (message.type === 'capture-init' && sender.frameId === 0 && isKarabast(sender.url)) {
+    if (owner === undefined) {
+      const current = await account().catch(() => null);
+      if (current) await chrome.storage.local.set({ owner: current.id, resultsOnly: false });
+    }
+    return;
+  }
   if (
     message.type === 'board-left' &&
     sender.frameId === 0 &&
@@ -315,38 +365,65 @@ async function receive(message: Command, sender: chrome.runtime.MessageSender, r
       }
       // Stop capture and prevent retries even if IndexedDB is currently unavailable.
       if (typeof owner !== 'string') return;
-      await chrome.storage.local.set({ owner: null, [cleanupKey(owner)]: 'all' });
+      await chrome.storage.local.set({
+        owner: message.resultsOnly ? owner : null,
+        resultsOnly: !!message.resultsOnly,
+        [cleanupKey(owner)]: 'all',
+      });
       await chrome.alarms.clear(alarm).catch(() => {});
       for (const key of Object.keys(await storage.get(null))) {
         if (key.startsWith('tab:')) await recordingBadge(Number(key.slice(4)), false);
       }
       const reset = Object.keys(await storage.get(null)).filter(
-        key => !key.startsWith('team-tab:'),
+        key =>
+          !key.startsWith('team-tab:') &&
+          !key.startsWith('selected:') &&
+          !key.startsWith('launch:'),
       );
       if (reset.length) await storage.remove(reset);
-      await outbox.cleanup(owner).catch(() => {});
+      // A failed cleanup stays off until a deliberate retry. Never let a
+      // switch to results-only mode revive an unsent private recording.
+      try {
+        await outbox.cleanup(owner);
+      } catch {
+        await chrome.storage.local.set({ owner: null });
+      }
       return;
     }
     let user: CompanionUser | null;
     try {
       user = await account();
     } catch (error) {
-      return error instanceof AccessDenied
-        ? { denied: true, enabled: !!owner }
-        : { error: true, enabled: !!owner };
+      return {
+        enabled: !!owner,
+        resultsOnly: !!owner && !!resultsOnly,
+        ...(error instanceof AccessDenied ? { denied: true } : { error: true }),
+      };
     }
-    if (message.type === 'enable' && !owner && user && user.id === message.owner) {
+    if (user && owner === undefined && message.type === 'status') {
+      owner = user.id;
+      resultsOnly = false;
+      await chrome.storage.local.set({ owner, resultsOnly });
+    }
+    if (
+      message.type === 'enable' &&
+      user &&
+      user.id === message.owner &&
+      (!owner || (owner === user.id && resultsOnly))
+    ) {
       await outbox.cleanup(user.id);
       // A deck may already be loaded in a Karabast tab when recording is enabled.
       const current = await storage.get(null);
-      const reset = Object.keys(current).filter(
-        key =>
-          !key.startsWith('team-tab:') &&
-          ((!key.startsWith('selected:') && !key.startsWith('launch:')) ||
-            (current[key] as { owner?: string })?.owner !== user.id),
-      );
+      const reset = owner
+        ? []
+        : Object.keys(current).filter(
+            key =>
+              !key.startsWith('team-tab:') &&
+              ((!key.startsWith('selected:') && !key.startsWith('launch:')) ||
+                (current[key] as { owner?: string })?.owner !== user.id),
+          );
       if (reset.length) await storage.remove(reset);
-      await chrome.storage.local.set({ owner: user.id });
+      await chrome.storage.local.set({ owner: user.id, resultsOnly: !!message.resultsOnly });
       await status('Ready for your next game.');
       return;
     }
@@ -375,6 +452,7 @@ async function receive(message: Command, sender: chrome.runtime.MessageSender, r
     return {
       user,
       enabled: !!owner,
+      resultsOnly: !!owner && !!resultsOnly,
       discardPending,
       connected,
       last: connected ? last : null,
@@ -399,8 +477,15 @@ async function receive(message: Command, sender: chrome.runtime.MessageSender, r
     // The page can emit unrelated or malformed events. Leave upload status alone.
     return;
   }
-  const parsed = observationSchema.safeParse(observation);
-  if (!parsed.success) return;
+  if (message.mode !== (resultsOnly ? 'results' : 'record')) return;
+  const parsed =
+    observation &&
+    typeof observation === 'object' &&
+    'kind' in observation &&
+    observation.kind === 'summary'
+      ? summaryObservation.safeParse(observation)
+      : observationSchema.safeParse(observation);
+  if (!parsed.success || (resultsOnly && parsed.data.kind === 'board')) return;
   const key = 'tab:' + sender.tab.id;
   const pickerKey = 'selected:' + sender.tab.id;
   const pauseKey = 'paused:' + sender.tab.id;
@@ -411,12 +496,29 @@ async function receive(message: Command, sender: chrome.runtime.MessageSender, r
     | (Parameters<typeof advanceRecording>[3] & { owner: string })
     | undefined;
   const prior = session?.owner === owner ? session : undefined;
-  const draft = advanceRecording(
-    prior?.draft,
-    parsed.data,
-    receivedAt,
-    selected?.owner === owner ? selected : undefined,
-  );
+  const pick = selected?.owner === owner ? selected : undefined;
+  const incoming = parsed.data;
+  const sameDraft =
+    incoming.kind !== 'score' &&
+    prior?.draft.gameId === incoming.gameId &&
+    prior.draft.lobbyId === incoming.lobbyId;
+  const onlyResult =
+    incoming.kind === 'score'
+      ? prior?.resultsOnly
+      : resultsOnly || (sameDraft ? prior?.resultsOnly : incoming.kind === 'summary');
+  // A results-only game stays that way through an undo or a settings change.
+  // Keep observing rounds and corrections without retaining replay frames.
+  const event = incoming.kind === 'board' && onlyResult ? summarizeBoard(incoming) : incoming;
+  if (
+    incoming.kind === 'summary' &&
+    !resultsOnly &&
+    (!incoming.outcome || (sameDraft && prior.draft.outcome === incoming.outcome))
+  )
+    return;
+  const draft =
+    event.kind === 'summary'
+      ? advanceSummary(prior?.draft, event, receivedAt, pick, !!onlyResult)
+      : advanceRecording(prior?.draft, event, receivedAt, pick);
   if (!draft || prior?.draft === draft) return;
   let checked = prior?.checked ?? 0;
   // A completed game already in progress is persisted before uploading, even
@@ -448,13 +550,17 @@ async function receive(message: Command, sender: chrome.runtime.MessageSender, r
   }
   // Drop intermediate frames only when a game exceeds the server's hard
   // limit. Preserve the final board and flag gaps instead of losing the result.
-  if (stored[pauseKey] && prior?.draft.gameId === draft.gameId) draft.partial = true;
+  if (stored[pauseKey] && prior?.draft.gameId === draft.gameId) {
+    draft.partial = true;
+    delete draft.awaitingBoard;
+  }
   const marked = new Set(draft.bookmarks?.map(mark => mark.sequence));
   while (
     new TextEncoder().encode(JSON.stringify(draft)).length > maxRecordingBytes - 16384 &&
     draft.frames.length > 2
   ) {
     draft.partial = true;
+    delete draft.awaitingBoard;
     let removable = 0;
     const frames = draft.frames.filter(
       (f, i) =>
@@ -474,6 +580,12 @@ async function receive(message: Command, sender: chrome.runtime.MessageSender, r
     draft,
     checked,
     rejected,
+    resultsOnly: !!onlyResult,
+    resultSaved:
+      sameGame &&
+      prior.resultSaved &&
+      prior.draft.outcome === draft.outcome &&
+      stableKey(prior.draft.match) === stableKey(draft.match),
     pending: !!draft.outcome && !rejected && reachedRoundTwo(draft),
     resultId: sameGame ? prior.resultId : undefined,
   };
@@ -483,7 +595,7 @@ async function receive(message: Command, sender: chrome.runtime.MessageSender, r
   const same = local && local.owner === owner && local.gameId === draft.gameId;
   if (draft.outcome && same) draft.note = local.note;
   const noteUpdate: Record<string, LocalNote | null> =
-    draft.outcome || next.resultId
+    next.resultsOnly || draft.outcome || next.resultId
       ? { [noteKey]: null }
       : same
         ? {}
@@ -493,10 +605,11 @@ async function receive(message: Command, sender: chrome.runtime.MessageSender, r
   if (!sameGame && prior?.pending && prior.sessionOnly)
     await storage.set({ ['queued:' + prior.draft.gameId]: prior });
   await storage.set({ ...noteUpdate, [key]: next, [pauseKey]: false });
-  await recordingBadge(sender.tab.id, !draft.outcome);
+  await recordingBadge(sender.tab.id, !draft.outcome && !next.resultsOnly);
   if (next.pending) await upload(key, next);
   else if (draft.outcome) await status(shortGameNotice);
-  else if (prior?.draft.gameId !== draft.gameId) await status('Recording this game…');
+  else if (prior?.draft.gameId !== draft.gameId)
+    await status(next.resultsOnly ? 'Tracking result and card stats.' : 'Recording this game…');
 }
 
 // Serialize frame updates and account changes across asynchronous storage and

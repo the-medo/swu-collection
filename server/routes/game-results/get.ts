@@ -4,12 +4,16 @@ import { z } from 'zod';
 import type { AuthExtension } from '../../auth/auth.ts';
 import { db } from '../../db';
 import { karabastRecording } from '../../db/schema/karabast_recording.ts';
-import { gameResult } from '../../db/schema/game_result.ts';
-import { teamMember } from '../../db/schema/team_member.ts';
-import { sql, eq, and, lte, desc, gt, inArray, getTableColumns } from 'drizzle-orm';
+import { gameResult, type GameResultOtherData } from '../../db/schema/game_result.ts';
+import { deck } from '../../db/schema/deck.ts';
+import { deckReadAccess } from '../../lib/decks/deckFolderAccess.ts';
+import { sql, eq, and, lte, desc, gt, or } from 'drizzle-orm';
 import { team as teamTable } from '../../db/schema/team.ts';
 import { getTeamMembership } from '../../lib/getTeamMembership.ts';
-import { teamDeck } from '../../db/schema/team_deck.ts';
+import {
+  teamGameAccess,
+  teamGameAccessChangedSince,
+} from '../../lib/game-results/teamGameAccess.ts';
 import { isUuid } from '../../../shared/lib/zod/uuid.ts';
 
 const schema = z.object({
@@ -17,8 +21,6 @@ const schema = z.object({
   datetimeTo: z.string().optional(),
   teamId: z.string().optional(),
 });
-
-const gameResultColumns = getTableColumns(gameResult);
 
 export const gameResultGetRoute = new Hono<AuthExtension>().get(
   '/',
@@ -32,9 +34,10 @@ export const gameResultGetRoute = new Hono<AuthExtension>().get(
 
     const { datetimeFrom, datetimeTo, teamId } = c.req.valid('query');
 
+    let resolvedTeamId: string | undefined;
     if (teamId) {
       // Resolve shortcut to actual team ID if needed
-      let resolvedTeamId = teamId;
+      resolvedTeamId = teamId;
       if (!isUuid(teamId)) {
         const [teamData] = await db
           .select({ id: teamTable.id })
@@ -51,78 +54,72 @@ export const gameResultGetRoute = new Hono<AuthExtension>().get(
       if (!membership) {
         return c.json({ error: 'Forbidden' }, 403);
       }
-
-      const teamUserIds = db
-        .select({ userId: teamMember.userId })
-        .from(teamMember)
-        .where(eq(teamMember.teamId, resolvedTeamId));
-
-      let whereClause;
-      if (datetimeFrom && datetimeTo) {
-        whereClause = and(
-          inArray(gameResult.userId, teamUserIds),
-          gt(gameResult.createdAt, datetimeFrom),
-          lte(gameResult.createdAt, datetimeTo),
-        );
-      } else if (datetimeFrom) {
-        whereClause = and(
-          inArray(gameResult.userId, teamUserIds),
-          gt(gameResult.updatedAt, datetimeFrom),
-        );
-      } else {
-        whereClause = inArray(gameResult.userId, teamUserIds);
-      }
-
-      const results = await db
-        .select(gameResultColumns)
-        .from(gameResult)
-        .innerJoin(
-          teamDeck,
-          and(eq(gameResult.deckId, teamDeck.deckId), eq(teamDeck.teamId, resolvedTeamId)),
-        )
-        .where(whereClause)
-        .orderBy(desc(gameResult.createdAt));
-
-      return c.json(results);
     }
 
-    let whereClause;
+    const dates =
+      datetimeFrom && datetimeTo
+        ? and(gt(gameResult.createdAt, datetimeFrom), lte(gameResult.createdAt, datetimeTo))
+        : datetimeFrom
+          ? or(
+              gt(gameResult.updatedAt, datetimeFrom),
+              gt(deck.updatedAt, new Date(datetimeFrom)),
+              resolvedTeamId ? teamGameAccessChangedSince(resolvedTeamId, datetimeFrom) : undefined,
+            )
+          : undefined;
 
-    if (datetimeFrom && datetimeTo) {
-      whereClause = and(
-        eq(gameResult.userId, user.id),
-        gt(gameResult.createdAt, datetimeFrom),
-        lte(gameResult.createdAt, datetimeTo),
-      );
-    } else if (datetimeFrom) {
-      whereClause = and(eq(gameResult.userId, user.id), gt(gameResult.updatedAt, datetimeFrom));
-    } else {
-      whereClause = eq(gameResult.userId, user.id);
-    }
-
-    // Only the personal view gets a replay link. Never cache the private frames
-    // with statistics or expose them through shared team decks.
+    // Join only display metadata. Replay frames are fetched separately on demand.
     const results = await db
       .select({
         game: gameResult,
+        linkedDeck: { name: deck.name, formatId: deck.format, cardPoolId: deck.cardPoolId },
         replay: sql<
           typeof karabastRecording.$inferSelect.metadata | null
         >`${karabastRecording.metadata} - 'note'`,
       })
       .from(gameResult)
+      .leftJoin(
+        deck,
+        and(eq(deck.id, gameResult.deckId), resolvedTeamId ? undefined : deckReadAccess(user.id)),
+      )
       .leftJoin(karabastRecording, eq(karabastRecording.resultId, gameResult.id))
-      .where(whereClause)
+      .where(
+        and(
+          resolvedTeamId ? teamGameAccess(resolvedTeamId, user.id) : eq(gameResult.userId, user.id),
+          dates,
+        ),
+      )
       .orderBy(desc(gameResult.createdAt));
 
     return c.json(
-      results.map(({ game, replay }) =>
-        replay
-          ? {
-              ...game,
-              otherData: { ...(game.otherData as object), karabastReplay: replay },
-            }
-          : game,
-      ),
+      results.map(({ game, linkedDeck, replay }) => {
+        const otherData = { ...(game.otherData as GameResultOtherData) };
+        if (linkedDeck) {
+          const snapshot = otherData.deckInfo;
+          otherData.deckInfo = {
+            ...linkedDeck,
+            ...snapshot,
+            name: snapshot?.name?.trim() || linkedDeck.name,
+          };
+        }
+        if (resolvedTeamId) {
+          game.note = null;
+          delete otherData.karabastReplay;
+          if (replay && game.gameSource === 'karabast') {
+            const { seriesId, gameNumber, partial, match, version } = replay;
+            otherData.karabastReplay = {
+              seriesId,
+              gameNumber,
+              partial,
+              match,
+              version,
+              teamId: resolvedTeamId,
+            };
+          }
+        } else if (replay) {
+          otherData.karabastReplay = replay;
+        }
+        return { ...game, otherData };
+      }),
     );
   },
 );

@@ -227,7 +227,7 @@ export function mountPicker(host: HTMLElement, shelf: Shelf, actions: Actions) {
   const sharing = el(
     'div',
     'sharing',
-    'Choosing a deck lets Karabast read its name, ID and cards, even if private. Your last choice will load automatically on future visits.',
+    'Choosing a deck lets Karabast read its name, ID and cards, even if private. Your last choice will load automatically on future visits. Results and replays start on. Teams can replay games with your hand and resources for linked decks, including auto-added decks. Change recording settings in the Companion popup.',
   );
   if (!shelf.autoLoad) {
     sharing.id = 'picker-sharing';

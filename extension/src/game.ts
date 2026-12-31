@@ -74,9 +74,9 @@ function mount() {
       tracker.replaceChildren();
     }
     current = view;
-    note.render(view);
+    note.render(view?.resultsOnly ? undefined : view);
     root.hidden = dialog && (!view || (mode === 'end') !== !!view.summary);
-    actions.hidden = !view || (!!view.summary && !view.resultId);
+    actions.hidden = !view || view.resultsOnly || (!!view.summary && !view.resultId);
     skipped.hidden = !view?.skipped;
     status.className =
       'status' + (!view || view.skipped ? ' idle' : view.pending || view.partial ? ' pending' : '');
@@ -85,9 +85,17 @@ function mount() {
       return;
     }
     const { summary } = view;
-    let label = 'Recording' + (!dialog && view.round ? ' · R' + view.round : '');
+    let label =
+      (view.resultsOnly ? 'Results and card stats' : 'Recording') +
+      (!dialog && view.round ? ' · R' + view.round : '');
     if (view.skipped) label = 'Not saved';
-    else if (view.pending) label = view.resultId ? 'Update pending' : 'Upload pending';
+    else if (view.pending)
+      label = view.resultSaved
+        ? 'Result saved · Replay pending'
+        : view.resultId
+          ? 'Update pending'
+          : 'Upload pending';
+    else if (summary && view.resultsOnly) label = 'Result saved';
     else if (summary) label = 'Replay saved';
     status.textContent = label + (view.partial ? ' · Partial' : '');
     mark.hidden = !!summary;
@@ -105,8 +113,8 @@ function mount() {
         : 'Bookmark position';
     count.textContent = String(view.count);
     count.hidden = !view.count;
-    replay.hidden = !view.resultId;
-    if (view.resultId)
+    replay.hidden = view.resultsOnly || !view.resultId;
+    if (view.resultId && !view.resultsOnly)
       replay.href = SWUBASE_ORIGIN + '/crossfire/karabast/' + encodeURIComponent(view.resultId);
     if (!dialog || root.hidden) return;
     if (
@@ -133,16 +141,19 @@ function mount() {
     if (
       !trackerRequest ||
       previous?.resultId !== view.resultId ||
+      previous?.resultSaved !== view.resultSaved ||
       previous?.skipped !== view.skipped ||
       previous?.deckId !== view.deckId
     ) {
       trackerRequest?.abort();
       trackerRequest = new AbortController();
       tracker.textContent =
-        summary && view.pending && !view.resultId
-          ? 'Replay available after upload.'
+        summary && view.pending && !view.resultId && !view.resultSaved
+          ? view.resultsOnly
+            ? 'Result awaiting upload.'
+            : 'Replay available after upload.'
           : 'Session totals unavailable';
-      if (!summary || view.resultId || view.skipped)
+      if (!summary || view.resultId || view.resultSaved || view.skipped)
         void showTracker(tracker, view.owner, view.deckId, trackerRequest.signal).catch(() => {});
     }
   }

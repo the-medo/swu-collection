@@ -86,7 +86,7 @@ await Bun.write(
       version: companionVersion,
       icons,
       description:
-        'Choose SWUBASE decks on Karabast and record Star Wars: Unlimited games for private replays and deck statistics.',
+        'Choose SWUBASE decks on Karabast and record Star Wars: Unlimited games for replays and deck statistics.',
       permissions: ['storage', 'alarms'],
       host_permissions: [origin.protocol + '//' + origin.hostname + '/*'],
       action: {

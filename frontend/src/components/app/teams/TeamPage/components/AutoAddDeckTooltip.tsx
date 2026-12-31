@@ -7,17 +7,12 @@ export const AutoAddDeckTooltip: React.FC = () => {
       tooltip={
         <div className="flex flex-col gap-2">
           <div>
-            When enabled, all decks played by this member will be automatically added to the team
-            and displayed in team statistics.
+            Linked Karabast results can add played decks to this team automatically. Turning this
+            off keeps existing deck links.
           </div>
-
           <div>
-            If you turn this off, new decks played by this member will need to be added manually.
-          </div>
-
-          <div>
-            Recomended setting is ON - you still have the possibility to remove unwanted decks
-            later.
+            Team members can replay past and future recordings for linked decks, including the
+            player's hand and resources. Notes and bookmarks stay private.
           </div>
         </div>
       }

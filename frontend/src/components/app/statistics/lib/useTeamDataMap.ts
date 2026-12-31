@@ -3,6 +3,7 @@ import { useMemo } from 'react';
 import type { PublicProfileSummary } from '@/components/app/users/UserProfilePopover.tsx';
 
 export type TeamDataMap = {
+  accessRevision?: string;
   members: Record<string, string>;
   profiles: Record<string, PublicProfileSummary>;
   decks: Record<string, string>;
@@ -22,6 +23,12 @@ export const useTeamDataMap = (teamId: string | undefined): TeamDataMap => {
     if (membersLoading || decksLoading || !decks || !members) return emptyTeamDataMap;
 
     const teamDataMap: TeamDataMap = {
+      // Membership and deck links can commit after a sync even though their
+      // timestamps predate it. Re-read history when the actual set changes.
+      accessRevision: JSON.stringify([
+        members.map(m => [m.userId, m.joinedAt]).sort(),
+        decks.map(d => [d.deckId, d.addedAt]).sort(),
+      ]),
       members: {},
       profiles: {},
       decks: {},
@@ -51,5 +58,5 @@ export const useTeamDataMap = (teamId: string | undefined): TeamDataMap => {
     );
 
     return teamDataMap;
-  }, [membersLoading, members, decks]);
+  }, [membersLoading, decksLoading, members, decks]);
 };
