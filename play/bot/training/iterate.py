@@ -155,6 +155,13 @@ def _compatible_schedule(old_info, new_info):
     return old_e is not None and new_e is not None and old_e[:2] == new_e[:2] and new_e[2] >= old_e[2]
 
 
+def _comparable_config(cfg):
+    if not cfg.get("options", {}).get("cloud"):
+        return cfg
+    opts = {k: v for k, v in cfg["options"].items() if k not in ("workers", "disk_gb")}
+    return {**cfg, "options": opts}
+
+
 def inherit(previous, config, initial):
     """Rebuild the promoted league for a new run without mixing actor sources."""
     state = recover(STORE/"iterations"/name(previous)/"state.json")
@@ -299,8 +306,8 @@ def options(argv=None):
         parser.error("Invalid iteration parameters")
     if args.smoke and (args.games > 30 or args.generations != 2 or not 2 <= args.workers <= 6):
         parser.error("Smoke requires two 20-30 game generations and 2-6 workers")
-    if args.cloud and not 8 <= args.workers <= 128:
-        parser.error("Select 8-128 cloud workers")
+    if args.cloud and not 8 <= args.workers <= 256:
+        parser.error("Select 8-256 cloud workers")
     if args.gate_workers is not None and (not args.cloud or not 1 <= args.gate_workers <= args.workers):
         parser.error("Select a cloud gate concurrency within the actor count")
     if args.retry_timeouts and not (args.cloud and args.resume):
@@ -439,7 +446,8 @@ class Iteration:
             stats = list(totals.values())
             if "--resume" not in command and stats[0]["rows"] <= 0:
                 raise ValueError("Unused inference server")
-        record["actor"] = dict(preflight=preflight, stats=stats, resumed="--resume" in command)
+        record["actor"] = dict(preflight=preflight, stats=stats, resumed="--resume" in command,
+                               workers=args.workers)
         emit("actor-complete", run=run, **record["actor"])
         self.save()
 
@@ -573,7 +581,8 @@ class Iteration:
         meta = read(STORE/"models"/args.initial/"export/model.json")
         if meta["training"]["validation"] != validation:
             raise ValueError("Warm start and validation cohorts do not match")
-        runtime = ("resume", "pause_after", "gate_workers", "retry_timeouts", "allow_source_fix")
+        runtime = (("resume", "pause_after", "gate_workers", "retry_timeouts", "allow_source_fix")
+                   + (("workers", "disk_gb") if args.cloud else ()))
         config = dict(options={k: v for k, v in vars(args).items() if k not in runtime},
                       source=sources(), initial=model_files(args.initial), validation=validation,
                       corpus=digest(STORE/"check/A.swu"), version=1)
@@ -581,11 +590,12 @@ class Iteration:
             config["inherited"] = inherit(args.restart_from, config, initial)
         if args.resume:
             self.state = recover(self.file)
-            if self.state["config"] != config:
+            if _comparable_config(self.state["config"]) != _comparable_config(config):
                 old_cfg = self.state["config"]
+                old_cmp, new_cmp = _comparable_config(old_cfg), _comparable_config(config)
                 if (args.allow_source_fix
-                        and {k: v for k, v in old_cfg.items() if k != "source"}
-                        == {k: v for k, v in config.items() if k != "source"}
+                        and {k: v for k, v in old_cmp.items() if k != "source"}
+                        == {k: v for k, v in new_cmp.items() if k != "source"}
                         and old_cfg["source"].get("torch") == config["source"].get("torch")
                         and old_cfg["source"].get("bun") == config["source"].get("bun")):
                     pending = (self.state["history"][-1]
@@ -613,7 +623,9 @@ class Iteration:
         history = self.state["history"]
         if args.smoke and (len(history) < args.generations or "gate" not in history[-1]):
             self.deadline = self.state["started"]+25*60-5
-        emit("resume" if args.resume else "start", run=args.run, device=self.device, options=config["options"])
+        emit("resume" if args.resume else "start", run=args.run, device=self.device,
+             options=config["options"],
+             runtime=dict(workers=args.workers, gate_workers=args.gate_workers, disk_gb=args.disk_gb))
         inherited = config.get("inherited", {})
         promoted = list(inherited.get("promoted", [initial]))
         for generation in range(1, args.generations+1):

@@ -59,8 +59,8 @@ test('reject ambiguous diagnostics and keep promotion settings and local caps se
   expect(() => cells('--budgets', '0')).toThrow('budgets');
   expect(() => cells('--prior-source', 'random')).toThrow('prior-source');
   expect(() => cells('--workers', '9')).toThrow();
-  expect(() => cells('--cloud', '--workers', '129')).toThrow();
-  expect(cells('--cloud', '--workers', '128')).toHaveLength(5);
+  expect(() => cells('--cloud', '--workers', '257')).toThrow();
+  expect(cells('--cloud', '--workers', '256')).toHaveLength(5);
   for (const override of [
     ['--alphas', '0'],
     ['--budgets', '300'],
@@ -71,7 +71,7 @@ test('reject ambiguous diagnostics and keep promotion settings and local caps se
     expect(() => cells('--gate-against', 'old', ...override)).toThrow('promotion gate');
 });
 
-test('the generator accepts 128 cloud workers and still enforces the local cap before scheduling', () => {
+test('the generator accepts 256 cloud workers and still enforces the local cap before scheduling', () => {
   // An intentionally insufficient disk quota stops the accepted maximum
   // at preflight. This needs no deck data, server or actual actor processes.
   const check = (...args: string[]) => {
@@ -90,8 +90,8 @@ test('the generator accepts 128 cloud workers and still enforces the local cap b
     expect(result.exitCode).not.toBe(0);
     return result.stderr.toString();
   };
-  expect(check('--cloud', '--workers', '128')).toContain('artifact quota');
-  expect(check('--cloud', '--workers', '129')).toContain('Invalid actor options');
+  expect(check('--cloud', '--workers', '256')).toContain('artifact quota');
+  expect(check('--cloud', '--workers', '257')).toContain('Invalid actor options');
   expect(check('--workers', '9')).toContain('Invalid actor options');
 });
 

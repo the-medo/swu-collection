@@ -437,7 +437,7 @@ export function arenaOptions(args: string[]) {
     !valid(v.run) ||
     ![seed, workers, pairs, controls, deadline].every(Number.isSafeInteger) ||
     workers < 1 ||
-    workers > (resources.cloud ? 128 : 8) ||
+    workers > (resources.cloud ? 256 : 8) ||
     pairs < 1 ||
     pairs > 146 ||
     controls < 12 ||

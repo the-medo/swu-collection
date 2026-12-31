@@ -107,7 +107,7 @@ async function produce(request: Request) {
     dir !== join(storage, 'shards', leaf(dir)) ||
     !Number.isInteger(workers) ||
     workers < 1 ||
-    workers > (request.cloud ? 128 : 8) ||
+    workers > (request.cloud ? 256 : 8) ||
     !Number.isInteger(worker) ||
     worker < 0 ||
     worker >= workers ||
@@ -348,7 +348,7 @@ async function run() {
     chunk < (v.smoke ? 1 : 50) ||
     chunk > 100 ||
     workers < 1 ||
-    workers > (cloud ? 128 : 8) ||
+    workers > (cloud ? 256 : 8) ||
     minutes < 1 ||
     minutes > (cloud ? 10080 : 120) ||
     seed < 0 ||

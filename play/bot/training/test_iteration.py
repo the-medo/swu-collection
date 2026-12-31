@@ -433,10 +433,10 @@ signal.pause()
 
     def test_cloud_workers_and_gate_concurrency(self):
         base = ["--cloud", "--run", "unit", "--initial", "start", "--validation-run", "smoke"]
-        for n in (8, 16, 28, 31, 32, 48, 64, 128):
+        for n in (8, 16, 28, 31, 32, 48, 64, 128, 240, 256):
             args = options([*base, "--workers", str(n), "--gate-workers", str(n)])
             self.assertEqual((args.workers, args.gate_workers), (n, n))
-        for flags in (["--workers", "7"], ["--workers", "129"],
+        for flags in (["--workers", "7"], ["--workers", "257"],
                       ["--workers", "8", "--gate-workers", "9"], ["--gate-workers", "0"]):
             with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
                 options([*base, *flags])
@@ -445,7 +445,7 @@ signal.pause()
         base = ["--cloud", "--run", "unit", "--initial", "start", "--validation-run", "smoke"]
         with (TemporaryDirectory() as tmp, patch.object(iterate, "STORE", Path(tmp)),
               redirect_stdout(StringIO())):
-            for actors, expected in ((8, 8), (16, 16), (28, 16), (128, 16)):
+            for actors, expected in ((8, 8), (16, 16), (28, 16), (128, 16), (256, 16)):
                 job = iterate.Iteration(options([*base, "--workers", str(actors)]))
                 with patch.object(job, "run", side_effect=InterruptedError()) as launch:
                     with self.assertRaises(InterruptedError):
@@ -480,6 +480,9 @@ signal.pause()
             self.assertEqual(iterate.Iteration(options([*base, "--games", "100", "--chunk", "64"])).server_count(), 2)
             with patch.dict(os.environ, {"CUDA_VISIBLE_DEVICES": "4,5,6,7"}):
                 self.assertEqual(job.server_devices(), ["4", "5", "6", "7"])
+            with patch.object(torch.cuda, "device_count", return_value=8):
+                big = iterate.Iteration(options([*base[:-2], "--workers", "240"]))
+                self.assertEqual(big.server_count(), 8)
             envs = []
             procs = []
             def fake_launch(command, output, lock, env=None):
@@ -517,6 +520,7 @@ signal.pause()
             gen = [c for c in run_calls if c[0] == "generate"][0]
             self.assertEqual(gen[gen.index("--port")+1], "9000,9001,9002,9003")
             self.assertEqual(record["actor"]["preflight"]["servers"], 4)
+            self.assertEqual(record["actor"]["workers"], 116)
             self.assertEqual(record["actor"]["stats"],
                              [dict(checkpoint="pin0", largest=64, requests=40, batches=20, rows=400)])
 
@@ -538,9 +542,9 @@ signal.pause()
         initial = dict(name="start", pin="pin0")
         args = options([*base, "--generations", "1", "--games", "20", "--workers", "8",
                         "--pairs", "12", "--controls", "12", "--resume", "--allow-source-fix"])
-        runtime = ("resume", "pause_after", "gate_workers", "retry_timeouts", "allow_source_fix")
+        runtime = ("resume", "pause_after", "workers", "gate_workers", "disk_gb", "retry_timeouts", "allow_source_fix")
         opts = {k: v for k, v in vars(args).items() if k not in runtime}
-        saved_config = dict(options=opts, source=old_src, initial="weights",
+        saved_config = dict(options={**opts, "workers": 56, "disk_gb": 1200}, source=old_src, initial="weights",
                             validation={"val-seen-leaders": "v1", "val-unseen-cards": "v2"},
                             corpus="ast", version=1)
         with (TemporaryDirectory() as tmp, patch.object(iterate, "STORE", Path(tmp)),
@@ -550,7 +554,7 @@ signal.pause()
               patch.object(iterate, "model_files", return_value="weights"),
               patch.object(iterate, "digest", return_value="ast"),
               patch.object(iterate, "check_chunks"),
-              patch.object(iterate, "Dataset", side_effect=[Namespace(hash="v1"), Namespace(hash="v2")] * 10),
+              patch.object(iterate, "Dataset", side_effect=[Namespace(hash="v1"), Namespace(hash="v2")] * 12),
               redirect_stdout(StringIO())):
             export_dir = iterate.directory(Path(tmp)/"models/start/export")
             (export_dir/"model.json").write_text(json.dumps(
@@ -560,6 +564,30 @@ signal.pause()
                 started=1.0, config=saved_config,
                 history=[dict(run="unit-g001", league=league_for([initial], 1), replay=["unit-g001"])]))
             original_state = state_file.read_bytes()
+            # Changing host-runtime workers/disk_gb alone (even from a legacy state.json) resumes without --allow-source-fix.
+            scaled_args = options([*base, "--generations", "1", "--games", "20", "--workers", "240",
+                                   "--disk-gb", "5000", "--pairs", "12", "--controls", "12", "--resume"])
+            scaled_job = iterate.Iteration(scaled_args)
+            with (patch.object(iterate, "sources", return_value=old_src),
+                  patch.object(scaled_job, "generate", side_effect=InterruptedError)):
+                with self.assertRaises(InterruptedError):
+                    scaled_job.execute()
+            self.assertEqual(state_file.read_bytes(), original_state)
+            # Smoke resumes still reject a changed worker count up front (smoke chunk size depends on workers).
+            smoke_args = options(["--smoke", "--run", "smoke-unit", "--initial", "start",
+                                  "--validation-run", "smoke", "--workers", "4"])
+            smoke_runtime = ("resume", "pause_after", "gate_workers", "retry_timeouts", "allow_source_fix")
+            smoke_cfg = dict(options={k: v for k, v in vars(smoke_args).items() if k not in smoke_runtime},
+                             source=old_src, initial="weights",
+                             validation={"val-seen-leaders": "v1", "val-unseen-cards": "v2"},
+                             corpus="ast", version=1)
+            smoke_file = iterate.directory(Path(tmp)/"iterations/smoke-unit")/"state.json"
+            publish(smoke_file, dict(started=1.0, config=smoke_cfg, history=[]))
+            changed_smoke = options(["--smoke", "--run", "smoke-unit", "--initial", "start",
+                                     "--validation-run", "smoke", "--workers", "5", "--resume"])
+            with patch.object(iterate, "sources", return_value=old_src):
+                with self.assertRaisesRegex(ValueError, "Changed iteration configuration"):
+                    iterate.Iteration(changed_smoke).execute()
             # Strict resume without --allow-source-fix still fails on changed actor source.
             strict_args = options([*base, "--generations", "1", "--games", "20", "--workers", "8",
                                    "--pairs", "12", "--controls", "12", "--resume"])
