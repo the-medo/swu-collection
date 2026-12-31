@@ -1,9 +1,15 @@
-import { ArrowUpRight, Chrome, Clock3, Globe, Monitor } from 'lucide-react';
+import { ArrowUpRight, Chrome, Monitor } from 'lucide-react';
+import firefoxLogo from '@/assets/firefox.svg';
 import { Button } from '@/components/ui/button';
 import { install } from './companionBrowser';
 import { companionListing } from './links';
 
 const { isFirefox, firefoxListing, message } = install;
+
+// Official artwork from https://www.firefox.com/media/img/logos/firefox/firefox-logo.svg
+function FirefoxLogo() {
+  return <img src={firefoxLogo} alt="" className="size-5 shrink-0 object-contain" />;
+}
 
 const chrome = {
   href: companionListing,
@@ -15,7 +21,7 @@ const firefox = {
   href: firefoxListing,
   name: 'Mozilla Add-ons',
   action: 'Add to Firefox',
-  icon: Globe,
+  icon: FirefoxLogo,
 };
 const primary =
   install.primary === 'chrome' ? chrome : install.primary === 'firefox' ? firefox : undefined;
@@ -36,7 +42,7 @@ export function CompanionStores({ installed = false }: { installed?: boolean }) 
     <div className="cp-stores">
       {!installed && message && (
         <p className="cp-compatibility">
-          {isFirefox ? <Clock3 size={18} /> : <Monitor size={18} />}
+          {isFirefox && !firefoxListing ? <FirefoxLogo /> : <Monitor size={18} />}
           {message}
         </p>
       )}
@@ -47,7 +53,7 @@ export function CompanionStores({ installed = false }: { installed?: boolean }) 
           if (!store.href)
             return !installed && isFirefox ? null : (
               <span className="cp-pending" key={store.name}>
-                <Clock3 size={16} /> Firefox in review
+                <FirefoxLogo /> Firefox in review
               </span>
             );
           return (
