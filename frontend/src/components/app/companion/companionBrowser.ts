@@ -25,6 +25,9 @@ export function companionInstall(
 ) {
   const browser = companionBrowser(device);
   const isFirefox = browser === 'firefox' || browser === 'olderFirefox';
+  // Chromium also includes Safari in its user agent. Only label desktop Safari here.
+  const isSafari =
+    browser === 'unsupported' && /Macintosh.*Version\/.*Safari\//.test(device.userAgent);
   const firefoxListing =
     listing &&
     /^https:\/\/addons\.mozilla\.org\/(?:[\w-]+\/)?firefox\/addon\/[\w.-]+\/?$/.test(listing)
@@ -34,16 +37,16 @@ export function companionInstall(
   let message: string | undefined;
   if (browser === 'chromium') primary = 'chrome';
   else if (browser === 'mobile') message = 'Companion is available on desktop browsers only.';
-  else if (browser === 'unsupported')
-    message = firefoxListing
-      ? 'This browser doesn’t support Companion. Open this page in Chrome or Firefox on your computer.'
-      : 'This browser doesn’t support Companion. Open this page in Chrome on your computer.';
-  else if (!firefoxListing)
+  else if (browser === 'unsupported') {
+    const current = isSafari ? 'Safari' : 'This browser';
+    const available = firefoxListing ? 'Chrome or Firefox' : 'Chrome';
+    message = `${current} doesn’t support Companion. Open this page in ${available} on your computer.`;
+  } else if (!firefoxListing)
     message = 'Companion for Firefox is awaiting review on Mozilla Add-ons.';
   else if (browser === 'olderFirefox')
     message = `Update to Firefox ${minimumFirefoxVersion} or later to install Companion.`;
   else primary = 'firefox';
-  return { isFirefox, firefoxListing, primary, message };
+  return { isFirefox, isSafari, firefoxListing, primary, message };
 }
 
 export const install = companionInstall(navigator, import.meta.env.VITE_COMPANION_FIREFOX_LISTING);

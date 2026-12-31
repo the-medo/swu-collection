@@ -134,7 +134,9 @@ export default function CompanionPage() {
               origin={window.location.origin}
               section={section}
               firefox={install.isFirefox}
-              stores={section === 'help' ? <CompanionStores installed={installed} /> : undefined}
+              stores={
+                section === 'help' ? <CompanionStores installed={installed} guide /> : undefined
+              }
             />
           </div>
         ) : (

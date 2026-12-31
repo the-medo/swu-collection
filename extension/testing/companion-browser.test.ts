@@ -45,9 +45,20 @@ describe('Companion store choices', () => {
     ]) {
       const offer = companionInstall({ userAgent, maxTouchPoints: 5 }, listing);
       expect(offer.primary).toBeUndefined();
+      expect(offer.isSafari).toBe(false);
       expect(offer.message).toContain('desktop browsers only');
       expect(offer.firefoxListing).toBe(listing);
     }
+  });
+
+  test('only desktop Safari gets the Safari mark', () => {
+    const safari = desktop(
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X) AppleWebKit/605.1.15 Version/26.4 Safari/605.1.15',
+    );
+    expect(companionInstall(safari).isSafari).toBe(true);
+    expect(companionInstall(safari).message).toContain('Safari doesn’t support Companion');
+    expect(companionInstall(desktop('Macintosh Chrome/151.0 Safari/537.36')).isSafari).toBe(false);
+    expect(companionInstall(desktop('Unknown')).isSafari).toBe(false);
   });
 
   test('Safari and unknown desktop browsers get compatibility guidance', () => {
