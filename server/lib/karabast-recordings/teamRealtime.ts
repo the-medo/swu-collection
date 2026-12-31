@@ -102,10 +102,14 @@ export async function changeMaintenance(
   return companionStatus();
 }
 
-// Unpacked builds have different extension IDs. Bind admission to the exact
-// Chrome origin that made the authenticated, account-pinned POST.
+// Firefox assigns a UUID per profile. Keep the ticket bound to the exact
+// extension origin that made the authenticated, account-pinned POST.
 export function extensionOrigin(origin?: string): origin is string {
-  return !!origin && /^chrome-extension:\/\/[a-p]{32}$/.test(origin);
+  return (
+    !!origin &&
+    (/^chrome-extension:\/\/[a-p]{32}$/.test(origin) ||
+      /^moz-extension:\/\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(origin))
+  );
 }
 export function issueTeamTicket(scope: Scope) {
   const ticket = crypto.randomUUID();
@@ -150,6 +154,14 @@ async function snapshot(teamId: string, peers: Peer[]) {
     members: [...roster.values()],
     authorized,
   };
+}
+
+// The website can read shared presence without joining a lobby, renewing a
+// lease, or receiving the extension's match details and invitation capabilities.
+export async function companionRoster(teamId: string, owner: string) {
+  const { team, members } = await snapshot(teamId, []);
+  const view = rooms.view(team, members, owner, '');
+  return view?.members.map(({ id, name, image, state }) => ({ id, name, image, state }));
 }
 
 function active(peer: Peer) {

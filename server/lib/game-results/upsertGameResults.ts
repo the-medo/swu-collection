@@ -62,6 +62,19 @@ export const writeGameResults = async (tx: Transaction, results: GameResultWrite
 
   // ======================================================
 
+  // The opponent's SWUBase URL can trigger a native report with no
+  // deck ID for our JSON player. Keep their verified Companion selection.
+  const sameKarabastGame = sql`excluded.game_source = 'karabast'
+    AND ${gameResult.gameSource} = 'karabast'
+    AND ${gameResult.otherData}->>'karabastLobbyId' = excluded.other_data->>'karabastLobbyId'`;
+  const keepDeck = sql`${sameKarabastGame} AND excluded.deck_id IS NULL`;
+  // A linked result can arrive before its counters, or be retried without
+  // them. Replace a complete set as a unit, never sum the two sources.
+  const keepCounters = sql`${sameKarabastGame}
+    AND excluded.card_metrics = '{}'::jsonb AND ${gameResult.cardMetrics} <> '{}'::jsonb`;
+  const keptCompanionCounters = sql`${keepCounters} AND (
+    ${gameResult.otherData}->>'fromKarabastBrowser' = 'true' OR
+    ${gameResult.otherData}->>'cardMetricsFromCompanion' = 'true')`;
   // ======== Insert game results
   return tx
     .insert(gameResult)
@@ -69,8 +82,8 @@ export const writeGameResults = async (tx: Transaction, results: GameResultWrite
     .onConflictDoUpdate({
       target: [gameResult.userId, gameResult.gameId],
       set: {
-        deckId: sql`excluded.deck_id`,
-        deckVersionId: sql`excluded.deck_version_id`,
+        deckId: sql`case when ${keepDeck} then ${gameResult.deckId} else excluded.deck_id end`,
+        deckVersionId: sql`case when ${keepDeck} then ${gameResult.deckVersionId} else excluded.deck_version_id end`,
         matchId: sql`excluded.match_id`,
         gameNumber: sql`excluded.game_number`,
         leaderCardId: sql`excluded.leader_card_id`,
@@ -82,9 +95,11 @@ export const writeGameResults = async (tx: Transaction, results: GameResultWrite
         isWinner: sql`excluded.is_winner`,
         containsUnknownCards: sql`excluded.contains_unknown_cards`,
         gameSource: sql`excluded.game_source`,
-        cardMetrics: sql`excluded.card_metrics`,
+        cardMetrics: sql`case when ${keepCounters} then ${gameResult.cardMetrics} else excluded.card_metrics end`,
         roundMetrics: sql`excluded.round_metrics`,
-        otherData: sql`excluded.other_data`,
+        otherData: sql`case when ${keptCompanionCounters}
+          then excluded.other_data || '{"cardMetricsFromCompanion":true}'::jsonb
+          else excluded.other_data end`,
 
         // exclude: sql`excluded.exclude`,
         // manuallyEdited: sql`excluded.manually_edited`,
@@ -97,10 +112,10 @@ export const writeGameResults = async (tx: Transaction, results: GameResultWrite
     .returning();
 };
 
-export const notifyGameResultUpserts = async (rows: (typeof gameResult.$inferSelect)[]) => {
+export const notifyGameResultUpserts = async (rows: Pick<GameResult, 'id' | 'userId'>[]) => {
   if (rows.length && hasActiveGameResultSockets()) {
     try {
-      await publishGameResultUpserts(rows as GameResult[]);
+      await publishGameResultUpserts(rows);
     } catch (error) {
       console.error('Failed to publish game result realtime update', error);
     }

@@ -6,7 +6,11 @@ import type { AuthExtension } from '../../auth/auth.ts';
 import { messagesRoute } from '../../routes/messages.ts';
 import { AppRealtime } from './appRealtime.ts';
 import { createAppEventsRoute } from '../../routes/ws/events.ts';
-import { invalidateGameResultSockets, hasActiveGameResultSockets } from './gameResultsRealtime.ts';
+import {
+  invalidateGameResultSockets,
+  hasActiveGameResultSockets,
+  publishGameResultUpserts,
+} from './gameResultsRealtime.ts';
 import { hasActiveLiveTournamentSockets } from './liveTournamentRealtime.ts';
 
 async function until(check: () => boolean, timeout = 3000) {
@@ -136,9 +140,19 @@ test.skipIf(process.env.NOTIFICATIONS_DB_TEST !== '1')(
       await until(() => cb.events.some(e => e.type === 'subscription.denied'));
       ca.send({ type: 'subscribe', subscription: { topic: 'game-results', teamId } });
       await until(() => ca.events.some(e => e.type === 'game_results.connected'));
-      invalidateGameResultSockets({ teamId });
+      await sql`INSERT INTO team_member(team_id,user_id) VALUES(${teamId},${recipient})`;
+      const [deck] =
+        await sql`INSERT INTO deck(user_id,name,format) VALUES(${recipient},'Replay deck',1) RETURNING id`;
+      await sql`INSERT INTO team_deck(team_id,deck_id) VALUES(${teamId},${deck.id})`;
+      const [game] = await sql`INSERT INTO game_result(user_id,deck_id,game_id,game_source,note)
+        VALUES(${recipient},${deck.id},${crypto.randomUUID()},'karabast','Private replay result') RETURNING id`;
+      const changed = { id: game.id, userId: recipient, note: 'Private replay result' };
+      await publishGameResultUpserts([changed]);
       await until(() => ca.events.some(e => e.type === 'game_results.changed'));
       expect(cb.events.some(e => e.type === 'game_results.changed')).toBe(false);
+      expect(ca.events.find(e => e.type === 'game_results.changed')?.scope).toEqual({ teamId });
+      expect(JSON.stringify(ca.events)).not.toContain('Private replay result');
+      expect(ca.events.some(e => e.type === 'game_result.upserted')).toBe(false);
       await sql`DELETE FROM team_member WHERE team_id = ${teamId} AND user_id = ${a}`;
       invalidateGameResultSockets({ teamId });
       await until(() => ca.events.some(e => e.type === 'subscription.denied'));
@@ -181,6 +195,7 @@ test.skipIf(process.env.NOTIFICATIONS_DB_TEST !== '1')(
       await service.stop();
       server.stop(true);
       await sql`DELETE FROM team WHERE id = ${teamId}`;
+      await sql`DELETE FROM deck WHERE user_id = ${recipient}`;
       await sql`DELETE FROM public."user" WHERE id IN (${a},${b},${recipient})`;
       await sql.end();
       if (oldOrigin === undefined) delete process.env.BETTER_AUTH_URL;

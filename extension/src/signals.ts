@@ -22,7 +22,7 @@ export interface GameFeed {
 function natural(n: unknown): n is number {
   return typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
 }
-function round(n: unknown) {
+export function round(n: unknown) {
   return natural(n) && n > 0 && n <= 500 ? n : undefined;
 }
 

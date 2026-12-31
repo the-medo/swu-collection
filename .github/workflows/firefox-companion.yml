@@ -1,0 +1,98 @@
+name: Firefox Companion
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/firefox-companion.yml'
+      - 'extension/**'
+      - 'frontend/scripts/renderCompanionGuide.tsx'
+      - 'frontend/src/components/app/companion/**'
+      - 'server/lib/karabast-recordings/teamRealtime*.ts'
+      - 'shared/karabast/**'
+  workflow_dispatch:
+    inputs:
+      submit:
+        description: Submit an update to the existing Mozilla Add-ons listing
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  firefox:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: '1.3.14'
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: bun ci
+      - run: bun ci
+        working-directory: frontend
+      - run: bun run extension:check
+      - run: bun test server/lib/karabast-recordings/teamRealtime.test.ts
+      - name: Build Firefox ZIP and reviewer source
+        run: NODE_ENV=production bun run extension:firefox
+      - name: Verify the reviewer build and run Mozilla checks
+        run: |
+          set -eo pipefail
+          mkdir "$RUNNER_TEMP/rebuild"
+          unzip -q .swubase/firefox-store/*-firefox-source.zip -d "$RUNNER_TEMP/rebuild"
+          (
+            cd "$RUNNER_TEMP/rebuild"
+            bun ci
+            (cd frontend && bun ci)
+            NODE_ENV=production python3 extension/store/package.py --firefox --download-only
+          )
+          cmp .swubase/firefox-store/*-firefox.zip "$RUNNER_TEMP"/rebuild/.swubase/firefox-store/*-firefox.zip
+          npm install --prefix "$RUNNER_TEMP/tools" --ignore-scripts --no-audit --no-fund web-ext@10.10.0
+          "$RUNNER_TEMP/tools/node_modules/.bin/web-ext" lint --warnings-as-errors --source-dir .swubase/firefox-store/*-firefox.zip
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: firefox-companion
+          path: .swubase/firefox-store/swubase-companion-*-firefox*.zip
+          include-hidden-files: true
+          if-no-files-found: error
+      - name: Check that the release is on main and deployed
+        if: github.event_name == 'workflow_dispatch' && inputs.submit
+        run: |
+          test "$GITHUB_REF" = refs/heads/main
+          NODE_ENV=production python3 extension/store/package.py --download-only
+          curl -fsS --max-time 60 https://swubase.com/api/extension/download -o "$RUNNER_TEMP/deployed.zip"
+          cmp .swubase/chrome-store/swubase-companion-*.zip "$RUNNER_TEMP/deployed.zip"
+
+  submit:
+    needs: firefox
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.submit
+    environment: firefox-addons
+    concurrency: firefox-companion-submission
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: firefox-companion
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: |
+          unzip -q ./*-firefox.zip -d "$RUNNER_TEMP/addon"
+          npm install --prefix "$RUNNER_TEMP/tools" --ignore-scripts --no-audit --no-fund web-ext@10.10.0
+      - name: Submit the Firefox update and source to Mozilla
+        env:
+          WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
+          WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: |
+          : "${WEB_EXT_API_KEY:?Configure AMO_JWT_ISSUER}" "${WEB_EXT_API_SECRET:?Configure AMO_JWT_SECRET}"
+          "$RUNNER_TEMP/tools/node_modules/.bin/web-ext" sign --channel listed \
+            --source-dir "$RUNNER_TEMP/addon" --upload-source-code ./*-firefox-source.zip \
+            --approval-timeout 0

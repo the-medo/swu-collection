@@ -118,3 +118,14 @@ export function organize(shelf: Shelf) {
     },
   };
 }
+
+export function deckInput(
+  origin: string,
+  id: string | undefined,
+  linkable: boolean,
+  data: unknown,
+) {
+  return origin === 'https://swubase.com' && linkable === true && id && /^[a-f0-9-]{36}$/i.test(id)
+    ? origin + '/decks/' + id
+    : JSON.stringify(data);
+}

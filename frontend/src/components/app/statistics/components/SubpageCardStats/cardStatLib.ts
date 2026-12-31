@@ -1,4 +1,8 @@
-import { GameResult } from '../../../../../../../server/db/schema/game_result.ts';
+import type { GameResult } from '../../../../../../../server/db/schema/game_result.ts';
+
+export function hasCardStats(game: GameResult) {
+  return Object.keys(game.cardMetrics ?? {}).length > 0;
+}
 
 export type CardStatTableRow = {
   cardId: string;

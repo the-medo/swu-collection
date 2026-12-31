@@ -4,9 +4,7 @@ import { cn } from '@/lib/utils';
 import { ChartNoAxesCombined } from 'lucide-react';
 import { createFileRoute, Outlet, useLocation } from '@tanstack/react-router';
 import StatisticsTabs from '@/components/app/statistics/StatisticsTabs/StatisticsTabs.tsx';
-import { useGetGameResults } from '@/api/game-results/useGetGameResults.ts';
 import { useTeam } from '@/api/teams';
-import { format, subDays } from 'date-fns';
 import StatisticsFilters from '@/components/app/statistics/components/StatisticsFilters/StatisticsFilters.tsx';
 import { z } from 'zod';
 import { StatisticsSubpage } from '@/components/app/statistics/components/StatisticsSubpageTabs/StatisticsSubpageTabs.tsx';
@@ -48,21 +46,12 @@ export const Route = createFileRoute('/teams/$teamId/statistics/_statisticsLayou
   validateSearch: statisticsSearchParams,
 });
 
-const datetimeFrom = format(subDays(new Date(), 90), 'yyyy-MM-dd');
-
 function RouteComponent() {
   const { teamId } = Route.useParams();
   const { pathname } = useLocation();
   const activeTab = pathname.split('/').filter(Boolean).pop() || 'dashboard';
-  const { sDateRangeFrom } = Route.useSearch();
 
   const { data: team } = useTeam(teamId);
-
-  useGetGameResults({
-    teamId: team?.id,
-    dateFrom: sDateRangeFrom ?? datetimeFrom,
-    enabled: !!team?.id,
-  });
 
   return (
     <div

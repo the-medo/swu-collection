@@ -1,0 +1,17 @@
+name: Release Companion tag
+
+on:
+  push:
+    tags: ['companion-v*']
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  release:
+    if: github.event.created && !github.event.deleted
+    # Google only trusts the reusable release workflow on main.
+    uses: the-medo/swu-collection/.github/workflows/release-companion.yml@main
+    secrets:
+      CWS_PUBLISHER_ID: ${{ secrets.CWS_PUBLISHER_ID }}

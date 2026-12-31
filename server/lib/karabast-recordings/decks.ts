@@ -454,6 +454,7 @@ export async function exportCompanionDeck(userId: string, id: string) {
           );
   return {
     list,
+    linkable: choice.deck.public === 1 || choice.deck.public === 2,
     deckId: choice.reference.deckId,
     deckVersionId,
     data: {

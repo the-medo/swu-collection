@@ -1,4 +1,4 @@
-import { MatchResult } from '@/components/app/statistics/lib/MatchResult.ts';
+import type { MatchResult } from '@/components/app/statistics/lib/MatchResult.ts';
 
 export interface DeckStatistics {
   deckId: string;
@@ -21,7 +21,7 @@ export interface DeckStatistics {
 
 export const calculateDeckStatistics = (deckId: string, matches: MatchResult[]): DeckStatistics => {
   const firstMatch = matches[0]; // To get leader and base
-  const firstMatchGame = firstMatch?.games[0]; // To get leader and base
+  let deckInfo = firstMatch?.games[0]?.otherData.deckInfo;
 
   let totalGames = 0;
   let wonGames = 0;
@@ -39,6 +39,13 @@ export const calculateDeckStatistics = (deckId: string, matches: MatchResult[]):
     if (match.result === 1) drawnMatches++;
 
     match.games.forEach(game => {
+      // Older cached Companion games can lack the deck snapshot.
+      if (
+        !deckInfo?.name?.trim() &&
+        game.deckId === deckId &&
+        game.otherData.deckInfo?.name?.trim()
+      )
+        deckInfo = game.otherData.deckInfo;
       totalGames++;
       if (game.isWinner === true) wonGames++;
       if (game.isWinner === false) lostGames++;
@@ -51,8 +58,8 @@ export const calculateDeckStatistics = (deckId: string, matches: MatchResult[]):
 
   return {
     deckId,
-    deckName: firstMatchGame?.otherData.deckInfo?.name,
-    cardPoolId: firstMatchGame?.otherData.deckInfo?.cardPoolId,
+    deckName: deckInfo?.name?.trim(),
+    cardPoolId: deckInfo?.cardPoolId,
     leaderCardId: firstMatch?.leaderCardId || '',
     baseCardKey: firstMatch?.baseCardKey || '',
     matchWinrate,

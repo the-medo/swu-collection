@@ -5,18 +5,24 @@ import { Button } from '@/components/ui/button.tsx';
 export function ReplayButton({
   lobbyId,
   recordingId,
+  teamId,
   label = 'Replay',
   compact = false,
   iconOnly = false,
 }: {
   lobbyId?: string;
   recordingId?: string;
+  teamId?: string;
   label?: string;
   compact?: boolean;
   iconOnly?: boolean;
 }) {
   const destination = recordingId
-    ? { to: '/crossfire/karabast/$resultId' as const, params: { resultId: recordingId } }
+    ? {
+        to: '/crossfire/karabast/$resultId' as const,
+        params: { resultId: recordingId },
+        search: { teamId },
+      }
     : { to: '/crossfire/replay/$lobbyId' as const, params: { lobbyId: lobbyId! } };
   if (!recordingId && !lobbyId) return null;
   return (

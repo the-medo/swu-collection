@@ -4,9 +4,10 @@ import type {
 } from '../../../shared/types/game-results-realtime.ts';
 import type { WSContext } from 'hono/ws';
 import { db } from '../../db';
-import type { GameResult } from '../../db/schema/game_result.ts';
+import { gameResult, type GameResult } from '../../db/schema/game_result.ts';
+import { teamDeck } from '../../db/schema/team_deck.ts';
 import { teamMember } from '../../db/schema/team_member.ts';
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 
 type GameResultSocket = WSContext;
 type SocketKey = object;
@@ -118,22 +119,6 @@ const collectSocketKeysForRooms = (roomIds: string[]) => {
   return socketKeys;
 };
 
-const mapTeamIdsByUserId = (memberships: { userId: string; teamId: string }[]) => {
-  const byUser = new Map<string, Set<string>>();
-
-  memberships.forEach(membership => {
-    const teamIds = byUser.get(membership.userId);
-    if (teamIds) {
-      teamIds.add(membership.teamId);
-      return;
-    }
-
-    byUser.set(membership.userId, new Set([membership.teamId]));
-  });
-
-  return byUser;
-};
-
 export const getUserTeamIdsForRealtime = async (userId: string) => {
   const rows = await db
     .select({ teamId: teamMember.teamId })
@@ -173,48 +158,23 @@ export const unregisterGameResultSocket = (ws: GameResultSocket) => {
 
 export const hasActiveGameResultSockets = () => activeSocketCount > 0;
 
-export const publishGameResultUpserts = async (results: GameResult[]) => {
-  if (results.length === 0 || !hasActiveGameResultSockets()) {
-    return;
-  }
-
-  const userIds = [...new Set(results.map(result => result.userId))];
-  if (userIds.length === 0) {
-    return;
-  }
-
-  const memberships = await db
-    .select({
-      userId: teamMember.userId,
-      teamId: teamMember.teamId,
-    })
-    .from(teamMember)
-    .where(inArray(teamMember.userId, userIds));
-
-  const teamIdsByUserId = mapTeamIdsByUserId(memberships);
-
-  results.forEach(result => {
-    const teamIds = [...(teamIdsByUserId.get(result.userId) ?? new Set<string>())];
-    const roomIds = [userRoom(result.userId), ...teamIds.map(teamRoom)];
-    const socketKeys = collectSocketKeysForRooms(roomIds);
-
-    if (socketKeys.size === 0) {
-      return;
-    }
-
-    const payload = JSON.stringify({
-      type: 'game_result.upserted',
-      data: result,
-      meta: {
-        targetUserId: result.userId,
-        teamIds,
-      },
-    });
-
-    socketKeys.forEach(socketKey => {
-      safeSend(socketKey, payload);
-    });
-  });
+// Send only a refresh signal. The API rechecks membership and redacts private
+// data. A result row can contain a personal note, even on a native retry.
+export const publishGameResultUpserts = async (results: Pick<GameResult, 'id' | 'userId'>[]) => {
+  if (!results.length || !hasActiveGameResultSockets()) return;
+  for (const userId of new Set(results.map(r => r.userId))) invalidateGameResultSockets({ userId });
+  const ids = results.flatMap(r => (r.id ? [r.id] : []));
+  if (!ids.length) return;
+  const teams = await db
+    .selectDistinct({ teamId: teamMember.teamId })
+    .from(gameResult)
+    .innerJoin(teamMember, eq(teamMember.userId, gameResult.userId))
+    .innerJoin(
+      teamDeck,
+      and(eq(teamDeck.teamId, teamMember.teamId), eq(teamDeck.deckId, gameResult.deckId)),
+    )
+    .where(and(inArray(gameResult.id, ids), eq(gameResult.statisticsScope, 'standard')));
+  for (const { teamId } of teams) invalidateGameResultSockets({ teamId });
 };
 
 /** Empty scope means a LISTEN reconnect gap: each socket refetches its own scope. */

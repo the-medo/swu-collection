@@ -1,3 +1,4 @@
+import { testTeamReplay } from './team-replay-browser.ts';
 import { testShortGame } from './short-game-browser.ts';
 import { testArchive } from './archive.ts';
 import { gzipSync } from 'node:zlib';
@@ -42,7 +43,7 @@ const gameId = crypto.randomUUID(),
 const played = crypto.randomUUID(),
   duplicate = crypto.randomUUID();
 const api = origin + '/api/karabast-recordings';
-async function login(user: string) {
+async function login(user: string, browserContext = context) {
   const token = crypto.randomUUID();
   await sql`insert into "user" (id,name,display_name,email,email_verified,currency,role,created_at,updated_at)
     values (${user},'Replay tester',${user},${user + '@invalid.local'},true,'USD','user',now(),now())`;
@@ -56,7 +57,7 @@ async function login(user: string) {
   const signed = (await serializeSignedCookie(name, token, process.env.BETTER_AUTH_SECRET!)).split(
     ';',
   )[0]!;
-  await context.addCookies([
+  await browserContext.addCookies([
     {
       name,
       value: signed.slice(signed.indexOf('=') + 1),
@@ -103,7 +104,7 @@ try {
   });
   await expect(policy.locator('a[href="/extension"]')).toHaveCount(0);
   await policy.locator('a[href="/companion#privacy"]').click();
-  await expect(policy.locator('article #privacy h2')).toBeInViewport();
+  await expect(policy.locator('article #privacy h2')).toBeInViewport({ timeout: 30000 });
   for (const section of ['contact', 'help', 'privacy']) {
     await policy.goto(origin + '/companion#' + section);
     await policy.reload();
@@ -117,6 +118,12 @@ try {
       })
     ).status(),
   ).toBe(401);
+  await policy.goto(origin + '/companion');
+  await expect(
+    policy.getByRole('button', { name: 'Sign in to SWUBase', exact: true }),
+  ).toBeVisible();
+  await expect(policy.getByRole('button', { name: 'Preview Choose a deck' })).toBeVisible();
+  expect((await context.request.get(api + '/overview')).status()).toBe(401);
   // A fresh cache entry simulates the next ZIP without modifying the running server.
   const releaseKey = 'release:' + origin;
   await worker.evaluate(
@@ -133,7 +140,9 @@ try {
     context.waitForEvent('page'),
     popup.locator('#update-link').click(),
   ]);
-  await expect(updates.getByText(/replace the files in the original folder/)).toBeVisible();
+  await expect(updates.getByText(/replace the files in the original folder/)).toBeVisible({
+    timeout: 30000,
+  });
   await updates.close();
   await popup.locator('#dismiss-update').click();
   await expect
@@ -172,8 +181,14 @@ try {
   await policy.close();
   expect((await context.request.get(api + '/account')).status()).toBe(401);
   expect((await context.request.get(api + '/decks')).status()).toBe(401);
+  expect((await context.request.post(api + '/result', { data: {} })).status()).toBe(401);
   await login(ids[0]);
+  expect((await context.request.post(api + '/result', { data: {} })).status()).toBe(403);
   await testDeckPicker(context, sql, ids[0], api);
+  // First authenticated Karabast visit sets both defaults without a popup open.
+  expect(await worker.evaluate(async () => (await chrome.storage.local.get('owner')).owner)).toBe(
+    ids[0],
+  );
   // A player without a team keeps Karabast's original public games.
   expect(await worker.evaluate(() => chrome.storage.local.getKeys())).not.toContain(
     'team:' + ids[0],
@@ -189,12 +204,34 @@ try {
   await expect(popup.locator('#history')).toHaveAttribute('href', origin + '/statistics/history');
   await expect(popup.locator('#stats')).toHaveAttribute('href', origin + '/statistics/decks');
   const toggle = popup.getByRole('switch', { name: 'Automatic game recording' });
-  await expect(toggle).not.toBeChecked();
-  await expect(popup.locator('#state')).toContainText('to SWUBASE for replays and stats');
-  await toggle.press('Space');
+  const results = popup.getByRole('switch', { name: 'Save game results' });
   await expect(toggle).toBeChecked();
-  await toggle.click();
+  await expect(results).toBeChecked();
+  await popup.screenshot({ path: '.swubase/recording-default.png' });
+  await toggle.press('Space');
   await expect(toggle).not.toBeChecked();
+  await expect(results).toBeChecked();
+  // Losing network access must not change the setting or its display.
+  await worker.evaluate(endpoint => {
+    const original = globalThis.fetch;
+    globalThis.fetch = async (input, init) => {
+      if (String(input) === endpoint) {
+        globalThis.fetch = original;
+        return new Response(null, { status: 503 });
+      }
+      return original(input, init);
+    };
+  }, api + '/account');
+  await popup.reload();
+  await expect(popup.locator('#state')).toContainText('Couldn’t check');
+  await expect(toggle).not.toBeChecked();
+  await expect(results).toBeChecked();
+  await results.click();
+  await expect(results).not.toBeChecked();
+  await popup.reload();
+  await expect(popup.locator('#account')).toHaveText('Replay tester');
+  await expect(toggle).not.toBeChecked();
+  await expect(results).not.toBeChecked();
   await toggle.click();
   await expect(toggle).toBeChecked();
   // Losing access to IndexedDB cannot prevent a confirmed recording opt-out.
@@ -278,6 +315,150 @@ try {
   await expect(page.locator('input[type=text]')).toHaveValue(/Recording fixture/);
   expect(await sql`select id from deck_version where deck_id=${played}`).toHaveLength(0);
   await page.goto('https://karabast.net/GameBoard');
+  await toggle.click();
+  await expect(toggle).not.toBeChecked();
+  await popup.reload();
+  await expect(popup.locator('#state')).toContainText('Results and card stats');
+  await expect(results).toBeChecked();
+  const onlyId = crypto.randomUUID();
+  const resultPackets = gamePackets(onlyId, crypto.randomUUID(), 6);
+  await page.routeWebSocket('wss://karabast.net/ws/?EIO=4&summary=true', socket => {
+    socket.onMessage(() => {
+      for (const packet of resultPackets) socket.send(packet);
+    });
+  });
+  // Network loss during a manual result retry must keep both switches
+  // accurate and leave the queue usable.
+  await worker.evaluate(endpoint => {
+    const original = globalThis.fetch;
+    let attempts = 0;
+    globalThis.fetch = async (input, init) => {
+      if (String(input) === endpoint && init?.method === 'POST') {
+        if (++attempts === 2) globalThis.fetch = original;
+        throw new TypeError('Simulated network loss');
+      }
+      return original(input, init);
+    };
+  }, api + '/result');
+  await page.evaluate(() => {
+    const ws = new WebSocket('wss://karabast.net/ws/?EIO=4&summary=true');
+    ws.onopen = () => ws.send('play');
+  });
+  const resultChat = page.frameLocator('iframe[title="SWUBASE recording"]');
+  await expect(resultChat.locator('.status')).toHaveText('Upload pending');
+  await popup.reload();
+  await popup.locator('#retry').click();
+  await expect(popup.locator('#retry')).toBeEnabled();
+  await expect(results).toBeChecked();
+  await expect(toggle).not.toBeChecked();
+  const resultResponse = context.waitForEvent('response', r => r.url() === api + '/result');
+  await popup.locator('#retry').click();
+  const sent = await resultResponse;
+  expect(sent.status()).toBe(200);
+  const only = sent.request().postDataJSON();
+  expect(only).toMatchObject({
+    gameId: onlyId,
+    cardMetrics: { '4317911650': { drawn: 2, played: 1, resourced: 1 } },
+    roundNumber: 6,
+    outcome: 'win',
+    selection: { deckId: played },
+  });
+  expect(JSON.stringify(only)).not.toMatch(
+    /frames|note|actions|hand|bookmarks|resources|secret|private-card/,
+  );
+  await expect(resultChat.locator('.status')).toHaveText('Result saved');
+  await expect(resultChat.getByLabel('Private game note')).toBeHidden();
+  await expect(resultChat.getByRole('link')).toHaveCount(0);
+  const postResult = (data: unknown, user = ids[0]) =>
+    context.request.post(api + '/result', { headers: { 'X-Swubase-Account': user }, data });
+  expect((await postResult(only)).status()).toBe(200);
+  expect((await postResult(only, ids[1])).status()).toBe(403);
+  expect((await postResult({ ...only, frames: [] })).status()).toBe(400);
+  expect((await postResult({ ...only, roundNumber: 1 })).status()).toBe(422);
+  expect((await postResult({ ...only, lobbyId: crypto.randomUUID() })).status()).toBe(409);
+  expect(
+    await sql`select g.deck_id, g.is_winner, g.card_metrics, r.result_id from game_result g
+    left join karabast_recording r on g.id=r.result_id
+    where g.user_id=${ids[0]} and g.game_id=${onlyId}`,
+  ).toMatchObject([
+    {
+      deck_id: played,
+      is_winner: true,
+      card_metrics: { 'battlefield-marine': { drawn: 2, played: 1, resourced: 1 } },
+      result_id: null,
+    },
+  ]);
+  const overview = (user: string) =>
+    context.request.get(api + '/overview', { headers: { 'X-Swubase-Account': user } });
+  expect((await overview(ids[1])).status()).toBe(403);
+  expect((await (await overview(ids[0])).json()).data).toMatchObject({
+    decks: [{ id: played, name: 'Recording fixture' }],
+    replays: [],
+  });
+  await sql`delete from game_result where user_id=${ids[0]} and game_id=${onlyId}`;
+  await results.click();
+  await expect(results).not.toBeChecked();
+  await toggle.click();
+  await expect(toggle).toBeChecked();
+  await page.reload();
+  // A transient outage saves the result while the private replay stays
+  // queued. A permanent rejection on retry keeps that one result.
+  const backupId = crypto.randomUUID();
+  await worker.evaluate(endpoint => {
+    const original = globalThis.fetch;
+    const failures = [503, 413];
+    globalThis.fetch = async (input, init) => {
+      if (String(input) === endpoint && init?.method === 'POST') {
+        const status = failures.shift();
+        if (!failures.length) globalThis.fetch = original;
+        return new Response(null, { status });
+      }
+      return original(input, init);
+    };
+  }, api);
+  let correct: () => void;
+  await page.routeWebSocket('wss://karabast.net/ws/?EIO=4&backup=true', socket => {
+    socket.onMessage(() => {
+      const fixture = gamePackets(backupId, crypto.randomUUID(), 3);
+      for (const packet of fixture) socket.send(packet);
+      correct = () => {
+        const resume = JSON.parse(fixture[2]!.slice(2));
+        resume[1].roundNumber = 4;
+        socket.send('42' + JSON.stringify(resume));
+        const gameOver = JSON.parse(fixture[3]!.slice(2));
+        gameOver[1].winners = ['Other person'];
+        delete gameOver[1].roundNumber;
+        socket.send('42' + JSON.stringify(gameOver));
+      };
+    });
+  });
+  await page.evaluate(() => {
+    const ws = new WebSocket('wss://karabast.net/ws/?EIO=4&backup=true');
+    ws.onopen = () => ws.send('play');
+  });
+  await expect(resultChat.locator('.status')).toContainText('Result saved · Replay pending');
+  await popup.reload();
+  await popup.locator('#retry').click();
+  await expect(resultChat.locator('.status')).toContainText('Result saved');
+  await expect(popup.locator('#retry')).toBeHidden();
+  const corrected = context.waitForEvent('response', r => r.url() === api + '/result');
+  correct!();
+  expect((await corrected).request().postDataJSON()).toMatchObject({
+    outcome: 'loss',
+    roundNumber: 4,
+    cardMetrics: null,
+  });
+  expect(
+    await sql`delete from game_result where user_id=${ids[0]} and game_id=${backupId} returning deck_id, is_winner, card_metrics`,
+  ).toEqual([expect.objectContaining({ deck_id: played, is_winner: false, card_metrics: {} })]);
+  console.log('Recording defaults, results-only mode and replay upload fallback passed');
+  // Clear the completed fixture through the real opt-out flow. A reload
+  // alone must preserve the game's session.
+  await results.click();
+  await expect(results).not.toBeChecked();
+  await toggle.click();
+  await expect(toggle).toBeChecked();
+  await page.reload();
   const skipped = await testShortGame(page, popup, api);
   const chat = page.frameLocator('iframe[title="SWUBASE recording"]');
   await page.evaluate(
@@ -403,7 +584,7 @@ try {
   await expect(popup.locator('#confirm')).toBeVisible();
   await popup.locator('#cancel').click();
   await popup.locator('#retry').click();
-  await expect(popup.locator('#state')).toHaveText('Game saved privately.');
+  await expect(popup.locator('#state')).toHaveText('Game and replay saved.');
   await expect(popup.locator('#retry')).toBeHidden();
   await expect(summary.locator('.outcome')).toContainText('Victory');
   await expect(summary.locator('.tracker')).toContainText('1W');
@@ -479,9 +660,9 @@ try {
   expect((await recovered).ok()).toBe(true);
   await expect
     .poll(() => worker.evaluate(async () => (await chrome.storage.session.get('message')).message))
-    .toBe('Game saved privately.');
+    .toBe('Game and replay saved.');
   await popup.reload();
-  await expect(popup.locator('#state')).toHaveText('Game saved privately.');
+  await expect(popup.locator('#state')).toHaveText('Game and replay saved.');
   await expect(popup.locator('#retry')).toBeHidden();
   await expect(popup.locator('#tracker')).toContainText('1W');
   await expect(popup.locator('#deck')).toBeVisible();
@@ -734,7 +915,38 @@ try {
       await page.getByRole('button', { name: 'Dismiss', exact: true }).click();
     },
   );
+  const recent = await overview(ids[0]);
+  expect(recent.headers()['cache-control']).toContain('no-store');
+  const activity = (await recent.json()).data;
+  expect(activity).toMatchObject({ decks: [{ id: played }], replays: [{ id, winner: true }] });
+  expect(JSON.stringify(activity)).not.toMatch(/frames|bookmark|note|Check the opening/i);
+  const images = 'https://images.swubase.com/cards/**';
+  await page.route(images, route =>
+    route.fulfill({ path: 'extension/dist/icon-128.png', contentType: 'image/png' }),
+  );
+  await page.goto(origin + '/companion');
+  await expect(
+    page.getByRole('heading', { name: 'Your decks, your team, on Karabast' }),
+  ).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Open Karabast' })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Recording fixture/ })).toHaveAttribute(
+    'href',
+    '/decks/' + played,
+  );
+  await expect(
+    page.getByRole('link', { name: /Recording fixture/ }).locator('img'),
+  ).toHaveAttribute('src', /^https:\/\/images\.swubase\.com\/cards\/.+/);
+  await page.unroute(images);
+  await expect(page.getByRole('region', { name: 'Teammates' })).toContainText('Join a team');
+  const watch = page.getByRole('link', { name: /Watch replay/ });
+  await expect(watch).toHaveAttribute('href', '/crossfire/karabast/' + id);
+  await page.screenshot({ path: '.swubase/companion-installed.png' });
+  await watch.click();
+  await expect(page.getByTestId('karabast-replay')).toBeVisible();
   await page.goto(origin + '/statistics/decks?sDeckId=' + played + '&sSubpage=card-stats');
+  await expect(page.getByText('Card data for 1 of 1 game')).toBeVisible({ timeout: 30000 });
+  await expect(page.getByText('Recording fixture', { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: /Include Companion estimates/ })).toHaveCount(0);
   const panel = page.getByRole('region', { name: 'Private recording statistics' });
   await panel
     .getByRole('button', { name: 'Karabast recording statistics' })
@@ -787,6 +999,16 @@ try {
     true,
   );
   expect(errors).toEqual([]);
+  const memberBrowser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+  const member = 'member-' + crypto.randomUUID();
+  ids.push(member);
+  try {
+    const memberContext = await memberBrowser.newContext();
+    await login(member, memberContext);
+    await testTeamReplay(memberContext, sql, origin, ids[0], member, played, id, context);
+  } finally {
+    await memberBrowser.close();
+  }
   // Simulate the calculated round rows of a 0.10.0 concession. Replays
   // remain readable, but even a setup-only game contributes no totals.
   const totals = async () =>
@@ -807,7 +1029,12 @@ try {
     '../../server/lib/game-results/processKarabastGame.ts'
   );
   const another = crypto.randomUUID();
-  const linked = (key: string, roundNumber: number, lobby = lobbyId) =>
+  const linked = (
+    key: string,
+    roundNumber: number,
+    lobby = lobbyId,
+    deckId: string | null = played,
+  ) =>
     processKarabastGame({
       id: crypto.randomUUID(),
       integrationId: 1,
@@ -825,7 +1052,7 @@ try {
             data: {
               leader: '4841169874',
               base: '8327910265',
-              deck: { id: played },
+              deck: { id: deckId },
               isWinner: false,
             },
             cardMetrics: { '4317911650': { drawn: 5 } },
@@ -834,8 +1061,40 @@ try {
         ],
       },
     });
+  // A native report triggered by the opponent can lack our deck ID.
+  for (const nativeFirst of [true, false]) {
+    const extra = crypto.randomUUID();
+    const lobby = crypto.randomUUID();
+    if (nativeFirst) await linked(extra, 3, lobby, null);
+    expect(
+      (
+        await postResult({
+          ...only,
+          gameId: extra,
+          seriesId: extra,
+          lobbyId: lobby,
+          selection: data.selection,
+        })
+      ).status(),
+    ).toBe(200);
+    if (!nativeFirst) await linked(extra, 3, lobby, null);
+    expect(
+      await sql`select deck_id, deck_version_id, is_winner, card_metrics from game_result where user_id=${ids[0]} and game_id=${extra}`,
+    ).toMatchObject([
+      {
+        deck_id: played,
+        deck_version_id: data.selection.deckVersionId,
+        is_winner: false,
+        card_metrics: { 'battlefield-marine': { drawn: 5 } },
+      },
+    ]);
+    await sql`delete from game_result where user_id=${ids[0]} and game_id=${extra}`;
+  }
   // Deliberately disagree with the browser's round 2. Karabast wins in either order.
+  const fromBrowser = { ...only, gameId, lobbyId, selection: data.selection };
+  expect((await postResult(fromBrowser)).status()).toBe(200);
   await linked(gameId, 3);
+  expect((await postResult(fromBrowser)).status()).toBe(200);
   await linked(another, 3);
   await linked(another, 3);
   expect((await upload({ ...recording, gameId: another, seriesId: another })).status()).toBe(200);
@@ -884,6 +1143,9 @@ try {
   await popup.reload();
   await expect(popup.locator('#latest')).toBeHidden();
   await expect(popup.locator('#deck')).toBeHidden();
+  await toggle.click();
+  await expect(toggle).not.toBeChecked();
+  await expect(results).toBeChecked();
   console.log('Anonymous download, non-admin features and session revocation passed');
   await login(ids[1]);
   expect((await recorded('?period=all')).games).toBe(0);

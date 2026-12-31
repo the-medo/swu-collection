@@ -1,7 +1,7 @@
 import { statisticsStyles } from '@/components/app/statistics/statisticsStyles';
 import FormatSelect from '@/components/app/decks/components/FormatSelect.tsx';
 import StatisticsDateRange from '@/components/app/statistics/components/StatisticsFilters/StatisticsDateRange/StatisticsDateRange.tsx';
-import { DateRange } from 'react-day-picker';
+import type { DateRange } from 'react-day-picker';
 import { useCallback, useState } from 'react';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { format } from 'date-fns';
@@ -23,7 +23,10 @@ import MatchTypeSelector, {
   MatchType,
 } from '@/components/app/statistics/components/StatisticsFilters/MatchTypeSelector.tsx';
 import { deleteGameResultsByScope } from '@/dexie/gameResults.ts';
-import { clearGameResultsLastUpdatedInStorage } from '@/api/game-results/gameResultsCache.ts';
+import {
+  clearGameResultsLastUpdatedInStorage,
+  gameResultsStorageScope,
+} from '@/api/game-results/gameResultsCache.ts';
 // import KarabastFormatSelect from './KarabastFormatSelect/KarabastFormatSelect.tsx';
 // import { KarabastSwuGameFormat } from '../../../../../../../types/karabastTypes.ts';
 
@@ -57,6 +60,9 @@ const StatisticsFilters: React.FC<StatisticsFiltersProps> = ({ teamId }) => {
       }
     : undefined;
 
+  const storageScope = session.data?.user.id
+    ? gameResultsStorageScope(session.data.user.id, teamId)
+    : undefined;
   const scopeType = teamId ? 'team' : 'user';
   const scopeId = scopeType === 'team' ? teamId : session.data?.user.id;
 
@@ -85,15 +91,15 @@ const StatisticsFilters: React.FC<StatisticsFiltersProps> = ({ teamId }) => {
   );
 
   const onClearMatchResultCache = useCallback(async () => {
-    if (!scopeId || isClearingCache) {
+    if (!scopeId || !storageScope || isClearingCache) {
       return;
     }
 
     setIsClearingCache(true);
 
     try {
-      await deleteGameResultsByScope(scopeId);
-      clearGameResultsLastUpdatedInStorage(scopeId);
+      await deleteGameResultsByScope(storageScope);
+      clearGameResultsLastUpdatedInStorage(storageScope);
 
       queryClient.getQueriesData({ queryKey: ['game-results', scopeId] }).forEach(([queryKey]) => {
         queryClient.setQueryData(queryKey, []);
@@ -113,7 +119,7 @@ const StatisticsFilters: React.FC<StatisticsFiltersProps> = ({ teamId }) => {
     } finally {
       setIsClearingCache(false);
     }
-  }, [isClearingCache, queryClient, scopeId, toast]);
+  }, [isClearingCache, queryClient, scopeId, storageScope, toast]);
 
   return (
     <div className={statisticsStyles.filters}>

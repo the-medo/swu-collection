@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { companionVersion } from './version.ts';
 
 if (!process.argv[2]) throw new Error('Provide the SWUBASE origin as the first argument.');
+const firefox = process.argv[4] === 'firefox';
 const origin = new URL(process.argv[2]);
 if (
   origin.pathname !== '/' ||
@@ -22,7 +23,7 @@ if (
 // development extension (and its configured origin) untouched.
 const outdir = process.argv[3] ?? join(import.meta.dir, 'dist');
 await mkdir(outdir, { recursive: true });
-await Bun.write(join(outdir, 'guide.html'), renderCompanionGuide(origin.origin));
+await Bun.write(join(outdir, 'guide.html'), renderCompanionGuide(origin.origin, firefox));
 // Ship just the public leader captions and portrait filenames. New or
 // preview leaders can still use the player's initials until the next build.
 const leaders = Object.fromEntries(
@@ -47,8 +48,11 @@ const result = await Bun.build({
   target: 'browser',
   format: 'iife',
   define: {
+    // Use Firefox's Promise-based WebExtensions namespace in isolated scripts.
+    ...(firefox ? { chrome: 'browser' } : {}),
     SWUBASE_LEADERS: JSON.stringify(leaders),
     SWUBASE_TEAM_CARDS: JSON.stringify(teamCards),
+    SWUBASE_FIREFOX: JSON.stringify(firefox),
     SWUBASE_ORIGIN: JSON.stringify(origin.origin),
   },
 });
@@ -86,7 +90,7 @@ await Bun.write(
       version: companionVersion,
       icons,
       description:
-        'Choose SWUBASE decks on Karabast and record Star Wars: Unlimited games for private replays and deck statistics.',
+        'Choose SWUBASE decks on Karabast and record Star Wars: Unlimited games for replays and deck statistics.',
       permissions: ['storage', 'alarms'],
       host_permissions: [origin.protocol + '//' + origin.hostname + '/*'],
       action: {
@@ -94,7 +98,34 @@ await Bun.write(
         default_icon: icons,
         default_title: 'SWUBASE Companion',
       },
-      background: { service_worker: 'worker.js' },
+      ...(firefox
+        ? {
+            background: { scripts: ['worker.js'] },
+            // Only local HTTP development origins need to opt out of HTTPS upgrades.
+            ...(origin.protocol === 'http:'
+              ? {
+                  content_security_policy: {
+                    extension_pages: "script-src 'self'; object-src 'none'",
+                  },
+                }
+              : {}),
+            browser_specific_settings: {
+              gecko: {
+                id: 'companion@swubase.com',
+                // Content scripts can assign shadow.adoptedStyleSheets from Firefox 153.
+                strict_min_version: '153.0',
+                data_collection_permissions: {
+                  required: [
+                    'personallyIdentifyingInfo',
+                    'authenticationInfo',
+                    'websiteContent',
+                    'websiteActivity',
+                  ],
+                },
+              },
+            },
+          }
+        : { background: { service_worker: 'worker.js' } }),
       web_accessible_resources: [{ resources: ['game.html'], matches }],
       content_scripts: [
         {

@@ -2,7 +2,7 @@
 
 Start from the unlisted 0.14.2 ZIP. Keep the beta usable throughout. Anyone
 with the link can download it, any signed-in SWUBASE account can use it, and
-team features still require membership. Recording starts off.
+team features still require membership. Recording started off in 0.14.2 and 0.15.0. See the [current controls](browser-extension.md#results-and-replay-controls) for 0.16.0.
 
 | Order | Deliverable | Ready when |
 | --- | --- | --- |

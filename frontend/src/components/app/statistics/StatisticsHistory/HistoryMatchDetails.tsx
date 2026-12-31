@@ -79,7 +79,7 @@ export default function HistoryMatchDetails({ match }: { match: MatchResult }) {
                 <div className="flex flex-wrap items-center gap-2 text-xs">
                   <span className="font-medium">Game {game.gameNumber ?? index + 1}</span>
                   <span className={resultClass}>{result}</span>
-                  {game.otherData?.fromKarabastBrowser && <span>Estimated card counts</span>}
+                  {game.otherData?.karabastReplay?.partial && <span>Partial recording</span>}
                   {game.otherData?.karabastReplay && (
                     <span className="ml-auto inline-flex flex-wrap items-center gap-2">
                       {game.otherData.karabastReplay.hasNote && <span>Private note</span>}
@@ -92,6 +92,7 @@ export default function HistoryMatchDetails({ match }: { match: MatchResult }) {
                         </span>
                       )}
                       <ReplayButton
+                        teamId={game.otherData.karabastReplay.teamId}
                         recordingId={game.id}
                         label={`Replay game ${game.gameNumber ?? index + 1}`}
                       />

@@ -1,3 +1,4 @@
+import { invalidateGameResultSockets } from '../../../../lib/ws/gameResultsRealtime.ts';
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { zTeamDeckRequest } from '../../../../../types/ZTeam.ts';
@@ -50,6 +51,7 @@ export const teamsIdDecksPostRoute = new Hono<AuthExtension>().post(
       .returning();
     if (!added) return c.json({ message: 'This deck is already added to the team' }, 400);
 
+    invalidateGameResultSockets({ teamId });
     return c.json({ data: added }, 201);
   },
 );

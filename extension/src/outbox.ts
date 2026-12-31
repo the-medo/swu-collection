@@ -4,6 +4,8 @@ export type Session = {
   owner: string;
   draft: Draft;
   pending: boolean;
+  resultsOnly?: boolean;
+  resultSaved?: boolean;
   rejected?: boolean;
   sessionOnly?: boolean;
   checked: number;

@@ -1,3 +1,4 @@
+import { companionOverview } from '../lib/karabast-recordings/overview.ts';
 import { karabastTeamRoute } from './karabast-team.ts';
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
@@ -12,6 +13,7 @@ import {
   trackerQuery,
 } from '../lib/karabast-recordings/tracker.ts';
 import {
+  gameSummarySchema,
   maxRecordingBytes,
   recordingSchema,
   noteSchema,
@@ -20,6 +22,7 @@ import {
 import type { AuthExtension } from '../auth/auth.ts';
 import { deckStatistics, statisticsQuery } from '../lib/karabast-recordings/deckStatistics.ts';
 import { decodeRecording } from '../lib/karabast-recordings/upload.ts';
+import { saveGameSummary } from '../lib/karabast-recordings/summary.ts';
 import { readRecording, saveRecording } from '../lib/karabast-recordings/store.ts';
 import {
   exportCompanionDeck,
@@ -50,6 +53,12 @@ export const karabastRecordingsRoute = new Hono<AuthExtension>()
     await next();
   })
   .route('/teams', karabastTeamRoute)
+  .get('/overview', async c => {
+    const owner = c.get('user')!.id;
+    if (c.req.header('X-Swubase-Account') !== owner)
+      return c.json({ message: 'Account changed.' }, 403);
+    return c.json({ data: await companionOverview(owner) });
+  })
   .get('/account', c => {
     const { id, name, displayName, image } = c.get('user')!;
     return c.json({ data: { id, name, displayName, image: image ?? null } });
@@ -145,10 +154,40 @@ export const karabastRecordingsRoute = new Hono<AuthExtension>()
     const data = await exportCompanionDeck(owner, c.req.valid('param').id);
     return data ? c.json(data) : c.json({ message: 'Deck unavailable.' }, 404);
   })
-  .get('/:id', zValidator('param', z.object({ id: z.uuid() })), async c => {
-    const data = await readRecording(c.get('user')!.id, c.req.valid('param').id);
-    return data ? c.json({ data }) : c.json({ message: 'Recording unavailable.' }, 404);
-  })
+  .get(
+    '/:id',
+    zValidator('param', z.object({ id: z.uuid() })),
+    zValidator('query', z.object({ teamId: z.uuid().optional() })),
+    async c => {
+      const data = await readRecording(
+        c.get('user')!.id,
+        c.req.valid('param').id,
+        undefined,
+        c.req.valid('query').teamId,
+      );
+      return data ? c.json({ data }) : c.json({ message: 'Recording unavailable.' }, 404);
+    },
+  )
+  .post(
+    '/result',
+    bodyLimit({ maxSize: 128 * 1024, onError: c => c.json({ message: 'Result too large.' }, 413) }),
+    async (c, next) => {
+      const owner = c.get('user')!.id;
+      if (c.req.header('X-Swubase-Account') !== owner)
+        return c.json({ message: 'Account changed.' }, 403);
+      limitUpload(owner);
+      await next();
+    },
+    zValidator('json', gameSummarySchema, (result, c) => {
+      if (!result.success) return c.json({ message: 'Invalid game result.' }, 400);
+    }),
+    async c => {
+      const summary = c.req.valid('json');
+      if (summary.roundNumber < 2) return c.json({ message: 'A game must reach round 2.' }, 422);
+      const data = await saveGameSummary(c.get('user')!.id, summary);
+      return data ? c.json({ data }) : c.json({ message: 'Conflicting game identity.' }, 409);
+    },
+  )
   .post(
     '/',
     async (c, next) => {

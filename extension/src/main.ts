@@ -3,9 +3,20 @@ import { observer } from './capture.ts';
 
 // Observe only inbound Engine.IO messages for the game connection. Polling
 // and WebSocket upgrade share an observer. Do not retain request URLs or auth.
-let enabled = false;
+let observe: ReturnType<typeof observer> | undefined;
+function send(value: unknown) {
+  window.dispatchEvent(new CustomEvent('swubase:board', { detail: JSON.stringify(value) }));
+}
+let mode: 'record' | 'results' | undefined;
 window.addEventListener('swubase:recording', e => {
-  enabled = (e as CustomEvent).detail === true;
+  const next = (e as CustomEvent).detail;
+  if (next === mode) return;
+  mode = next === 'record' || next === 'results' ? next : undefined;
+  if (!mode) {
+    observe?.cancel();
+    observe = undefined;
+  } else if (observe) observe.setResultsOnly(mode === 'results');
+  else observe = observer(send, { resultsOnly: mode === 'results', summary: send });
 });
 let online = false;
 // A direct lobby join can receive its only handshake before the settings
@@ -29,7 +40,7 @@ window.addEventListener('swubase:presence', e => {
   handshake = undefined;
 });
 function read(packet: string) {
-  if (enabled) observe(packet);
+  observe?.(packet);
   if (online) team(packet);
   else if (joining) {
     if (lobbyParam() !== joining) {
@@ -42,13 +53,6 @@ function read(packet: string) {
   }
 }
 window.dispatchEvent(new Event('swubase:ready'));
-const observe = observer(value =>
-  window.dispatchEvent(
-    new CustomEvent('swubase:board', {
-      detail: JSON.stringify(value),
-    }),
-  ),
-);
 function isGame(input: string | URL) {
   const url = new URL(input, location.href);
   return (

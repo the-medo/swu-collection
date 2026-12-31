@@ -24,7 +24,7 @@ export async function versionForList(tx: DeckTransaction, id: string, state: Ver
 export async function prepareSelection(
   tx: DeckTransaction,
   userId: string,
-  recording: RecordingV2,
+  recording: Pick<RecordingV2, 'selection' | 'deck' | 'match' | 'gameNumber' | 'partial'>,
   catalog: CardList,
 ) {
   const { selection, deck: observed } = recording;

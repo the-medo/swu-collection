@@ -1,5 +1,5 @@
+import { activePositions } from '../../shared/karabast/observations.ts';
 import {
-  activePositions,
   type Frame,
   type Position,
   type RecordingV2,

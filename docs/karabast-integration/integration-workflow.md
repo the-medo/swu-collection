@@ -12,7 +12,7 @@ tokens that expire 365 days after issue. Only confirmation or a successful
 refresh starts a new window. Existing tokens keep their stored expiry until
 renewed. An expired link requires a new approval in Karabast Preferences.
 
-For the optional Chromium recorder and private visual replays, see the
+For the Chromium recorder and visual replays, see the
 [SWUBASE Companion development guide](browser-extension.md).
 
 ## Overview

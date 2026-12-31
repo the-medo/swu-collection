@@ -1,3 +1,4 @@
+import { teamReplay } from '../../server/lib/karabast-recordings/teamReplay.ts';
 import { expect, test } from 'bun:test';
 import { observer, type Observation } from '../src/capture.ts';
 import { advanceRecording, observationSchema, type Draft } from '../src/session.ts';
@@ -6,6 +7,7 @@ import { panelView } from '../src/panel.ts';
 import {
   browserResult,
   observedMetrics,
+  resolveCompanionMetrics,
   resolveRecording,
 } from '../../server/lib/karabast-recordings/results.ts';
 import { karabastView } from '../../frontend/src/components/app/crossfire/karabastView.ts';
@@ -522,4 +524,106 @@ test('the current board round wins over stale phase announcements', () => {
   packet[1].roundNumber = 2;
   observer(e => events.push(e))([lobby, setup, '42' + JSON.stringify(packet)].join('\x1e'));
   expect(events.at(-1)).toMatchObject({ signals: { round: 2 } });
+});
+
+test('a Weakness token on the winning board cannot swallow a round six win', () => {
+  const packets = gamePackets(crypto.randomUUID(), crypto.randomUUID(), 6);
+  const end = JSON.parse(packets.pop()!.slice(2));
+  end[1].players.home.cardPiles.groundArena.push({
+    type: 'tokenUpgrade',
+    uuid: 'weakness',
+    parentCardId: 'marine',
+    id: '7816991190',
+    power: -1,
+    hp: -1,
+  });
+  let draft: Draft | undefined;
+  observer(event => {
+    const parsed = observationSchema.safeParse(event);
+    if (parsed.success) draft = advanceRecording(draft, parsed.data, now);
+  })([...packets, '42' + JSON.stringify(end)].join('\x1e'));
+  expect(draft?.outcome).toBe('win');
+  expect(
+    recordingSchema
+      .parse(draft)
+      .frames.at(-1)
+      ?.cards.find(c => c.ref === 'weakness')?.hp,
+  ).toBe(-1);
+  // A base still has a nonnegative printed HP.
+  const bad = structuredClone(draft!);
+  bad.frames[0].cards.find(c => c.kind === 'base')!.hp = -1;
+  expect(recordingSchema.safeParse(bad).success).toBe(false);
+});
+
+test('team playback retains the player view but never includes annotations or deck-only card IDs', () => {
+  const personal = resolveRecording(complete(), uid => uid ?? null);
+  if (personal.version !== 2) throw Error('Expected current recording');
+  personal.note = 'secret-note';
+  personal.bookmarks = [{ sequence: personal.frames[0].sequence, label: 'secret-mark' }];
+  personal.cardIds['secret-list'] = 'secret-card';
+  const team = teamReplay(personal);
+  expect(JSON.stringify(team)).not.toMatch(/secret|bookmarks|private-card/);
+  expect(team).toMatchObject({
+    selection: null,
+    deck: null,
+    sideboarding: null,
+    mulligan: personal.mulligan,
+  });
+  expect(team.frames).toEqual(personal.frames);
+  for (const index of [0, 2]) {
+    expect(karabastView(team, index, {})).toEqual(karabastView(personal, index, {}));
+  }
+  expect(personal.note).toBe('secret-note');
+  expect(personal.bookmarks).toHaveLength(1);
+});
+
+test('legacy team playback omits the private list and shows only the player’s resource faces', () => {
+  const game = complete();
+  const legacy = recordingSchema.parse({
+    version: 1,
+    gameId: game.gameId,
+    lobbyId: game.lobbyId,
+    seriesId: game.seriesId,
+    gameNumber: game.gameNumber,
+    format: game.format,
+    startedAt: game.startedAt,
+    finishedAt: game.finishedAt,
+    partial: game.partial,
+    outcome: game.outcome,
+    match: game.match,
+    deckUids: ['secret-list'],
+    frames: game.frames.map(({ phase, initiative, claimed, active, p1, p2, cards }) => ({
+      phase,
+      initiative,
+      claimed,
+      active,
+      p1,
+      p2,
+      cards,
+    })),
+  });
+  const team = teamReplay(resolveRecording(legacy, uid => uid ?? null));
+  expect(JSON.stringify(team)).not.toMatch(/secret-list|deckUids|private-card/);
+  const resources = karabastView(team, 2, {}).cards.filter(
+    c => c.controller === 'p1' && c.zone === 'resources',
+  );
+  expect(resources).toHaveLength(game.frames[2].p1.resources);
+  expect(resources[0].face?.cardId).toBe('4317911650');
+  expect(
+    karabastView(team, 2, {}).cards.find(c => c.controller === 'p2' && c.zone === 'resources')
+      ?.face,
+  ).toBeNull();
+});
+
+test('different printings of one card combine before a Companion report is saved', () => {
+  expect(
+    resolveCompanionMetrics(
+      {
+        first: { drawn: 1, played: 1 },
+        second: { drawn: 2, resourced: 1 },
+        undrawn: {},
+      },
+      () => 'marine',
+    ),
+  ).toEqual({ marine: { drawn: 3, played: 1, resourced: 1 } });
 });

@@ -21,25 +21,32 @@ import { BoardReviewPanel } from './BoardReviewPanel.tsx';
 import { karabastView, rounds } from './karabastView.ts';
 import './board.css';
 
-export default function KarabastReplay({ id }: { id: string }) {
-  const recording = useKarabastReplay(id);
+function historyLink(teamId?: string) {
+  return teamId
+    ? { to: '/teams/$teamId/statistics/history' as const, params: { teamId } }
+    : { to: '/statistics/history' as const };
+}
+
+export default function KarabastReplay({ id, teamId }: { id: string; teamId?: string }) {
+  const recording = useKarabastReplay(id, teamId);
   if (recording.isPending)
     return (
       <p className="p-8" role="status">
-        Opening your recording…
+        Opening recording…
       </p>
     );
   if (recording.isError)
     return (
       <div className="p-8">
         <p role="alert">This recording is unavailable to your account.</p>
-        <Link to="/statistics/history">Back to game history</Link>
+        <Link {...historyLink(teamId)}>{teamId ? 'Team history' : 'Back to game history'}</Link>
       </div>
     );
-  return <Playback key={id} replay={recording.data} />;
+  return <Playback key={id + (teamId ?? '')} replay={recording.data} teamId={teamId} />;
 }
 
-function Playback({ replay }: { replay: Replay }) {
+function Playback({ replay, teamId }: { replay: Replay; teamId?: string }) {
+  const player = teamId ? 'Player' : 'You';
   const catalog = useCardList();
   const [index, setIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -151,8 +158,8 @@ function Playback({ replay }: { replay: Replay }) {
           <div className="cf-board cf-review-board">
             <BoardReviewPanel
               title="Karabast"
-              backTo="/statistics/history"
-              backLabel="History"
+              backTo={historyLink(teamId)}
+              backLabel={teamId ? 'Team history' : 'History'}
               logOpen={log}
               toggleLog={() => setLog(!log)}
               playback={
@@ -197,8 +204,10 @@ function Playback({ replay }: { replay: Replay }) {
                   Game {replay.gameNumber} · {replay.format}
                 </span>
                 <span className="whitespace-nowrap text-xs tabular-nums" aria-label="Base health">
-                  <span className="text-cyan-200">You {hp('p1')}</span> ·{' '}
-                  <span className="text-orange-200">Opp. {hp('p2')}</span> HP
+                  <span className="text-cyan-200">
+                    {player} {hp('p1')}
+                  </span>{' '}
+                  · <span className="text-orange-200">Opp. {hp('p2')}</span> HP
                 </span>
               </div>
               <div className="cf-replay-options">
@@ -265,7 +274,13 @@ function Playback({ replay }: { replay: Replay }) {
                   Flip board
                 </Button>
                 <span className="text-xs text-cyan-200">
-                  {replay.partial ? 'Partial recording' : 'Private'}
+                  {teamId
+                    ? replay.partial
+                      ? 'Partial team replay'
+                      : 'Team replay'
+                    : replay.partial
+                      ? 'Partial recording'
+                      : 'Personal replay'}
                 </span>
               </div>
               {showNote && replay.version === 2 && replay.note && (
@@ -276,12 +291,13 @@ function Playback({ replay }: { replay: Replay }) {
             </BoardReviewPanel>
             <BoardPosition
               view={view}
-              seat="p1"
+              seat={teamId ? undefined : 'p1'}
+              playerNames={teamId ? { p1: 'Player', p2: 'Opponent' } : undefined}
               bottomSeat={flip ? 'p2' : 'p1'}
               readOnly
               readOnlyLabel={
                 position === end
-                  ? { win: 'You won', loss: 'You lost', draw: 'Draw' }[replay.outcome]
+                  ? { win: player + ' won', loss: player + ' lost', draw: 'Draw' }[replay.outcome]
                   : 'Karabast'
               }
               pending={false}

@@ -1,3 +1,4 @@
+import { invalidateGameResultSockets } from '../../../../../lib/ws/gameResultsRealtime.ts';
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
@@ -16,6 +17,7 @@ export const teamsIdJoinRequestRequestIdPatchRoute = new Hono<AuthExtension>().p
     const { status } = c.req.valid('json');
     const result = await handleJoinRequest(teamId, requestId, user.id, status);
     if (result.status !== 200) return c.json({ message: result.message }, result.status);
+    if (status === 'approved') invalidateGameResultSockets({ teamId });
     return c.json({ data: result.data });
   },
 );

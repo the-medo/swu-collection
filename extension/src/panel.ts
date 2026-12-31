@@ -10,6 +10,8 @@ export function panelView(
   draft: Draft,
   resultId?: string,
   pending = !!draft.outcome && !resultId && reachedRoundTwo(draft),
+  resultsOnly = false,
+  resultSaved = false,
 ) {
   const last = draft.frames.at(-1)!;
   const marks = draft.bookmarks ?? [];
@@ -29,6 +31,8 @@ export function panelView(
     full: marks.length >= bookmarkLimit,
     marked: marks.some(mark => mark.sequence === last.sequence),
     resultId,
+    resultsOnly,
+    resultSaved,
     pending,
     skipped: !!draft.outcome && !pending && !resultId,
     deckId: draft.selection?.deckId,

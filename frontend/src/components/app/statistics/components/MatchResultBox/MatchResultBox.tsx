@@ -10,7 +10,7 @@ import { getResultText } from '@/components/app/statistics/lib/lib.ts';
 import { useMemo } from 'react';
 import MatchGames from './MatchGames.tsx';
 import { formatDistanceToNow } from 'date-fns';
-import { MatchResult } from '@/components/app/statistics/lib/MatchResult.ts';
+import type { MatchResult } from '@/components/app/statistics/lib/MatchResult.ts';
 import { parseStatisticsTimestamp } from '@/components/app/statistics/lib/date.ts';
 import { ReplayButton } from '@/components/app/crossfire/ReplayButton.tsx';
 import { UserDisplay } from '@/components/app/global/UserDisplay.tsx';
@@ -102,6 +102,7 @@ const MatchResultBox: React.FC<MatchResultBoxProps> = ({
             <ReplayButton
               key={game.gameId}
               lobbyId={game.otherData.crossfire?.lobbyId}
+              teamId={game.otherData.karabastReplay?.teamId}
               recordingId={game.otherData.karabastReplay ? game.id : undefined}
               iconOnly
               label={

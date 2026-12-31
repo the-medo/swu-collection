@@ -6,18 +6,21 @@ import {
   type GameResultStore,
 } from '@/dexie/gameResults';
 import {
+  gameResultsStorageScope,
+  gameResultsSyncStart,
   getGameResultsLastUpdatedFromStorage,
   setGameResultsLastUpdatedInStorage,
 } from '@/api/game-results/gameResultsCache.ts';
 import type { GameResult } from '../../../../server/db/schema/game_result';
-import { CardMetrics } from '../../../../shared/types/cardMetrics.ts';
+import type { CardMetrics } from '../../../../shared/types/cardMetrics.ts';
 import { endOfDay, format, isBefore, startOfToday, subDays } from 'date-fns';
 
 interface UseGetGameResultsParams {
   dateFrom?: string;
   dateTo?: string;
   teamId?: string;
-  userId?: string;
+  userId: string | undefined;
+  accessRevision?: string;
   enabled?: boolean;
 }
 
@@ -27,17 +30,30 @@ const defaultDatetimeFrom = format(subDays(new Date(), 90), 'yyyy-MM-dd');
  * Hook to fetch and cache game results.
  * - Gets "game-results-last-updated" from localStorage
  * - Calls gameResultGetRoute endpoint with datetimeFrom + teamId to fetch missing game results
- * - Adds or replaces game data in Dexie if their "updated_at" is higher
+ * - Adds or replaces game data in Dexie if their "updated_at" is unchanged or newer
  * - Returns appropriate game results for given timeframe
  */
-export const useGetGameResults = (params: UseGetGameResultsParams = {}) => {
-  const { dateFrom: dateFromParam, dateTo: dateToParam, teamId, userId, enabled } = params;
+export const useGetGameResults = (params: UseGetGameResultsParams) => {
+  const {
+    dateFrom: dateFromParam,
+    dateTo: dateToParam,
+    teamId,
+    userId,
+    enabled,
+    accessRevision,
+  } = params;
 
-  // Determine the scope: teamId if provided, otherwise 'user' for personal games
-  const scopeId = enabled ? (teamId ?? userId) : undefined;
+  const scopeId = enabled && userId ? gameResultsStorageScope(userId, teamId) : undefined;
 
   return useQuery<GameResultStore[]>({
-    queryKey: ['game-results', scopeId, dateFromParam, dateToParam],
+    queryKey: [
+      'game-results',
+      teamId ?? userId,
+      scopeId,
+      dateFromParam,
+      dateToParam,
+      accessRevision,
+    ],
     queryFn:
       enabled && scopeId
         ? async () => {
@@ -47,15 +63,11 @@ export const useGetGameResults = (params: UseGetGameResultsParams = {}) => {
                 ? dateToParam
                 : undefined;
 
-            // Get last updated timestamp from localStorage for this scope
-            const lastUpdatedMap = getGameResultsLastUpdatedFromStorage();
-            const lastUpdated = lastUpdatedMap[scopeId];
-            const isRange = dateFrom && dateTo;
-
-            // Determine the datetime to fetch from
-            // If we have a lastUpdated, use it to only fetch newer records
-            // Otherwise, use the provided datetimeFrom or fetch all
-            const fetchFrom = isRange ? dateFrom : (lastUpdated ?? dateFrom);
+            const isRange = !!dateTo;
+            const cursor = getGameResultsLastUpdatedFromStorage()[scopeId];
+            const fetchFrom = isRange
+              ? dateFrom
+              : gameResultsSyncStart(cursor, dateFrom, accessRevision);
             const currentUtcTime = new Date().toISOString();
 
             // Fetch from API
@@ -86,13 +98,13 @@ export const useGetGameResults = (params: UseGetGameResultsParams = {}) => {
               otherData: result.otherData as Record<string, unknown>,
             }));
 
-            // Store in Dexie (only updates if newer)
+            // Refresh results and linked metadata in Dexie
             if (resultsToStore.length > 0) {
               await storeGameResults(resultsToStore);
             }
 
             if (!isRange) {
-              setGameResultsLastUpdatedInStorage(scopeId, currentUtcTime);
+              setGameResultsLastUpdatedInStorage(scopeId, dateFrom, currentUtcTime, accessRevision);
             }
 
             // Return game results from Dexie for the requested date range

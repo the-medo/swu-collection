@@ -1,5 +1,11 @@
 import { test, expect } from 'bun:test';
-import { initialFolder, makeShelf, organize, addTournaments } from '../src/decks/model.ts';
+import {
+  initialFolder,
+  makeShelf,
+  organize,
+  addTournaments,
+  deckInput,
+} from '../src/decks/model.ts';
 import type { DeckLibrary, TournamentLibrary } from '../../shared/karabast/decks.ts';
 const sample: DeckLibrary = {
   counts: { all: 3, favorites: 2, x: 2, y: 1, unfiled: 1 },
@@ -118,4 +124,16 @@ test('folder totals and formats are independent of the loaded summaries', () => 
   const { menu } = organize(shelf);
   expect(menu.map(m => m.count)).toEqual([1, 604, 2, 2, 1, 0, 1]);
   expect(shelf.formats).toContain('Premier');
+});
+
+test('production uses the selected reference for linkable decks only', () => {
+  const parent = crypto.randomUUID(),
+    saved = crypto.randomUUID();
+  const data = { metadata: { name: 'Example' }, deckID: parent };
+  const origin = 'https://swubase.com';
+  for (const id of [parent, saved]) {
+    expect(deckInput(origin, id, true, data)).toBe(origin + '/decks/' + id);
+    expect(deckInput(origin, id, false, data)).toBe(JSON.stringify(data));
+    expect(deckInput('https://dev.example', id, true, data)).toBe(JSON.stringify(data));
+  }
 });

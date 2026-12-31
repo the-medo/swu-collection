@@ -4,13 +4,13 @@ import { extensionOrigin, issueTeamTicket, teamConnection } from './teamRealtime
 
 const origin = 'chrome-extension://' + 'a'.repeat(32);
 const other = 'chrome-extension://' + 'b'.repeat(32);
-function admission() {
+function admission(from = origin) {
   const scope = {
     owner: 'player',
     client: crypto.randomUUID(),
     teamId: crypto.randomUUID(),
     sessionId: crypto.randomUUID(),
-    origin,
+    origin: from,
   };
   const frame = { v: 1, type: 'team.connect', ticket: issueTeamTicket(scope) };
   return { scope, frame };
@@ -40,6 +40,30 @@ function client(from = origin) {
       connection.onMessage(new MessageEvent('message', { data: JSON.stringify(input) }), ws),
   };
 }
+
+test('Firefox tickets bind to the exact profile origin and cannot cross browsers', async () => {
+  const firefox = 'moz-extension://' + crypto.randomUUID();
+  expect(extensionOrigin(firefox)).toBe(true);
+  for (const invalid of [
+    'moz-extension://companion@swubase.com',
+    'moz-extension://' + 'a'.repeat(32),
+    firefox + '.test',
+    firefox + '/',
+    firefox + ':443',
+    firefox.replace('moz-extension:', 'https:'),
+  ])
+    expect(extensionOrigin(invalid)).toBe(false);
+  const { frame } = admission(firefox);
+  for (const from of [origin, 'moz-extension://' + crypto.randomUUID()]) {
+    const denied = client(from);
+    await denied.send(frame);
+    expect(denied.codes).toEqual([4403]);
+  }
+  const live = client(firefox);
+  await live.send(frame);
+  expect(live.events).toEqual(['team.connected']);
+  live.close();
+});
 
 test('Admission requires a scoped single-use extension ticket before sending data', async () => {
   expect(extensionOrigin(origin)).toBe(true);

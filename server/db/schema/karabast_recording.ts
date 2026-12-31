@@ -15,7 +15,7 @@ import { gameResult } from './game_result.ts';
 
 const bytes = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => 'bytea' });
 
-// Only the result's owner can read a recording, even when the deck is shared.
+// The full recording is owner-only. Team playback uses a separate filtered view.
 export const karabastRecording = pgTable(
   'karabast_recording',
   {
