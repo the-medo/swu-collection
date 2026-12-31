@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { companionListing } from './links';
 
 // Keep the web and offline copies of the policy in sync.
@@ -5,9 +6,11 @@ export function CompanionGuide({
   origin,
   section,
   firefox = false,
+  stores,
 }: {
   origin: string;
   firefox?: boolean;
+  stores?: ReactNode;
   section?: 'help' | 'privacy' | 'contact';
 }) {
   const browser = section ? 'Your browser' : firefox ? 'Firefox' : 'Chrome';
@@ -32,9 +35,15 @@ export function CompanionGuide({
         hidden={!!section && section !== 'help'}
       >
         <h2>Getting started</h2>
+        {stores}
         <ol className="list-decimal space-y-3 pl-6 leading-7 marker:font-semibold">
           <li>
-            {firefox ? (
+            {section ? (
+              <>
+                After installing Companion on your computer, allow access to SWUBASE and Karabast.
+                Sign in to SWUBASE in the same browser profile and check your name in the popup.
+              </>
+            ) : firefox ? (
               <>
                 Allow Companion on SWUBASE and Karabast. Sign in to SWUBASE in the same Firefox
                 profile. Check your name in the popup.
@@ -109,19 +118,21 @@ export function CompanionGuide({
           lobby. You can cancel before joining.
         </p>
         <h3>Updating Companion</h3>
-        <p>
-          {firefox ? (
-            'Firefox updates installations from Mozilla Add-ons automatically. Temporary installations are removed when you restart Firefox.'
-          ) : (
-            <>
-              Chrome updates Web Store installations automatically. If you loaded Companion from a
-              ZIP, follow the update link in the popup. Finish your game and wait for pending
-              uploads. Extract the new ZIP into the original folder, click Reload on Companion in{' '}
-              <code>chrome://extensions</code> and refresh SWUBASE and Karabast. If you switch to
-              the Store version, disable the unpacked copy first and check your settings again.
-            </>
-          )}
-        </p>
+        {(firefox || section) && (
+          <p>
+            Firefox updates installations from Mozilla Add-ons automatically. Temporary
+            installations are removed when you restart Firefox.
+          </p>
+        )}
+        {(!firefox || section) && (
+          <p>
+            Chrome updates Web Store installations automatically. If you loaded Companion from a
+            ZIP, follow the update link in the popup. Finish your game and wait for pending uploads.
+            Extract the new ZIP into the original folder, click Reload on Companion in{' '}
+            <code>chrome://extensions</code> and refresh SWUBASE and Karabast. If you switch to the
+            Store version, disable the unpacked copy first and check your settings again.
+          </p>
+        )}
         <h3>Missing deck or replay?</h3>
         <p>
           Check that the deck is accessible and Karabast supports the cards and format. The picker

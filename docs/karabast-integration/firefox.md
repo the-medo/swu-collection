@@ -84,8 +84,11 @@ submission. If the version already exists, finish any missing attachment or
 policy on that version. Do not submit a duplicate.
 
 After approval, set the frontend build argument `VITE_COMPANION_FIREFOX_LISTING`
-to the public Mozilla listing URL and redeploy the site. Until then, Firefox
-visitors see a testing notice.
+to the public Mozilla listing URL and redeploy the site. Until then, the
+Companion page marks Firefox as awaiting review. Once configured, it offers
+**Add to Firefox** on desktop Firefox 153 or later and prompts older versions
+to update. Mobile and unsupported browsers show desktop store links without
+an install button.
 
 ### Add listing screenshots
 
