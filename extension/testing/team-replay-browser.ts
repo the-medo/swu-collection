@@ -104,7 +104,7 @@ export async function testTeamReplay(
     );
     // Signed in, without the extension. Keep the public screenshots and install link.
     await page.goto(origin + '/companion');
-    await expect(page.getByRole('link', { name: 'Add to Chrome' })).toHaveAttribute(
+    await expect(page.getByRole('link', { name: 'Install from Chrome Web Store' })).toHaveAttribute(
       'href',
       /chromewebstore.google.com\/detail\/swubase-companion\//,
     );

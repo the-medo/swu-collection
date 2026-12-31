@@ -32,6 +32,7 @@
   background: var(--mcp-sage);
 }
 .cp-top {
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: 12px;
   padding: 14px 0 22px;
@@ -76,7 +77,48 @@
   font-weight: 600;
   border-radius: 10px;
 }
+.cp-stores {
+  margin-block: 22px;
+}
+.cp-store-links,
+.cp-guides,
+.cp-compatibility,
+.cp-pending {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cp-store-links,
+.cp-guides {
+  flex-wrap: wrap;
+  gap: 12px 20px;
+}
+.cp-compatibility {
+  align-items: flex-start;
+  margin-bottom: 14px;
+  font-size: 15px;
+  text-wrap: pretty;
+}
+.cp-compatibility svg {
+  color: var(--mcp-accent);
+  flex-shrink: 0;
+  margin-top: 3px;
+}
+.cp-pending {
+  font-size: 14px;
+  color: var(--subtle);
+}
+.cp-showcase .cp-pending {
+  color: #c1d9bf;
+}
+.cp-store-links .cp-action {
+  white-space: normal;
+  height: auto;
+  min-height: 40px;
+  line-height: 1.3;
+}
 .cp-inline {
+  align-items: center;
   display: inline-flex;
   gap: 7px;
   font-size: 14px;
@@ -98,7 +140,7 @@
 .cp-doc article p {
   line-height: 1.7;
 }
-.cp-doc a {
+.cp-doc a:not(.cp-action) {
   color: var(--mcp-accent);
 }
 
@@ -135,8 +177,11 @@
   max-width: 40ch;
   color: #e3ecda;
 }
+.cp-doc .cp-stores .cp-action {
+  text-decoration: none;
+}
 .cp-showcase .cp-action {
-  height: 48px;
+  min-height: 48px;
   padding-inline: 21px;
   font-size: 16px;
 }
@@ -322,6 +367,11 @@ a.cp-row:hover {
   text-decoration: underline;
 }
 @container (max-width:980px) {
+  .cp-top:has(.cp-action) .cp-links {
+    order: 3;
+    width: 100%;
+    justify-content: space-evenly;
+  }
   .cp-links a {
     padding: 9px 10px;
   }
@@ -331,13 +381,7 @@ a.cp-row:hover {
 }
 @container (max-width:850px) {
   .cp-top {
-    flex-wrap: wrap;
     padding: 6px 0 14px;
-  }
-  .cp-top:has(.cp-action) .cp-links {
-    order: 3;
-    width: 100%;
-    justify-content: space-evenly;
   }
   .cp-grid {
     grid-template-columns: 1fr;
@@ -417,13 +461,10 @@ a.cp-row:hover {
   .cp-showcase h2 {
     font-size: 12.3cqw;
   }
-  .cp-showcase > div > div {
-    gap: 12px;
-  }
   .cp-showcase .cp-action {
     font-size: 14px;
     padding-inline: 12px;
-    height: 40px;
+    min-height: 42px;
   }
   .cp-example {
     display: flex;

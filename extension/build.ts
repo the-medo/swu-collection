@@ -4,7 +4,7 @@ import { selectDefaultVariant } from '../server/lib/cards/selectDefaultVariant.t
 import sharp from 'sharp';
 import { mkdir, copyFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { companionVersion } from './version.ts';
+import { companionVersion, minimumFirefoxVersion } from './version.ts';
 
 if (!process.argv[2]) throw new Error('Provide the SWUBASE origin as the first argument.');
 const firefox = process.argv[4] === 'firefox';
@@ -112,8 +112,7 @@ await Bun.write(
             browser_specific_settings: {
               gecko: {
                 id: 'companion@swubase.com',
-                // Content scripts can assign shadow.adoptedStyleSheets from Firefox 153.
-                strict_min_version: '153.0',
+                strict_min_version: `${minimumFirefoxVersion}.0`,
                 data_collection_permissions: {
                   required: [
                     'personallyIdentifyingInfo',

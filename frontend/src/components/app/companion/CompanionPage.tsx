@@ -1,15 +1,7 @@
 import { Link, useLocation } from '@tanstack/react-router';
 import { useLayoutEffect, useRef } from 'react';
 import { Helmet } from 'react-helmet-async';
-import {
-  ArrowRight,
-  ArrowUpRight,
-  Chrome,
-  Globe,
-  Gamepad2,
-  LogIn,
-  ShieldCheck,
-} from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Gamepad2, LogIn, ShieldCheck } from 'lucide-react';
 import { useCompanionReady } from '@/hooks/useCompanionReady';
 import { useSession } from '@/lib/auth-client';
 import SignIn from '@/components/app/auth/SignIn';
@@ -19,40 +11,14 @@ import emblem from '@/assets/logo-dark-theme.svg';
 import { CompanionGuide } from './CompanionGuide';
 import { CompanionActivity } from './CompanionActivity';
 import { CompanionScreenshots, PopupPreview } from './CompanionScreenshots';
-import { companionListing } from './links';
+import { CompanionStores, InstallButton } from './CompanionStores';
+import { install } from './companionBrowser';
 import '../mcp/guide/guide.css';
 import './companion.css';
 
 const sections = { '': 'Overview', help: 'Help', privacy: 'Privacy', contact: 'Contact' };
 
-const firefox = /Firefox\//.test(navigator.userAgent) && !/Android/.test(navigator.userAgent);
-// Only advertise a real Mozilla listing after the first signed release.
-const listing = import.meta.env.VITE_COMPANION_FIREFOX_LISTING;
-const firefoxListing =
-  /^https:\/\/addons\.mozilla\.org\/(?:[\w-]+\/)?firefox\/addon\/[\w.-]+\/?$/.test(listing)
-    ? listing
-    : undefined;
-
-function Install() {
-  if (firefox && firefoxListing)
-    return (
-      <Button asChild className="cp-action">
-        <a href={firefoxListing} target="_blank" rel="noreferrer">
-          <Globe /> Add to Firefox <ArrowUpRight />
-        </a>
-      </Button>
-    );
-  return (
-    <Button asChild className="cp-action">
-      <a href={companionListing} target="_blank" rel="noreferrer">
-        <Chrome /> Add to Chrome <ArrowUpRight />
-      </a>
-    </Button>
-  );
-}
-
-function Overview() {
-  const installed = useCompanionReady();
+function Overview({ installed }: { installed: boolean }) {
   const session = useSession();
   const owner = installed && session.data?.user.id;
   return (
@@ -60,7 +26,11 @@ function Overview() {
       <section className="cp-showcase">
         <div>
           <p className="cp-eyebrow">
-            {installed ? 'Companion installed' : firefox ? 'Firefox extension' : 'Chrome extension'}
+            {installed
+              ? 'Companion installed'
+              : install.isFirefox
+                ? 'Firefox extension'
+                : 'Desktop extension'}
           </p>
           <h2>
             Your decks, <br />
@@ -70,49 +40,43 @@ function Overview() {
           <p>
             Pick a SWUBase deck in the lobby, invite a teammate and replay the match round by round.
           </p>
-          {firefox && !installed && !firefoxListing && (
-            <p>
-              Companion for desktop Firefox is in testing. It isn’t available on Mozilla Add-ons
-              yet.
-            </p>
+          {!installed ? (
+            <CompanionStores />
+          ) : (
+            <div className="my-6">
+              {owner ? (
+                <Button asChild className="cp-action">
+                  <a href="https://karabast.net/" target="_blank" rel="noreferrer">
+                    <Gamepad2 />
+                    Open Karabast
+                    <ArrowUpRight />
+                  </a>
+                </Button>
+              ) : (
+                <SignIn
+                  trigger={
+                    <Button className="cp-action">
+                      <LogIn />
+                      {session.isPending ? 'Checking your account…' : 'Sign in to SWUBase'}
+                    </Button>
+                  }
+                />
+              )}
+            </div>
           )}
-          <div className="my-6 flex flex-wrap items-center gap-5">
-            {!installed && firefox && !firefoxListing ? (
-              <a className="cp-inline" href={companionListing} rel="noreferrer">
-                Chrome Web Store <ArrowUpRight size={16} />
-              </a>
-            ) : !installed ? (
-              <Install />
-            ) : owner ? (
-              <Button asChild className="cp-action">
-                <a href="https://karabast.net/" target="_blank" rel="noreferrer">
-                  <Gamepad2 />
-                  Open Karabast
-                  <ArrowUpRight />
-                </a>
-              </Button>
-            ) : (
-              <SignIn
-                trigger={
-                  <Button className="cp-action">
-                    <LogIn />
-                    {session.isPending ? 'Checking your account…' : 'Sign in to SWUBase'}
-                  </Button>
-                }
-              />
-            )}
+          <div className="cp-guides">
             <Link to="/companion" hash="help" className="cp-inline">
               Setup guide <ArrowRight size={16} />
             </Link>
+            <Link
+              to="/companion"
+              hash="privacy"
+              className="inline-flex items-center gap-2 text-sm text-[#c1d9bf] hover:underline"
+            >
+              <ShieldCheck size={16} />
+              What does Companion save?
+            </Link>
           </div>
-          <Link
-            to="/companion"
-            hash="privacy"
-            className="inline-flex items-center gap-2 text-sm text-[#c1d9bf] hover:underline"
-          >
-            <ShieldCheck size={16} />
-            What does Companion save?
-          </Link>
         </div>
         <PopupPreview />
       </section>
@@ -122,6 +86,7 @@ function Overview() {
 }
 
 export default function CompanionPage() {
+  const installed = useCompanionReady();
   const hash = useLocation({ select: location => location.hash });
   const section = hash === 'privacy' || hash === 'help' || hash === 'contact' ? hash : '';
   const container = useRef<HTMLDivElement>(null);
@@ -161,14 +126,19 @@ export default function CompanionPage() {
               </Link>
             ))}
           </nav>
-          {section && (!firefox || firefoxListing) && <Install />}
+          {section && section !== 'help' && !installed && <InstallButton />}
         </header>
         {section ? (
           <div className="cp-doc mcp-panel">
-            <CompanionGuide origin={window.location.origin} section={section} firefox={firefox} />
+            <CompanionGuide
+              origin={window.location.origin}
+              section={section}
+              firefox={install.isFirefox}
+              stores={section === 'help' ? <CompanionStores installed={installed} /> : undefined}
+            />
           </div>
         ) : (
-          <Overview />
+          <Overview installed={installed} />
         )}
       </div>
     </PortalThemeProvider>
