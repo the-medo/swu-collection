@@ -185,3 +185,4 @@ http-client.private.env.json
 
 pg-dump.dmp
 frontend/src/assets/other/*
+__pycache__/

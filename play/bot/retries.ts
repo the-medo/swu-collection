@@ -44,7 +44,7 @@ export class FailedPlays {
   private root = branch();
   private node = this.root;
   private start?: GameView;
-  private path: { parent: Branch; key: string; alternative: boolean }[] = [];
+  private path: { parent: Branch; key: string; alternative: boolean; view: GameView }[] = [];
   private offered?: Move[];
   private cursor = 0;
   constructor(private readonly seat: string) {}
@@ -63,7 +63,9 @@ export class FailedPlays {
     const menus = new WeakMap<GameState, Branch>();
     return {
       follow(s: GameState, move: Move, after: GameState) {
-        if (!after.playPayment) return;
+        const frame = after.execution.frames[0];
+        if (!after.playPayment && !(frame?.kind === 'effect' && frame.effect.kind === 'play-card'))
+          return;
         const node = s.revision === revision ? root : menus.get(s);
         const kind = s.execution.decision!.options[move.option]!.intent.kind;
         const child = node?.next.get(paymentKey(kind, move));
@@ -90,10 +92,18 @@ export class FailedPlays {
     const events = view.events.slice(this.cursor);
     this.cursor = view.events.length;
     if (events.some(e => e.type === 'play-cancelled' && e.actor === this.seat)) {
-      if (position(this.start) !== position(view)) return this.clear();
+      const current = position(view);
+      // A costless play-card action rolls back to its activating action menu;
+      // a costed ability (such as Dooku) rolls back to its nested play prompt.
+      const rollback = this.path.findIndex(step => position(step.view) === current);
+      if (rollback < 0) return this.clear();
+      if (rollback > 0) {
+        this.root = this.path[rollback]!.parent;
+        this.start = this.path[rollback]!.view;
+      }
       // Propagate failure through forced/exhausted prompts only. A second
       // payment or a different target must remain available on a retry.
-      for (const step of this.path.reverse()) {
+      for (const step of this.path.slice(rollback).reverse()) {
         step.parent.failed.add(step.key);
         if (step.alternative) break;
       }
@@ -112,9 +122,10 @@ export class FailedPlays {
   // Record only the committed move, including any intervening forced steps.
   acted(view: GameView, move: Move) {
     const d = view.decision!;
+    const kind = d.options[move.option]!.kind;
     const keyOf = (m: Move) => paymentKey(d.options[m.option]!.kind, m);
     if (!this.pending) {
-      if (d.options[move.option]!.kind !== 'play') {
+      if (kind !== 'play' && kind !== 'use-ability') {
         if (this.start) this.clear();
         return;
       }
@@ -124,7 +135,7 @@ export class FailedPlays {
     const key = keyOf(move);
     const alternative = !!this.offered?.some(m => keyOf(m) !== key);
     this.offered = undefined;
-    this.path.push({ parent: this.node, key, alternative });
+    this.path.push({ parent: this.node, key, alternative, view });
     if (!this.node.next.has(key)) this.node.next.set(key, branch());
     this.node = this.node.next.get(key)!;
   }

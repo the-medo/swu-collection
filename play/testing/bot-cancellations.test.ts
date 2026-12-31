@@ -274,3 +274,64 @@ test('the legacy adapter constrains only retries and restores host picks for a n
   expect(s.facts.filter(f => f.type === 'play-cancelled')).toHaveLength(2);
   expect(s.facts.some(f => f.type === 'played')).toBeTrue();
 });
+
+for (const mode of ['current', 'legacy'] as const)
+  test(`${mode} bot escapes an unpayable Exploit inside deployed Osha without looping`, () => {
+    const p = position('osha-conveyex-' + mode);
+    const [a, b] = p.players;
+    a.leader = { card: 'osha--haunted-by-her-past', deployedAs: 'unit', exhausted: true };
+    a.ground = [{ card: ids.marine, exhausted: true, ref: 'guard' }];
+    a.resources = [{ card: 'tactical-droid-commander', exhausted: true }];
+    a.credits = ['credit'];
+    b.ground = [{ card: 'at-st' }];
+    p.captured = [{ card: 'conveyex-security-captain', owner: 'bob', guard: 'guard' }];
+    let { state: s } = scenario(p);
+    const seat = 'alice',
+      own = puzzleDeck(a),
+      seed = 4138308936;
+    const proj = projector(s.gameId, seat, seed);
+    const policy: Policy =
+      mode === 'current'
+        ? searchPolicy('puct', { ms: 100, work: 16 }, syntheticPrior)
+        : guardBaseline(
+            {
+              name: 'legacy-osha',
+              create(setup) {
+                const reader = searchPolicy('puct', { ms: 1 }, syntheticPrior).create(setup);
+                return {
+                  ...reader,
+                  decide(turn) {
+                    const world = turn.sample!(seeded(turn.seed));
+                    const all = options(world, {
+                      seat,
+                      profile: profile(own),
+                      names: [],
+                      avoid: new Set(),
+                    });
+                    const chosen =
+                      all.find(c => c.intent.kind === 'use-ability') ??
+                      all.find(c => c.intent.kind === 'play') ??
+                      all[0]!;
+                    return certain(chosen.move);
+                  },
+                };
+              },
+            },
+            options,
+            profile,
+          );
+    const agent = policy.create({ seat, own });
+    let steps = 0;
+    while (!s.result && s.execution.decision?.playerId === seat && steps < 30) {
+      const view = proj.project(s);
+      observeDecision(agent, s, view);
+      const answer = decide(agent, s, seat, view, seed + steps);
+      const next = advance(s, input(s, answer.move)).state;
+      agent.acted!(policyView(view), answer.move);
+      s = next;
+      steps++;
+    }
+    // Alice must hand the turn to Bob rather than repeating Osha forever.
+    expect(steps).toBeLessThan(30);
+    expect(s.execution.decision?.playerId).toBe('bob');
+  });

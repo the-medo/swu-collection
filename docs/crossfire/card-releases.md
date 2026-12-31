@@ -1,10 +1,13 @@
 # Card releases and replay compatibility
 
 Crossfire loads immutable JSON card catalogs independently of its executable.
-Runtime and card release **1.6.0** cover 2,559 official identities and
-[33 SKY previews](sky-cards.md). Individual implementations live under
-`play/cards/<set>/`. Publication exports the validated data. Site catalog
-ingestion remains responsible for identities, images and deck metadata.
+Runtime **1.6.1** and card release **1.6.0** cover 2,559 official identities and
+[33 SKY previews](sky-cards.md). Runtime **1.6.1** also makes costless,
+unlimited hand/resource `play-card` actions require an actual play while
+preserving decline behavior for games pinned to `1.6.0` and earlier. Individual
+implementations live under `play/cards/<set>/`. Publication exports the
+validated data. Site catalog ingestion remains responsible for identities,
+images and deck metadata.
 
 ## Activating 1.6.0
 

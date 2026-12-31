@@ -179,9 +179,155 @@ test('Osha waives Villainy but retains the missing Vigilance penalty', () => {
   input.players[0].resources = [{ card: 'clone-x-assassin', ref: 'clone' }, ...resources(3)];
   const { state, refs } = scenario(input);
   let next = step(state, i => i.kind === 'use-ability' && i.abilityId === 'resource-play');
+  expect(next.execution.decision!.options.some(o => o.intent.kind === 'decline-effect')).toBe(
+    false,
+  );
   next = step(next, i => i.kind === 'play' && i.card === refs.clone);
   expect(next.cards[refs.clone!]!.resourcesPaid).toBe(4);
 });
+
+for (const engine of ['1.6.0', '1.6.1'] as const) {
+  test(`${engine} deployed Osha and Maz Kanata require an actual play only from 1.6.1`, () => {
+    const osha = position();
+    osha.players[0].leader = { card: 'osha--haunted-by-her-past', deployedAs: 'unit' };
+    osha.players[0].resources = [{ card: 'clone-x-assassin', ref: 'clone' }, ...resources(3)];
+    const oshaState = scenario(osha);
+    oshaState.state.versions.engine = engine;
+    const oshaChoice = step(
+      oshaState.state,
+      i => i.kind === 'use-ability' && i.abilityId === 'resource-play',
+    );
+    const oshaFrame = oshaChoice.execution.frames[0];
+    expect(oshaFrame?.kind === 'effect' && oshaFrame.effect.kind === 'play-card').toBe(true);
+    const historical = engine === '1.6.0';
+    expect(
+      oshaFrame?.kind === 'effect' && oshaFrame.effect.kind === 'play-card'
+        ? oshaFrame.effect.requirePlay
+        : undefined,
+    ).toBe(historical ? undefined : true);
+    expect(
+      oshaChoice.execution.decision!.options.some(o => o.intent.kind === 'decline-effect'),
+    ).toBe(historical);
+    if (historical) {
+      const declined = step(oshaChoice, 'decline-effect');
+      expect(declined.cards[oshaState.refs.clone!]!.zone).toBe('resources');
+    } else {
+      const played = step(oshaChoice, i => i.kind === 'play' && i.card === oshaState.refs.clone);
+      expect(played.cards[oshaState.refs.clone!]!.zone).toBe('ground');
+    }
+
+    const maz = position();
+    maz.players[0].leader = { card: 'maz-kanata--eclectic-pirate-queen', deployedAs: 'unit' };
+    maz.players[0].hand = [{ card: 'crafty-smuggler', ref: 'unit' }];
+    maz.players[0].resources = resources(4);
+    const mazState = scenario(maz);
+    mazState.state.versions.engine = engine;
+    const mazChoice = step(
+      mazState.state,
+      i => i.kind === 'use-ability' && i.abilityId === 'play-unit',
+    );
+    const mazFrame = mazChoice.execution.frames[0];
+    expect(
+      mazFrame?.kind === 'effect' && mazFrame.effect.kind === 'play-card'
+        ? mazFrame.effect.requirePlay
+        : undefined,
+    ).toBe(historical ? undefined : true);
+    expect(
+      mazChoice.execution.decision!.options.some(o => o.intent.kind === 'decline-effect'),
+    ).toBe(historical);
+    if (historical) {
+      const declined = step(mazChoice, 'decline-effect');
+      expect(declined.cards[mazState.refs.unit!]!.zone).toBe('hand');
+    } else {
+      const played = step(mazChoice, i => i.kind === 'play' && i.card === mazState.refs.unit);
+      expect(played.cards[mazState.refs.unit!]!.zone).toBe('ground');
+    }
+  });
+}
+
+test('Maz Kanata leader action still allows declining after exhausting on 1.6.1', () => {
+  const front = position();
+  front.players[0].leader = { card: 'maz-kanata--eclectic-pirate-queen' };
+  front.players[0].hand = [{ card: 'crafty-smuggler' }];
+  front.players[0].resources = resources(4);
+  const frontChoice = step(
+    scenario(front).state,
+    i => i.kind === 'use-ability' && i.abilityId === 'play-unit',
+  );
+  expect(
+    frontChoice.execution.decision!.options.some(o => o.intent.kind === 'decline-effect'),
+  ).toBe(true);
+});
+
+test('1.6.1 cancelled Exploit inside deployed Osha rolls back to the action phase instead of deadlocking', () => {
+  const p = position();
+  p.players[0].leader = {
+    card: 'osha--haunted-by-her-past',
+    deployedAs: 'unit',
+    exhausted: true,
+    ref: 'osha',
+  };
+  p.players[0].ground = [{ card: ids.marine, exhausted: true, ref: 'guard' }];
+  p.players[0].resources = [{ card: 'tactical-droid-commander', exhausted: true, ref: 'tdc' }];
+  p.players[0].credits = ['credit'];
+  p.captured = [{ card: 'conveyex-security-captain', owner: 'bob', guard: 'guard' }];
+  const { state, refs } = scenario(p);
+  let next = step(state, i => i.kind === 'use-ability' && i.abilityId === 'resource-play');
+  expect(next.execution.decision!.options.some(o => o.intent.kind === 'decline-effect')).toBe(
+    false,
+  );
+  next = step(next, i => i.kind === 'play' && i.card === refs.tdc);
+  // Exploiting both units rescues Conveyex Security Captain, blanking the Credit.
+  next = step(next, 'accept-effect', [refs.osha!, refs.guard!]);
+  expect(next.facts.at(-1)?.type).toBe('play-cancelled');
+  expect(next.execution.decision?.kind).toBe('action');
+  expect(next.execution.decision?.playerId).toBe('alice');
+  expect(next.cards[refs.osha!]!.abilityUses['resource-play']).toBeUndefined();
+  expect(next.execution.decision!.options.some(o => o.intent.kind === 'pass')).toBe(true);
+});
+
+for (const playIndex of [1, 2] as const)
+  test(`1.6.1 General Grievous can decline play ${playIndex} after a cancelled Exploit`, () => {
+    const p = position();
+    p.players[0].leader = { card: 'general-grievous--separatist-warlord', ref: 'grievous' };
+    p.players[0].hand = [
+      ...(playIndex === 2 ? [{ card: ids.trooper, ref: 'first' }] : []),
+      { card: 'tactical-droid-commander', ref: 'tdc' },
+    ];
+    p.players[0].ground = [
+      { card: ids.marine, exhausted: true, ref: 'guard' },
+      ...(playIndex === 1 ? [{ card: ids.marine, exhausted: true, ref: 'other' }] : []),
+    ];
+    p.players[0].resources = resources(playIndex === 2 ? 5 : 2);
+    p.players[0].credits = ['credit'];
+    p.captured = [{ card: 'conveyex-security-captain', owner: 'bob', guard: 'guard' }];
+    const { state, refs } = scenario(p);
+    let next = step(state, i => i.kind === 'use-ability' && i.abilityId === 'play-two');
+    if (playIndex === 2) {
+      next = step(next, i => i.kind === 'play' && i.card === refs.first);
+      if (next.execution.frames[0]?.kind === 'credit-payment')
+        next = step(next, 'accept-effect', []);
+    }
+    expect(next.execution.decision!.options.some(o => o.intent.kind === 'decline-effect')).toBe(
+      false,
+    );
+    const secondExploit = playIndex === 2 ? refs.first! : refs.other!;
+    next = step(next, i => i.kind === 'play' && i.card === refs.tdc);
+    next = step(next, 'accept-effect', [refs.guard!, secondExploit]);
+    expect(next.facts.at(-1)?.type).toBe('play-cancelled');
+    expect(next.execution.decision!.options.some(o => o.intent.kind === 'decline-effect')).toBe(
+      true,
+    );
+    next = step(next, 'decline-effect');
+    if (playIndex === 1) {
+      next = step(next, i => i.kind === 'play' && i.card === refs.tdc);
+      next = step(next, 'accept-effect', [refs.guard!, secondExploit]);
+      expect(next.facts.at(-1)?.type).toBe('play-cancelled');
+      next = step(next, 'decline-effect');
+    }
+    expect(next.cards[refs.grievous!]!.exhausted).toBe(true);
+    expect(next.execution.decision?.kind).toBe('action');
+  });
 
 test('Phee responds when the opposing leader deploys', () => {
   const input = position();

@@ -68,7 +68,7 @@ import {
 import { searchAfterFrames } from './search.ts';
 import { attackEffectOrigins } from './attack-grants.ts';
 import { reconcilePrintedStats } from './printed-stats.ts';
-import { abilityCostSource, actionUsage } from './abilities.ts';
+import { abilityCostSource, actionUsage, hasAbilityCostOrLimit } from './abilities.ts';
 import { repeatDefeatedAbility } from './triggers.ts';
 import { resourceCard, changeResourceController } from './state.ts';
 import { invokeDefeatedAbility, repeatAttackAbility } from './triggers.ts';
@@ -6483,13 +6483,26 @@ function applyIntent(
         o => o.id !== 'self' && ability.id.startsWith(`${o.id}-`),
       );
       fact(state, 'ability-used', actor, [card, ...(origin ? [origin.card] : [])]);
+      // A costless, unlimited play-card action from a hidden zone must change
+      // game state rather than allowing repeated no-op declines (v8 §6.4.0f).
+      const effects =
+        supportsEngine('1.6.1', state.versions.engine) &&
+        !hasAbilityCostOrLimit(ability) &&
+        ability.effects.length === 1 &&
+        ability.effects[0]?.kind === 'play-card' &&
+        !ability.effects[0].optional &&
+        !ability.effects[0].repeat &&
+        !ability.effects[0].requirePlay &&
+        (ability.effects[0].from === 'hand' || ability.effects[0].from === 'resources')
+          ? [{ ...ability.effects[0], requirePlay: true }]
+          : ability.effects;
       state.execution.frames.unshift(
         // An opponent-only action belongs to the activating player. Preserve
         // physical identity and control on the board, including across choices.
         ...effectFrames(
           actor,
           ability.anyPlayer === 'opponents' ? paymentSource : card,
-          ability.effects,
+          effects,
           origin ? { origin } : {},
         ),
       );
