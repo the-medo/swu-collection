@@ -110,14 +110,27 @@ export function inspectionIds(
   return ids;
 }
 
+// A card awaiting Credit payment was publicly revealed when the prompt opened.
+export function pendingCreditPlayCards(state: GameState) {
+  const items: { id: string; playerId: string }[] = [];
+  for (const f of state.execution.frames) {
+    if (f.kind !== 'credit-payment') continue;
+    const intent = f.continuation.kind === 'ability-payment' ? f.continuation.intent : f.intent;
+    if (intent.kind === 'play') items.push({ id: intent.card, playerId: f.playerId });
+  }
+  return items;
+}
+
 // Only the projected event supplies the identity. Match a pending reveal
 // to this exact slot and visibility generation, never to the mere presence
 // of the same title somewhere in the game's public history.
 function announced(authority: GameState, seat: string, view: GameView, draws: Set<string>) {
   const shown = new Map<string, string>();
+  const creditPlays = new Set(pendingCreditPlayCards(authority).map(x => x.id));
   if (
     !authority.searching.length &&
     !authority.playPayment &&
+    !creditPlays.size &&
     !authority.execution.pendingTriggers.length &&
     authority.execution.frames.length === 1 &&
     authority.execution.frames[0]?.kind === 'action'
@@ -150,7 +163,8 @@ function announced(authority: GameState, seat: string, view: GameView, draws: Se
             evidence(visible.cardId).drawnTrigger) ||
             (card?.zone === 'deck' && fact.amount !== null) ||
             authority.searching.includes(ref.instanceId) ||
-            authority.playPayment?.source.instanceId === ref.instanceId));
+            authority.playPayment?.source.instanceId === ref.instanceId ||
+            creditPlays.has(ref.instanceId)));
       if (
         declared &&
         card &&
@@ -220,6 +234,7 @@ function bindings(
     for (const [key, child] of Object.entries(x)) visit(child, key === 'source');
   }
   visit(s.playPayment?.source, true);
+  for (const { id } of pendingCreditPlayCards(s)) visit({ instanceId: id }, true);
   visit(s.execution.pendingTriggers);
   visit(s.execution.frames);
   visit(s.grantedPlays);
@@ -305,6 +320,14 @@ function assign(
     if (!reveals.has(source.instanceId)) throw new Error('Unannounced payment');
     if (sharedHand && enemy.hand.includes(source.instanceId))
       slots.set(source.instanceId, reveals.get(source.instanceId));
+  }
+  for (const { id, playerId } of pendingCreditPlayCards(s)) {
+    if (!slots.has(id)) continue;
+    const title = reveals.get(id);
+    if (!title) throw new Error('Unannounced credit payment');
+    const zone = s.cards[id]!.zone;
+    if (zone === 'deck' || (zone === 'hand' && sharedHand) || playerId === seat)
+      slots.set(id, title);
   }
 
   const remembered: Slots = new Map();

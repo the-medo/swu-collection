@@ -1419,3 +1419,90 @@ for (const exploit of ['hailfire-tank', 'count-dooku--fallen-jedi'])
     fresh.book.observe(fresh.j.project(played));
     expect(fresh.book.for('bob').top).toEqual([]);
   });
+
+test('a deck card revealed by Credit payment stays pinned across determinization and hidden audit', () => {
+  const p = position('credit-deck-play');
+  const a = p.players[0];
+  a.leader = { card: 'lando-calrissian--full-sabacc' };
+  a.base = { card: 'city-in-the-clouds' };
+  a.ground = [{ card: 'ezra-bridger--resourceful-troublemaker', ref: 'ezra' }];
+  a.resources = resources(4);
+  a.credits = ['coin'];
+  a.deck = [
+    { card: 'vigilant-scouts', ref: 'top' },
+    { card: 'home-one--alliance-flagship' },
+    { card: 'home-one--alliance-flagship' },
+    { card: 'at-st' },
+    { card: 'at-st' },
+  ];
+  const { state, refs } = scenario(p),
+    { book, j, sample } = observe(p);
+  function watch(s: GameState) {
+    book.observe(j.project(s));
+    return s;
+  }
+  const hit = watch(
+    advance(
+      watch(state),
+      choose(
+        state,
+        i =>
+          i.kind === 'attack' && i.attacker === refs.ezra && i.defender === state.players.bob!.base,
+      ),
+    ).state,
+  );
+  const looked = watch(step(hit, 'accept-effect', [refs.top!]));
+  const mode = watch(step(looked, i => i.kind === 'choose-mode' && i.mode === 'play'));
+  const pay = watch(step(mode, i => i.kind === 'play' && i.card === refs.top));
+  expect(pay.execution.frames[0]?.kind).toBe('credit-payment');
+  const view = j.project(pay);
+  expect(auditHidden(seatReader(book), pay, 'alice', j, view)).toBeTrue();
+  for (let seed = 1; seed <= 12; seed++) {
+    const world = sample(pay, seed);
+    const frame = world.execution.frames[0]!;
+    expect(frame.kind).toBe('credit-payment');
+    if (frame.kind === 'credit-payment' && frame.intent.kind === 'play')
+      expect(world.cards[frame.intent.card]!.cardId).toBe('vigilant-scouts');
+    const after = advance(world, choose(world, 'accept-effect', [])).state;
+    expect(after.ground.some(id => after.cards[id]!.cardId === 'vigilant-scouts')).toBeTrue();
+  }
+  const agent = searchPolicy('puct', { ms: 100, work: 32 }, syntheticPrior).create({
+    seat: 'alice',
+    own: puzzleDeck(a),
+  });
+  observeDecision(agent, pay, view);
+  expect(() => decide(agent, pay, 'alice', view, 7)).not.toThrow();
+});
+
+test('an opponent Credit payment from resources keeps the revealed face without leaking its slot', () => {
+  function sampleSlot(slot: number) {
+    const p = position('credit-smuggle-slot-' + slot);
+    p.activePlayer = 'bob';
+    const b = p.players[1];
+    b.resources = resources(5).map((card, i) =>
+      i === slot ? { card: 'privateer-crew', ref: 'smuggled' } : card,
+    );
+    b.credits = ['coin'];
+    const { state, refs } = scenario(p),
+      { book, j, sample } = observe(p);
+    book.observe(j.project(state));
+    const pay = advance(
+      state,
+      choose(state, i => i.kind === 'play' && i.card === refs.smuggled && !!i.smuggle),
+    ).state;
+    expect(pay.execution.frames[0]?.kind).toBe('credit-payment');
+    book.observe(j.project(pay));
+    const world = sample(pay, 31);
+    const frame = world.execution.frames[0]!;
+    expect(frame.kind).toBe('credit-payment');
+    if (frame.kind === 'credit-payment' && frame.intent.kind === 'play')
+      expect(world.cards[frame.intent.card]!.cardId).toBe('privateer-crew');
+    return world;
+  }
+  const at0 = sampleSlot(0),
+    at3 = sampleSlot(3);
+  expect(at0.execution.frames).toEqual(at3.execution.frames);
+  expect(at0.players.bob!.resources.map(id => at0.cards[id]!.cardId)).toEqual(
+    at3.players.bob!.resources.map(id => at3.cards[id]!.cardId),
+  );
+});

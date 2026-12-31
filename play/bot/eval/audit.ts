@@ -3,7 +3,13 @@ import type { GameState, Trigger } from '../../engine/model.ts';
 import { opponent } from '../../engine/state.ts';
 import type { Projector } from '../../projection/projector.ts';
 import type { GameView } from '../../view/types.ts';
-import { inspectionIds, seatInputs, supply, type WorldReader } from '../determinize.ts';
+import {
+  inspectionIds,
+  pendingCreditPlayCards,
+  seatInputs,
+  supply,
+  type WorldReader,
+} from '../determinize.ts';
 import { encode } from '../nn/encode.ts';
 import { pack } from '../nn/wire.ts';
 import { profile, type Profile } from '../profile.ts';
@@ -31,6 +37,7 @@ export function auditHidden(
   const known = new Set(inspectionIds(state, seat, view));
   if (view.privateDeckTop && me.deck.length) known.add(me.deck[0]!);
   if (state.playPayment) known.add(state.playPayment.source.instanceId);
+  for (const { id } of pendingCreditPlayCards(state)) known.add(id);
   const privateChoices = other.hand.filter(id => !known.has(id));
   if (view.cards.some(c => c.owner === foe && c.zone === 'hand' && c.face))
     for (const id of other.hand) known.add(id);
