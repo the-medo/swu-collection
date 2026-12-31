@@ -43,29 +43,46 @@ Run `bun run extension:firefox` with Bun 1.3.14 and Python 3.12 from a clean
 checkout with both lockfiles installed. The [Firefox Companion workflow](https://github.com/the-medo/swu-collection/actions/workflows/firefox-companion.yml)
 also builds, tests, lints and reproduces the package on pull requests and
 manual runs. Download the **firefox-companion** artifact or use the files in
-`.swubase/firefox-store/`. Keep the two archives separate.
+`.swubase/firefox-store/`. Keep the two archives separate. The workflow also extracts the Firefox privacy and contact text from the packaged guide into `privacy.txt`.
 
 - `*-firefox.zip` contains the production add-on for Mozilla to sign.
 - `*-firefox-source.zip` contains the human-readable source and build instructions
   for reviewers. Never upload this file as the extension.
 
-For the first listing, deploy the API and guide, then submit both archives
-through the [Mozilla Developer Hub](https://addons.mozilla.org/developers/).
-Keep the ID `companion@swubase.com`. Select desktop Firefox. Review the
-[data collection declarations](https://extensionworkshop.com/documentation/develop/firefox-builtin-data-consent/)
-against the account, team and game features. Link the
-[privacy policy](https://swubase.com/companion#privacy), disclose the recording
-defaults and team visibility, and provide non-admin test access through
-Mozilla’s private reviewer fields. Use Firefox screenshots. Once approved,
-set the frontend build argument `VITE_COMPANION_FIREFOX_LISTING` to the public
-`https://addons.mozilla.org/firefox/addon/<slug>/` URL and redeploy the site.
-The website shows a testing notice in Firefox until this URL is set.
 
-For later submissions, store the [Mozilla API credentials](https://addons.mozilla.org/developers/addon/api/key/)
-as `AMO_JWT_ISSUER` and `AMO_JWT_SECRET` in the main-only `firefox-addons`
-GitHub environment. Increase `extension/version.ts`, merge and deploy. Run
-**Firefox Companion** on **main** with **Submit** checked. The workflow
-checks the matching deployed app package and submits the Firefox build and
-sources via [web-ext sign](https://extensionworkshop.com/documentation/develop/web-ext-command-reference/).
-Check Mozilla for review and signing status. This job never submits to Google.
-Chrome release tags do not submit Firefox builds.
+### Configure publishing
+
+Use [Mozilla API credentials](https://addons.mozilla.org/developers/addon/api/key/)
+for the publisher and a separate verified SWUBASE test account with email
+sign-in, the ordinary user role and a sample deck. Use only sample data in
+this account. Store these secrets in the main-only `firefox-addons` GitHub
+environment. Never enter them in a workflow input or pull request.
+
+- `AMO_JWT_ISSUER` and `AMO_JWT_SECRET` authenticate with Mozilla.
+- `AMO_REVIEWER_EMAIL` and `AMO_REVIEWER_PASSWORD` are the test account's
+  SWUBASE login. The job signs in and out to check the role before upload.
+  Only Mozilla's private version review notes receive these details.
+
+### Submit from main
+
+Deploy the API and website first. In **Firefox Companion**, leave **build**
+selected for a package-only run. For publication, choose **create** for the
+first public listing or **update** for a new version of the same add-on. The
+workflow compares the deployed Companion download to the build from main.
+Neither action publishes to Google.
+
+The [Mozilla API](https://mozilla.github.io/addons-server/topics/api/addons.html)
+validates the listed package before submission. Creation uses
+`.github/scripts/firefox-listing.md`, the manifest and the repository license.
+Updates preserve the existing listing copy. Both operations upload the
+reviewer source archive and publish the policy from the tested package.
+The workflow finishes before Mozilla completes review and signing.
+
+If a write fails, check [Developer Hub](https://addons.mozilla.org/developers/)
+before retrying. Source and policy uploads are separate requests after
+submission. If the version already exists, finish any missing attachment or
+policy on that version. Do not submit a duplicate.
+
+After approval, set the frontend build argument `VITE_COMPANION_FIREFOX_LISTING`
+to the public Mozilla listing URL and redeploy the site. Until then, Firefox
+visitors see a testing notice.

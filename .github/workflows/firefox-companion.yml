@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - '.github/workflows/firefox-companion.yml'
+      - '.github/scripts/firefox-*'
+      - 'LICENSE.md'
       - 'extension/**'
       - 'frontend/scripts/renderCompanionGuide.tsx'
       - 'frontend/src/components/app/companion/**'
@@ -11,10 +13,12 @@ on:
       - 'shared/karabast/**'
   workflow_dispatch:
     inputs:
-      submit:
-        description: Submit an update to the existing Mozilla Add-ons listing
-        type: boolean
-        default: false
+      release:
+        description: Build only, create the first public listing, or submit a public update
+        type: choice
+        options: [build, create, update]
+        default: build
+        required: true
 
 permissions:
   contents: read
@@ -55,14 +59,20 @@ jobs:
           cmp .swubase/firefox-store/*-firefox.zip "$RUNNER_TEMP"/rebuild/.swubase/firefox-store/*-firefox.zip
           npm install --prefix "$RUNNER_TEMP/tools" --ignore-scripts --no-audit --no-fund web-ext@10.10.0
           "$RUNNER_TEMP/tools/node_modules/.bin/web-ext" lint --warnings-as-errors --source-dir .swubase/firefox-store/*-firefox.zip
+      - name: Test release and extract the published privacy notice
+        run: |
+          unzip -p .swubase/firefox-store/*-firefox.zip guide.html | node .github/scripts/firefox-policy.mjs > .swubase/firefox-store/privacy.txt
+          node --test .github/scripts/firefox-store.test.mjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: firefox-companion
-          path: .swubase/firefox-store/swubase-companion-*-firefox*.zip
+          path: |
+            .swubase/firefox-store/swubase-companion-*-firefox*.zip
+            .swubase/firefox-store/privacy.txt
           include-hidden-files: true
           if-no-files-found: error
       - name: Check that the release is on main and deployed
-        if: github.event_name == 'workflow_dispatch' && inputs.submit
+        if: github.event_name == 'workflow_dispatch' && (inputs.release == 'create' || inputs.release == 'update')
         run: |
           test "$GITHUB_REF" = refs/heads/main
           NODE_ENV=production python3 extension/store/package.py --download-only
@@ -71,28 +81,39 @@ jobs:
 
   submit:
     needs: firefox
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.submit
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && (inputs.release == 'create' || inputs.release == 'update')
     environment: firefox-addons
     concurrency: firefox-companion-submission
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts
+            LICENSE.md
+          sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: firefox-companion
+          path: ${{ runner.temp }}/amo
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '24'
           package-manager-cache: false
-      - run: |
-          unzip -q ./*-firefox.zip -d "$RUNNER_TEMP/addon"
-          npm install --prefix "$RUNNER_TEMP/tools" --ignore-scripts --no-audit --no-fund web-ext@10.10.0
-      - name: Submit the Firefox update and source to Mozilla
-        env:
-          WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
-          WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+      - name: Prepare the verified packages and publishing tool
         run: |
-          : "${WEB_EXT_API_KEY:?Configure AMO_JWT_ISSUER}" "${WEB_EXT_API_SECRET:?Configure AMO_JWT_SECRET}"
-          "$RUNNER_TEMP/tools/node_modules/.bin/web-ext" sign --channel listed \
-            --source-dir "$RUNNER_TEMP/addon" --upload-source-code ./*-firefox-source.zip \
-            --approval-timeout 0
+          cp LICENSE.md .github/scripts/firefox-{listing.md,store.mjs} "$RUNNER_TEMP/amo"
+          cd "$RUNNER_TEMP/amo"
+          unzip -p ./*-firefox.zip manifest.json > manifest.json
+          npm install --ignore-scripts --no-audit --no-fund jose@6.2.12
+      - name: Submit the public Firefox version and reviewer source
+        working-directory: ${{ runner.temp }}/amo
+        env:
+          RELEASE: ${{ inputs.release }}
+          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+          AMO_REVIEWER_EMAIL: ${{ secrets.AMO_REVIEWER_EMAIL }}
+          AMO_REVIEWER_PASSWORD: ${{ secrets.AMO_REVIEWER_PASSWORD }}
+        run: node firefox-store.mjs "$RELEASE" ./*-firefox.zip ./*-firefox-source.zip
