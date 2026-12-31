@@ -6,6 +6,7 @@ import { instanceDefinition } from './instance-definition.ts';
 import {
   queueCopyEntry,
   copyEntryChoices,
+  hasCopyEntry,
   prioritizeCopyEntry,
   completeCopyEntries,
 } from './unit-entry.ts';
@@ -346,6 +347,8 @@ function maintenance(
   if (hasUpgradeWork(state)) return;
   const conflict = uniqueConflict(state);
   if (conflict) {
+    if (supportsEngine('1.6.1', state.versions.engine))
+      state.execution.frames = state.execution.frames.filter(f => f.kind !== 'unique');
     state.execution.frames.unshift({ kind: 'unique', ...conflict });
     return;
   }
@@ -4307,6 +4310,15 @@ export function settle(state: GameState): void {
     if (!state.playPayment) collectDepartureEffects(state);
     prioritizeUpgradeDefeat(state);
     prioritizeCopyEntry(state);
+    if (
+      supportsEngine('1.6.1', state.versions.engine) &&
+      !hasUpgradeWork(state) &&
+      !hasCopyEntry(state)
+    ) {
+      const uniqueIndex = state.execution.frames.findIndex(f => f.kind === 'unique');
+      if (uniqueIndex > 0)
+        state.execution.frames.unshift(state.execution.frames.splice(uniqueIndex, 1)[0]!);
+    }
     const frame = state.execution.frames[0];
     if (!frame) throw new Error('Crossfire execution has no continuation');
     if (

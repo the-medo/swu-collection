@@ -1,6 +1,6 @@
 """Synthetic, CPU-only contracts for expert replay, promotion and recovery."""
 from argparse import Namespace
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 import fcntl
 import gzip
 from io import StringIO
@@ -519,6 +519,165 @@ signal.pause()
             self.assertEqual(record["actor"]["preflight"]["servers"], 4)
             self.assertEqual(record["actor"]["stats"],
                              [dict(checkpoint="pin0", largest=64, requests=40, batches=20, rows=400)])
+
+    def test_allow_source_fix_resumes_cloud_run_across_actor_fix_and_records_history(self):
+        base = ["--cloud", "--run", "unit", "--initial", "start", "--validation-run", "smoke"]
+        # Rejected without --resume or on --smoke; allowed together with --restart-from on resume.
+        for bad in (
+            [*base, "--allow-source-fix"],
+            ["--smoke", "--run", "unit", "--initial", "start", "--validation-run", "smoke",
+             "--resume", "--allow-source-fix"],
+        ):
+            with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+                options(bad)
+        restarted = options([*base, "--resume", "--allow-source-fix", "--restart-from", "old"])
+        self.assertTrue(restarted.allow_source_fix and restarted.restart_from == "old")
+
+        old_src = dict(actor="old-actor", training="t1", torch="2.8.0+cu128", bun="1.4.4")
+        new_src = dict(actor="new-actor", training="t2", torch="2.8.0+cu128", bun="1.4.4")
+        initial = dict(name="start", pin="pin0")
+        args = options([*base, "--generations", "1", "--games", "20", "--workers", "8",
+                        "--pairs", "12", "--controls", "12", "--resume", "--allow-source-fix"])
+        runtime = ("resume", "pause_after", "gate_workers", "retry_timeouts", "allow_source_fix")
+        opts = {k: v for k, v in vars(args).items() if k not in runtime}
+        saved_config = dict(options=opts, source=old_src, initial="weights",
+                            validation={"val-seen-leaders": "v1", "val-unseen-cards": "v2"},
+                            corpus="ast", version=1)
+        with (TemporaryDirectory() as tmp, patch.object(iterate, "STORE", Path(tmp)),
+              patch.object(torch.cuda, "is_available", return_value=True),
+              patch.object(torch.cuda, "is_bf16_supported", return_value=True),
+              patch.object(iterate, "member", return_value=initial),
+              patch.object(iterate, "model_files", return_value="weights"),
+              patch.object(iterate, "digest", return_value="ast"),
+              patch.object(iterate, "check_chunks"),
+              patch.object(iterate, "Dataset", side_effect=[Namespace(hash="v1"), Namespace(hash="v2")] * 10),
+              redirect_stdout(StringIO())):
+            export_dir = iterate.directory(Path(tmp)/"models/start/export")
+            (export_dir/"model.json").write_text(json.dumps(
+                {"training": {"validation": {"val-seen-leaders": "v1", "val-unseen-cards": "v2"}}}))
+            state_file = iterate.directory(Path(tmp)/"iterations/unit")/"state.json"
+            publish(state_file, dict(
+                started=1.0, config=saved_config,
+                history=[dict(run="unit-g001", league=league_for([initial], 1), replay=["unit-g001"])]))
+            original_state = state_file.read_bytes()
+            # Strict resume without --allow-source-fix still fails on changed actor source.
+            strict_args = options([*base, "--generations", "1", "--games", "20", "--workers", "8",
+                                   "--pairs", "12", "--controls", "12", "--resume"])
+            with patch.object(iterate, "sources", return_value=new_src):
+                with self.assertRaisesRegex(ValueError, "Changed iteration configuration"):
+                    iterate.Iteration(strict_args).execute()
+            # Changed torch version fails even with --allow-source-fix.
+            bad_torch = dict(new_src, torch="2.9.0+cu128")
+            with patch.object(iterate, "sources", return_value=bad_torch):
+                with self.assertRaisesRegex(ValueError, "Changed iteration configuration"):
+                    iterate.Iteration(args).execute()
+            # Refuse before mutating state.json if a gate arena has already started.
+            arena_cfg = iterate.directory(Path(tmp)/"arena/unit-g001")/"config.json"
+            arena_cfg.write_text("{}")
+            with patch.object(iterate, "sources", return_value=new_src):
+                with self.assertRaisesRegex(ValueError, "gate arena has started"):
+                    iterate.Iteration(args).execute()
+            self.assertEqual(state_file.read_bytes(), original_state)
+            arena_cfg.unlink()
+            # Refuse before mutating state.json if training code changed mid-checkpoint.
+            partial_ckpt = iterate.directory(Path(tmp)/"models/unit-g001")/"latest.pt"
+            partial_ckpt.write_bytes(b"partial")
+            with patch.object(iterate, "sources", return_value=new_src):
+                with self.assertRaisesRegex(ValueError, "training code mid-checkpoint"):
+                    iterate.Iteration(args).execute()
+            self.assertEqual(state_file.read_bytes(), original_state)
+            # Completed learner with existing latest.pt allows training-code fix (e.g. export.py).
+            publish(state_file, dict(
+                started=1.0, config=saved_config,
+                history=[dict(run="unit-g001", league=league_for([initial], 1), replay=["unit-g001"],
+                              actor={"ok": True}, audit={"ok": True}, learner={"ok": True})]))
+            completed_job = iterate.Iteration(args)
+            with (patch.object(iterate, "sources", return_value=new_src),
+                  patch.object(completed_job, "audit"),
+                  patch.object(completed_job, "learn", return_value=True),
+                  patch.object(completed_job, "export", side_effect=InterruptedError)):
+                with self.assertRaises(InterruptedError):
+                    completed_job.execute()
+            self.assertEqual(recover(state_file)["config"]["source"], new_src)
+            partial_ckpt.unlink()
+            publish(state_file, dict(
+                started=1.0, config=saved_config,
+                history=[dict(run="unit-g001", league=league_for([initial], 1), replay=["unit-g001"])]))
+            original_state = state_file.read_bytes()
+            # Incompatible schedule (e.g. minor engine bump) refuses BEFORE mutating state.json,
+            # leaving --restart-from usable immediately.
+            base_info = dict(
+                version=2, layout={"entities": 1}, teacher="expert-v1", budgetMs=300,
+                league=league_for([initial], 1), opponents={"anchor": 2}, seed=1, train=20,
+                validation=0, chunk=64, text=None, audit=1, actorHash="old-actor",
+                versions={"state": 109, "engine": "1.6.1", "cards": "1.6.0", "rules": "1.6.0", "format": 1},
+                plans=[["train", 0, 20]],
+            )
+            run_dir = iterate.directory(Path(tmp)/"shards/unit-g001")
+            (run_dir/"run.json").write_text(json.dumps(
+                {"plan": "plan-old", "previousPlans": ["plan-earlier"], "info": base_info}))
+            incompatible_info = {**base_info, "actorHash": "new-actor",
+                                 "versions": {**base_info["versions"], "engine": "1.7.0"}}
+            bad_job = iterate.Iteration(args)
+            with (patch.object(iterate, "sources", return_value=new_src),
+                  patch.object(bad_job, "run", return_value={"plan": "plan-minor", "info": incompatible_info})):
+                with self.assertRaisesRegex(ValueError, "Incompatible source fix"):
+                    bad_job.execute()
+            self.assertEqual(state_file.read_bytes(), original_state)
+            restart_cfg = {**saved_config, "options": {**opts, "run": "unit-clean"}, "source": new_src}
+            inherited = iterate.inherit("unit", restart_cfg, initial)
+            self.assertEqual(inherited["offset"], 0)
+            self.assertEqual(inherited["promoted"], [initial])
+            # Reverting to an earlier plan also refuses before mutating state.json.
+            revert_info = {**base_info, "actorHash": "reverted-actor"}
+            revert_job = iterate.Iteration(args)
+            with (patch.object(iterate, "sources", return_value=new_src),
+                  patch.object(revert_job, "run", return_value={"plan": "plan-earlier", "info": revert_info})):
+                with self.assertRaisesRegex(ValueError, "earlier actor plan"):
+                    revert_job.execute()
+            self.assertEqual(state_file.read_bytes(), original_state)
+            # Valid --allow-source-fix updates source, records sourceHistory, and forwards flag to generate.
+            compatible_info = {**base_info, "actorHash": "new-actor",
+                               "versions": {**base_info["versions"], "engine": "1.6.2"}}
+            job = iterate.Iteration(args)
+            run_calls = []
+            def fake_run(*command, output=False):
+                run_calls.append(command)
+                if "--plan-only" in command:
+                    return dict(plan="plan-new", info=compatible_info)
+                if command[0] == "actor":
+                    return dict(checkpoint="pin0", positions=256, maxAbs=1e-6, invariant=True)
+                return None
+            stat_seq = iter([
+                dict(members=[dict(checkpoint="pin0", largest=8, requests=1, batches=1, rows=10, errors=0)]),
+                dict(members=[dict(checkpoint="pin0", largest=64, requests=11, batches=6, rows=110, errors=0)]),
+            ])
+            @contextmanager
+            def fake_server(_league):
+                yield [9000]
+            with (patch.object(iterate, "sources", return_value=new_src),
+                  patch.object(job, "server", side_effect=fake_server),
+                  patch.object(iterate, "status", side_effect=lambda _port: next(stat_seq)),
+                  patch.object(job, "run", side_effect=fake_run),
+                  patch.object(job, "audit"),
+                  patch.object(job, "learn", return_value=False)):
+                job.execute()
+            updated = recover(state_file)
+            self.assertEqual(updated["config"]["source"], new_src)
+            self.assertEqual(len(updated["sourceHistory"]), 1)
+            self.assertEqual(updated["sourceHistory"][0]["source"], old_src)
+            gen = [c for c in run_calls if c[0] == "generate" and "--plan-only" not in c][0]
+            self.assertIn("--resume", gen)
+            self.assertIn("--allow-source-fix", gen)
+            # Clean-cohort --restart-from remains allowed on the same fixed code via sourceHistory.
+            inherited_after = iterate.inherit("unit", restart_cfg, initial)
+            self.assertEqual(inherited_after["promoted"], [initial])
+            # Without any source change or sourceHistory, inherit still rejects.
+            publish(state_file, dict(
+                started=1.0, config={**saved_config, "source": new_src},
+                history=[dict(run="unit-g001", league=league_for([initial], 1), replay=["unit-g001"])]))
+            with self.assertRaisesRegex(ValueError, "source fix"):
+                iterate.inherit("unit", restart_cfg, initial)
 
 
 if __name__ == "__main__":

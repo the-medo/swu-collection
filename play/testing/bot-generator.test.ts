@@ -16,7 +16,13 @@ import { listOf } from '../bot/eval/decks.ts';
 import type { Manifest } from '../bot/eval/manifest.ts';
 import { capacity, sha } from '../bot/eval/storage.ts';
 import { durable, writeJSON } from '../bot/training/artifacts.ts';
-import { checkResume, committed, lock, partitionChunks } from '../bot/training/generate.ts';
+import {
+  checkResume,
+  committed,
+  lock,
+  partitionChunks,
+  sameSchedule,
+} from '../bot/training/generate.ts';
 import { scheduleFrom, type Pairing } from '../bot/training/mix.ts';
 import { ids } from './helpers.ts';
 import { train } from './bot-positions.ts';
@@ -266,6 +272,97 @@ echo "1 store"
     expect(probe('recover')).toEqual(['accepted', 3]);
     expect(probe('fail')).toEqual(['rejected', 3]);
     expect(probe('over')).toEqual(['rejected', 1]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('allow-source-fix accepts only actorHash and engine patch changes across committed shards', () => {
+  const base = {
+    version: 2,
+    layout: { version: 'seat-v3' },
+    teacher: 'expert-v1',
+    league: { generation: 1, current: { name: 's3-gen0', pin: 'p0' } },
+    opponents: 'opp-hash',
+    seed: 1234,
+    train: 20000,
+    chunk: 58,
+    text: null,
+    audit: { scheduleHash: 'sched' },
+    actorHash: 'before',
+    versions: {
+      state: 109,
+      engine: '1.6.0',
+      cards: '1.6.0@abc',
+      rules: 'swu-8.0',
+      format: 'core-practice',
+    },
+    plans: [['train', 0, 58]],
+  };
+  expect(
+    sameSchedule(base, {
+      ...base,
+      actorHash: 'after',
+      versions: { ...base.versions, engine: '1.6.1' },
+    }),
+  ).toBeTrue();
+  for (const altered of [
+    { ...base, versions: { ...base.versions, engine: '2.0.0' } },
+    { ...base, versions: { ...base.versions, engine: '1.7.0' } },
+    { ...base, versions: { ...base.versions, engine: '1.5.9' } },
+    { ...base, versions: { ...base.versions, cards: '1.6.1@def' } },
+    { ...base, versions: { ...base.versions, rules: 'swu-9.0' } },
+    { ...base, seed: 9999 },
+    { ...base, train: 10000 },
+    { ...base, opponents: 'other' },
+    { ...base, league: { generation: 2, current: { name: 's3-gen0', pin: 'p0' } } },
+  ])
+    expect(sameSchedule(base, altered)).toBeFalse();
+  expect(
+    sameSchedule(
+      { ...base, versions: { ...base.versions, engine: '1.6.1' } },
+      { ...base, versions: { ...base.versions, engine: '1.6.0' } },
+    ),
+  ).toBeFalse();
+
+  const dir = mkdtempSync(join(tmpdir(), 'swubot-fix-'));
+  try {
+    const sub = join(dir, 'train');
+    mkdirSync(sub);
+    const job: Pairing = {
+      index: 0,
+      seed: 1,
+      a: train.entries[0]!,
+      b: train.entries[1]!,
+      sources: ['tournament', 'tournament'],
+    };
+    const c = { part: 'train' as const, start: 0, jobs: [job, { ...job, index: 1 }] };
+    const mk = (start: number, plan: string, payload: string) => {
+      const file = 'chunk-' + String(start).padStart(7, '0') + '.swg';
+      durable(join(sub, file), payload);
+      writeJSON(join(sub, 'chunk-' + String(start).padStart(7, '0') + '.json'), {
+        file,
+        part: 'train',
+        plan,
+        rows: 1,
+        counts: { action: 1 },
+        audited: 1,
+        worker: 0,
+        seconds: 1,
+        start,
+        games: 1,
+        bytes: payload.length,
+        sha256: sha(payload),
+      });
+    };
+    mk(0, 'plan-old', 'one!');
+    mk(1, 'plan-new', 'two!');
+    expect(() => committed(dir, c, 'plan-new')).toThrow('Invalid shard');
+    expect(committed(dir, c, new Set(['plan-old', 'plan-new'])).map(r => r.plan)).toEqual([
+      'plan-old',
+      'plan-new',
+    ]);
+    expect(() => committed(dir, c, new Set(['plan-other', 'plan-new']))).toThrow('Invalid shard');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

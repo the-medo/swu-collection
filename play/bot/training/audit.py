@@ -177,6 +177,8 @@ def audit(run, allow_partial=False, excluded=(), *, expert=False):
     if expert:
         result.update(pools=pools, caps=caps, searched=searches, hidden=hidden,
                       opponents=digest(opponents), generation=train.info["league"]["generation"])
+        if train.previous_plans:
+            result["previousPlans"] = train.previous_plans
     if not complete:
         keep = complete_blocks(set(lengths), train.target)
         origins = Counter(x for i in sorted(keep) for x in expected[0][i][3])

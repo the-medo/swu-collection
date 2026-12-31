@@ -291,6 +291,43 @@ class Shards(unittest.TestCase):
         self.assertAlmostEqual(r["A"]["ece"],.15)
         self.assertEqual(r["B-A"]["ce"],[0,0,0])
 
+    def test_previous_plans_admit_mixed_expert_shards_and_reject_non_expert_or_unknown_plans(self):
+        import gzip
+        with self.run_files(2, 2) as (root, _, _):
+            run_dir = root/"shards"/"synthetic"
+            dest = run_dir/"train"
+            run_meta = json.loads((run_dir/"run.json").read_bytes())
+            run_meta["info"]["teacher"] = "expert-v1"
+            run_meta["info"]["text"] = None
+            run_meta["plan"] = "plan-new"
+            run_meta["previousPlans"] = ["plan-old"]
+            (run_dir/"run.json").write_text(json.dumps(run_meta))
+            chunks = []
+            for idx, plan_name in ((0, "plan-old"), (1, "plan-new")):
+                data = gzip.compress(game(index=idx))
+                raw = struct.pack("<I", len(data)) + data
+                f = dest/f"chunk-{idx:07d}.swg"
+                f.write_bytes(raw)
+                chunks.append(dict(start=idx, games=1, rows=1, part="train", plan=plan_name,
+                                   bytes=len(raw), sha256=sha256(raw).hexdigest(), file=f.name))
+            manifest = dict(games=2, rows=2, target=2, timeLimited=False, part="train",
+                            plan="plan-new", text=None, layout=LAYOUT, shards=chunks, counts={})
+            (dest/"manifest.json").write_text(json.dumps(manifest))
+            ds = Dataset("synthetic", "A")
+            self.assertEqual(ds.previous_plans, ["plan-old"])
+            self.assertEqual([s["plan"] for s in ds.shards], ["plan-old", "plan-new"])
+            # Reject an unlisted chunk plan even when previousPlans is set.
+            bad_chunks = [dict(chunks[0], plan="plan-rogue"), chunks[1]]
+            (dest/"manifest.json").write_text(json.dumps({**manifest, "shards": bad_chunks}))
+            with self.assertRaises(ValueError):
+                Dataset("synthetic", "A")
+            # Reject previousPlans on non-expert cohorts.
+            (dest/"manifest.json").write_text(json.dumps(manifest))
+            run_meta["info"]["teacher"] = "puct-step0"
+            (run_dir/"run.json").write_text(json.dumps(run_meta))
+            with self.assertRaises(ValueError):
+                Dataset("synthetic", "A")
+
 
 if __name__ == "__main__":
     torch.set_num_interop_threads(1)

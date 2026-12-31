@@ -183,6 +183,15 @@ class Dataset:
         self.games = manifest["games"]
         self.info = info
         self.plan = manifest["plan"]
+        previous_plans = run_meta.get("previousPlans", [])
+        if (not isinstance(previous_plans, list)
+                or any(not isinstance(p, str) or not p or p == self.plan for p in previous_plans)
+                or len(set(previous_plans)) != len(previous_plans)):
+            raise ValueError("Invalid previousPlans metadata")
+        if previous_plans and (part != "train" or info.get("teacher") != "expert-v1"):
+            raise ValueError("previousPlans is only allowed for expert training runs")
+        self.previous_plans = list(previous_plans)
+        accepted_plans = {self.plan, *previous_plans}
         self.counts = manifest["counts"]
         if part == "train" and self.counts.get("unseen"):
             raise ValueError("Contaminated training set")
@@ -191,7 +200,7 @@ class Dataset:
             raise ValueError("Empty or inconsistent dataset")
         prior_end = 0
         for f in self.shards:
-            if (f["part"] != part or f["plan"] != self.plan or f["file"] != f'chunk-{f["start"]:07d}.swg'
+            if (f["part"] != part or f["plan"] not in accepted_plans or f["file"] != f'chunk-{f["start"]:07d}.swg'
                     or not 1 <= f["games"] <= 100 or not 0 < f["bytes"] <= MAX_CHUNK
                     or f["start"] < prior_end or f["start"]+f["games"] > manifest["target"]):
                 raise ValueError("Unexpected or duplicate chunk")
@@ -201,7 +210,7 @@ class Dataset:
         self.quarantine = sorted(f["index"] for f in self.failures)
         if self.quarantine:
             if (part != "train" or len(self.quarantine) != len(set(self.quarantine)) or
-                    any(f["part"] != part or f["plan"] != self.plan or not f["error"] or
+                    any(f["part"] != part or f["plan"] not in accepted_plans or not f["error"] or
                         not 0 <= f["index"] < self.target or
                         any(sh["start"] <= f["index"] < sh["start"]+sh["games"] for sh in self.shards)
                         for f in manifest["quarantine"])):

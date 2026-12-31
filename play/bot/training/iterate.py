@@ -130,12 +130,39 @@ def window_for(run, generation, window):
     return [name(f"{run}-g{i:03d}") for i in range(max(1, generation-window+1), generation+1)]
 
 
+def _parse_version(value):
+    if not isinstance(value, str):
+        return None
+    parts = value.split(".")
+    if len(parts) != 3 or any(not p.isdigit() for p in parts):
+        return None
+    return tuple(int(p) for p in parts)
+
+
+def _compatible_schedule(old_info, new_info):
+    if not isinstance(old_info, dict) or not isinstance(new_info, dict):
+        return False
+    pinned = ("version", "layout", "teacher", "budgetMs", "league", "opponents",
+              "seed", "train", "validation", "chunk", "text", "audit", "plans")
+    if any(old_info.get(k) != new_info.get(k) for k in pinned):
+        return False
+    old_v, new_v = old_info.get("versions"), new_info.get("versions")
+    if not isinstance(old_v, dict) or not isinstance(new_v, dict):
+        return False
+    if {k: v for k, v in old_v.items() if k != "engine"} != {k: v for k, v in new_v.items() if k != "engine"}:
+        return False
+    old_e, new_e = _parse_version(old_v.get("engine")), _parse_version(new_v.get("engine"))
+    return old_e is not None and new_e is not None and old_e[:2] == new_e[:2] and new_e[2] >= old_e[2]
+
+
 def inherit(previous, config, initial):
     """Rebuild the promoted league for a new run without mixing actor sources."""
     state = recover(STORE/"iterations"/name(previous)/"state.json")
     old, history = state["config"], state["history"]
     keys = ("cloud", "initial", "validation_run", "seed", "games", "gate_ms", "pairs", "controls")
-    if (not history or "gate" in history[-1] or "completed" in state or old["source"] == config["source"]
+    changed = (old["source"] != config["source"] or
+               any(entry.get("source") != config["source"] for entry in state.get("sourceHistory", [])))
+    if (not history or "gate" in history[-1] or "completed" in state or not changed
             or old["options"]["run"] != previous
             or any(old["options"][k] != config["options"][k] for k in keys)
             or any(old[k] != config[k] for k in ("initial", "validation", "corpus"))):
@@ -254,6 +281,8 @@ def options(argv=None):
     parser.add_argument("--batch", type=int, default=128)
     parser.add_argument("--lr", type=float, default=.00005)
     parser.add_argument("--resume", action="store_true")
+    parser.add_argument("--allow-source-fix", action="store_true",
+                        help="Resume a cloud run across a small engine/actor fix while keeping committed shards")
     parser.add_argument("--pause-after", type=int, help="Stop at this learner step once to exercise resume")
     args = parser.parse_args(argv)
     defaults = [("generations", 2, 6), ("games", 20, 20000), ("workers", 4, 48),
@@ -276,6 +305,8 @@ def options(argv=None):
         parser.error("Select a cloud gate concurrency within the actor count")
     if args.retry_timeouts and not (args.cloud and args.resume):
         parser.error("Only a cloud resume can replace a timed-out gate")
+    if args.allow_source_fix and not (args.cloud and args.resume):
+        parser.error("Only a cloud resume can continue across a source fix")
     if args.restart_from and (not args.cloud or args.restart_from == args.run):
         parser.error("Use a different cloud run name for a source fix")
     return args
@@ -376,6 +407,8 @@ class Iteration:
                    "--ast-only", "--league", json.dumps(league, separators=(",", ":")), *self.flags]
         if (root/"run.json").exists():
             command.append("--resume")
+            if args.allow_source_fix:
+                command.append("--allow-source-fix")
         with self.server(league) as ports:
             preflights = []
             for port in ports:
@@ -508,6 +541,23 @@ class Iteration:
         self.save()
         emit("promoted" if decision["promote"] else "retained-incumbent", run=run, **decision)
 
+    def verify_source_fix(self, pending, config):
+        args, run = self.args, pending["run"]
+        number = len(self.state["history"]) + config.get("inherited", {}).get("offset", 0)
+        seed = (args.seed + number * 0x9E3779B9) % 2**32
+        planned = self.run(
+            "generate", "--run", run, "--train", args.games, "--workers", args.workers,
+            "--minutes", 25 if args.smoke else 10080, "--seed", seed, "--chunk", args.chunk,
+            "--ast-only", "--league", json.dumps(pending["league"], separators=(",", ":")),
+            *self.flags, "--plan-only", output=True,
+        )
+        previous = read(STORE/"shards"/run/"run.json")
+        if not _compatible_schedule(previous.get("info"), planned.get("info")):
+            raise ValueError("Incompatible source fix for existing generation shards; use --restart-from")
+        prior = previous.get("previousPlans") or []
+        if previous.get("plan") != planned.get("plan") and planned.get("plan") in prior:
+            raise ValueError("Cannot revert to an earlier actor plan")
+
     def execute(self):
         args = self.args
         if args.resume != self.file.exists():
@@ -523,7 +573,7 @@ class Iteration:
         meta = read(STORE/"models"/args.initial/"export/model.json")
         if meta["training"]["validation"] != validation:
             raise ValueError("Warm start and validation cohorts do not match")
-        runtime = ("resume", "pause_after", "gate_workers", "retry_timeouts")
+        runtime = ("resume", "pause_after", "gate_workers", "retry_timeouts", "allow_source_fix")
         config = dict(options={k: v for k, v in vars(args).items() if k not in runtime},
                       source=sources(), initial=model_files(args.initial), validation=validation,
                       corpus=digest(STORE/"check/A.swu"), version=1)
@@ -532,7 +582,31 @@ class Iteration:
         if args.resume:
             self.state = recover(self.file)
             if self.state["config"] != config:
-                raise ValueError("Changed iteration configuration, code, model or validation data")
+                old_cfg = self.state["config"]
+                if (args.allow_source_fix
+                        and {k: v for k, v in old_cfg.items() if k != "source"}
+                        == {k: v for k, v in config.items() if k != "source"}
+                        and old_cfg["source"].get("torch") == config["source"].get("torch")
+                        and old_cfg["source"].get("bun") == config["source"].get("bun")):
+                    pending = (self.state["history"][-1]
+                               if self.state["history"] and "gate" not in self.state["history"][-1]
+                               else None)
+                    if pending and (STORE/"arena"/pending["run"]/"config.json").exists():
+                        raise ValueError(
+                            "Cannot apply --allow-source-fix after gate arena has started; use --restart-from")
+                    if (pending and "learner" not in pending
+                            and old_cfg["source"].get("training") != config["source"].get("training")
+                            and (STORE/"models"/pending["run"]/"latest.pt").exists()):
+                        raise ValueError(
+                            "Cannot change training code mid-checkpoint; use --restart-from")
+                    if pending and "actor" not in pending and (STORE/"shards"/pending["run"]/"run.json").exists():
+                        self.verify_source_fix(pending, config)
+                    self.state.setdefault("sourceHistory", []).append(
+                        dict(source=old_cfg["source"], replacedAt=time.time()))
+                    self.state["config"]["source"] = config["source"]
+                    self.save()
+                else:
+                    raise ValueError("Changed iteration configuration, code, model or validation data")
         else:
             self.state = dict(started=time.time(), config=config, history=[])
             self.save()

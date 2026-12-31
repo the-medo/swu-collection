@@ -186,8 +186,9 @@ coverage for every possible ability.
 Current pins are state 109, runtime `1.6.1`, card release `1.6.0` (with its
 immutable version/checksum) and browser protocol 42. Runtime `1.6.1` requires
 costless, unlimited hand/resource `play-card` actions to play a card rather than
-declining repeatedly, while games pinned to `1.6.0` and earlier preserve their
-original decline behavior. SKY adds optional state for purged cards and pending
+declining repeatedly (preserving decline behavior for `1.6.0` and earlier) and
+resolves uniqueness conflicts ahead of `beforePlayed` and other non-upgrade,
+non-`unit-entry` continuations in `settle()`. SKY adds optional state for purged cards and pending
 event restrictions, plus resumable combat choices. Older games retain their
 original encodings. [Card releases](card-releases.md) describes dynamic
 installation and the supported 1.5 and 1.6 contracts.

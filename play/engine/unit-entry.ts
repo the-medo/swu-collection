@@ -61,6 +61,9 @@ export function copyEntryChoices(state: GameState, entry: UnitEntry) {
 
 // Complete entry replacement choices before any entered unit participates in
 // state maintenance or triggers. Simultaneously rescued copies see the same board.
+export const hasCopyEntry = (state: GameState) =>
+  state.execution.frames.some(f => f.kind === 'unit-entry');
+
 export function prioritizeCopyEntry(state: GameState) {
   const pending = state.execution.frames.findIndex(
     f => f.kind === 'unit-entry' && f.choice === undefined,

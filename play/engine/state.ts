@@ -1042,9 +1042,16 @@ export function assertState(state: GameState): void {
       throw new Error('Invalid leader face');
     if (card.damage && !(isUnit(state, card) || definition.kind === 'base'))
       throw new Error('Damage outside an eligible zone');
+    const deferMaintenanceForCopyEntry =
+      supportsEngine('1.6.1', state.versions.engine) &&
+      state.execution.frames.some(f => f.kind === 'unit-entry');
     if (
       (definition.kind === 'base' ||
-        (state.execution.frames[0]?.kind !== 'unique' && !hasUpgradeWork(state))) &&
+        (state.execution.frames[0]?.kind !== 'unique' &&
+          !hasUpgradeWork(state) &&
+          !(
+            deferMaintenanceForCopyEntry && state.execution.frames.some(f => f.kind === 'unique')
+          ))) &&
       state.phase !== 'ended' &&
       (isUnit(state, card) || definition.kind === 'base') &&
       card.damage >= (isUnit(state, card) ? unitStats(state, card).hp : hitPoints(definition)) &&
@@ -1056,6 +1063,10 @@ export function assertState(state: GameState): void {
     state.phase !== 'ended' &&
     uniqueConflict(state) &&
     !hasUpgradeWork(state) &&
+    !(
+      supportsEngine('1.6.1', state.versions.engine) &&
+      state.execution.frames.some(f => f.kind === 'unit-entry')
+    ) &&
     state.execution.frames[0]?.kind !== 'unique'
   )
     throw new Error('Unsettled uniqueness');

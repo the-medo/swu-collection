@@ -338,7 +338,15 @@ Cloud arena workers use one logical CPU per physical core in the allowed CPU set
 
 For the standalone warm-start arena the corresponding command is `"$runner" arena "${match[@]}" --resume --workers 4 --retry-timeouts`. Review the archived failure alongside the replacement results.
 
-For a reproducible engine error, preserve the failed run, fix and test the source, then use a **new** cloud run name. The following example assumes three of eight generations have committed gates. It rechecks the old receipts, inherits only the promoted league, starts a new replay buffer and regenerates generation four from its original chance seed. Keep the parent directory and inputs immutable. Use the same new array with `--resume` after any subsequent interruption.
+For a small reproducible engine or actor bugfix during self-play generation that keeps the card catalog, rules, layout, league and deck schedule identical (same major/minor engine and non-decreasing patch), you can resume the **same** cloud run and keep already-committed shards with `--allow-source-fix`:
+
+```bash
+"$runner" iterate "${league[@]}" --resume --allow-source-fix
+```
+
+This updates `source` in `state.json` (appending the prior source to `sourceHistory`), advances `run.json` (recording prior plans in `previousPlans` and `sourceHistory`), rechecks every committed shard's SHA-256 and row integrity across `{plan, *previousPlans}`, and runs only the remaining and failed games under the fixed code. Keep passing `--allow-source-fix` until generation updates `run.json`; subsequent resumes with unchanged code can drop the flag. `--allow-source-fix` refuses if the current generation's gate arena has already started or if Python training code changed mid-checkpoint.
+
+When a fix changes the gate arena, training code mid-checkpoint, or you want a clean unmixed cohort, preserve the failed run and use a **new** cloud run name with `--restart-from`. The following example assumes three of eight generations have committed gates. It rechecks the old receipts, inherits only the promoted league, starts a new replay buffer and regenerates generation four from its original chance seed. Keep the parent directory and inputs immutable. Use the same new array with `--resume` after any subsequent interruption.
 
 ```bash
 recovery=("${league[@]}" --restart-from s3-expert --run s3-fixed --generations 5)

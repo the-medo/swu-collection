@@ -241,3 +241,31 @@ test('Clone can use a copied unit action and clears copied ability history when 
   expect(bs.cards[bg.refs.card!]!.copiedCardId).toBeUndefined();
   expect(bs.cards[bg.refs.card!]!.abilityUses).toEqual({});
 });
+
+test('rescued Clone completes its copy choice before resolving a simultaneous uniqueness conflict', () => {
+  const p = board('general-veers--blizzard-force-commander');
+  p.players[0].ground!.push({ card: ids.marine, ref: 'marine' });
+  p.players[1].ground = [{ card: 'at-st', ref: 'guard' }];
+  p.captured = [
+    { card: 'clone', owner: 'alice', guard: 'guard', ref: 'clone' },
+    { card: 'general-veers--blizzard-force-commander', owner: 'alice', guard: 'guard', ref: 'dup' },
+  ];
+  const g = scenario(p);
+  let s = defeat(g.state, g.refs.guard!);
+  expect(s.execution.decision?.kind).toBe('replacement');
+  expect(s.execution.frames[0]?.kind).toBe('unit-entry');
+  expect(targets(s)).toContain(g.refs.card!);
+  expect(targets(s)).toContain(g.refs.dup!);
+  expect(targets(s)).toContain(g.refs.marine!);
+  resume(
+    s,
+    choose(s, i => i.kind === 'target' && i.card === g.refs.marine),
+  );
+  s = target(s, g.refs.marine!);
+  expect(s.execution.decision?.kind).toBe('unique');
+  s = step(s, i => i.kind === 'keep-unique' && i.card === g.refs.card);
+  expect(s.cards[g.refs.clone!]!.zone).toBe('ground');
+  expect(stats(s, g.refs.clone!)).toEqual({ power: 3, hp: 3 });
+  expect(s.cards[g.refs.dup!]!.zone).toBe('discard');
+  expect(s.cards[g.refs.card!]!.zone).toBe('ground');
+});

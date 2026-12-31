@@ -11,6 +11,7 @@ import {
 } from 'node:fs';
 import { hostname } from 'node:os';
 import { bundledCatalog } from '../../cards/catalog.ts';
+import { parseVersion } from '../../engine/release.ts';
 import { precompute } from '../nn/card-features.ts';
 import { capacity, quota, sha, storage } from '../eval/storage.ts';
 import { provenance } from '../eval/provenance.ts';
@@ -62,7 +63,12 @@ function readJSON(file: string) {
   return JSON.parse(readFileSync(file, 'utf8'));
 }
 const basename = (index: number) => 'chunk-' + String(index).padStart(7, '0');
-export function committed(dir: string, chunk: Chunk, plan: string): RecordFile[] {
+export function committed(
+  dir: string,
+  chunk: Chunk,
+  plan: string | ReadonlySet<string>,
+): RecordFile[] {
+  const allowed = typeof plan === 'string' ? new Set([plan]) : plan;
   const records: RecordFile[] = [];
   const folder = join(dir, chunk.part);
   let start = chunk.start;
@@ -73,7 +79,7 @@ export function committed(dir: string, chunk: Chunk, plan: string): RecordFile[]
     const r: RecordFile = readJSON(path);
     if (
       r.part !== chunk.part ||
-      r.plan !== plan ||
+      !allowed.has(r.plan) ||
       r.file !== base + '.swg' ||
       r.start !== start ||
       !Number.isSafeInteger(r.games) ||
@@ -237,6 +243,30 @@ function checkPlan(previous: { plan: string; info: unknown }, plan: string, info
     throw new Error('Cannot resume a different data schedule or actor source');
 }
 
+export function sameSchedule(a: Record<string, unknown>, b: Record<string, unknown>) {
+  const versionOf = (info: Record<string, unknown>) => {
+    const engine = (info.versions as Record<string, unknown> | undefined)?.engine;
+    if (typeof engine !== 'string') return null;
+    try {
+      return parseVersion(engine);
+    } catch {
+      return null;
+    }
+  };
+  const va = versionOf(a),
+    vb = versionOf(b);
+  if (!va || !vb || va[0] !== vb[0] || va[1] !== vb[1] || vb[2] < va[2]) return false;
+  const normalize = (info: Record<string, unknown>) => {
+    const { actorHash: _actor, versions, ...rest } = info;
+    const pinnedVersions =
+      versions && typeof versions === 'object'
+        ? Object.fromEntries(Object.entries(versions).filter(([k]) => k !== 'engine'))
+        : versions;
+    return { ...rest, versions: pinnedVersions };
+  };
+  return isDeepStrictEqual(normalize(a), normalize(b));
+}
+
 // Do this before removing STOP. An expired resume must never erase a failure.
 export function checkResume(
   previous: { plan: string; info: unknown; deadline: number },
@@ -279,6 +309,7 @@ async function run() {
       validation: { type: 'string', default: '128' },
       chunk: { type: 'string', default: '64' },
       resume: { type: 'boolean' },
+      'allow-source-fix': { type: 'boolean' },
       'exclude-failed': { type: 'string' },
       'ast-only': { type: 'boolean' },
       'plan-only': { type: 'boolean' },
@@ -309,6 +340,7 @@ async function run() {
         ports.length > workers ||
         new Set(ports).size !== ports.length ||
         ports.some(p => !Number.isSafeInteger(p) || p < 1 || p > 65535))) ||
+    (v['allow-source-fix'] && (!v.resume || !league || !cloud)) ||
     (v.smoke && (!league || cloud || train > 30)) ||
     (v['exclude-failed'] !== undefined &&
       (!v.resume || !/^\d+(,\d+)*$/.test(v['exclude-failed']))) ||
@@ -387,19 +419,61 @@ async function run() {
     // A generation must finish in full. An explicit resume can renew its
     // worker lease, never a partial-cohort distillation deadline.
     const continuing = previous && league && cloud;
+    const allowFix = !!v['allow-source-fix'];
+    const priorPlansRaw: unknown = previous?.previousPlans;
+    if (
+      priorPlansRaw !== undefined &&
+      (!Array.isArray(priorPlansRaw) ||
+        priorPlansRaw.some(p => typeof p !== 'string' || !p) ||
+        new Set(priorPlansRaw).size !== priorPlansRaw.length)
+    )
+      throw new Error('Invalid previousPlans metadata');
+    const priorPlans = (priorPlansRaw as string[] | undefined) ?? [];
+    if (priorPlans.length && !(league && cloud))
+      throw new Error('previousPlans is only valid for cloud expert runs');
+    const sourceChanged = !!previous && previous.plan !== plan;
     const verifyResume = () => {
-      if (continuing) checkPlan(previous, plan, info);
+      if (continuing && allowFix) {
+        if (!sameSchedule(previous.info, info))
+          throw new Error('Cannot resume a different data schedule across a source fix');
+        if (sourceChanged && priorPlans.includes(plan))
+          throw new Error('Cannot revert to an earlier actor plan');
+      } else if (continuing) checkPlan(previous, plan, info);
       else if (previous) checkResume(previous, plan, info, Date.now());
     };
     verifyResume();
-    const meta = previous ?? {
-      plan,
-      info,
-      started,
-      source,
-      deadline: started + minutes * 60_000,
-    };
-    if (!previous) writeJSON(path, meta);
+    const previousPlans = sourceChanged ? [...priorPlans, previous.plan] : priorPlans;
+    const sourceHistory = sourceChanged
+      ? [
+          ...(Array.isArray(previous.sourceHistory) ? previous.sourceHistory : []),
+          {
+            plan: previous.plan,
+            actorHash: previous.info.actorHash,
+            engine: previous.info.versions?.engine ?? null,
+            replacedAt: started,
+          },
+        ]
+      : previous?.sourceHistory;
+    const meta = previous
+      ? sourceChanged
+        ? {
+            ...previous,
+            plan,
+            info,
+            source,
+            previousPlans,
+            sourceHistory,
+          }
+        : previous
+      : {
+          plan,
+          info,
+          started,
+          source,
+          deadline: started + minutes * 60_000,
+        };
+    const acceptedPlans = new Set<string>([plan, ...previousPlans]);
+    if (!previous || sourceChanged) writeJSON(path, meta);
     const end = (continuing ? started + minutes * 60_000 : meta.deadline) - 30_000;
     const requests = Array.from(
       { length: workers },
@@ -422,7 +496,7 @@ async function run() {
       const rows = readdirSync(dir)
         .filter(name => /^failure-[a-z-]+-\d+\.json$/.test(name))
         .map(f => readJSON(join(dir, f)) as Failure);
-      if (rows.some(f => f.plan !== plan || jobs[f.part][f.index]?.seed !== f.seed))
+      if (rows.some(f => !acceptedPlans.has(f.plan) || jobs[f.part][f.index]?.seed !== f.seed))
         throw new Error('Mismatched failed trajectory');
       return rows;
     };
@@ -443,7 +517,7 @@ async function run() {
     const segments = partitionChunks(chunks, excluded);
     let next = 0;
     for (const c of segments) {
-      const done = committed(dir, c, plan).reduce((sum, f) => sum + f.games, 0);
+      const done = committed(dir, c, acceptedPlans).reduce((sum, f) => sum + f.games, 0);
       if (done === c.jobs.length) continue;
       requests[next++ % workers]!.chunks.push({
         ...c,
@@ -475,7 +549,9 @@ async function run() {
     const failures = readFailures();
     let unresolved = 0;
     for (const part of parts) {
-      const shards = segments.filter(c => c.part === part).flatMap(c => committed(dir, c, plan));
+      const shards = segments
+        .filter(c => c.part === part)
+        .flatMap(c => committed(dir, c, acceptedPlans));
       const counts: Record<string, number> = {};
       for (const f of shards)
         for (const [k, v] of Object.entries(f.counts)) counts[k] = (counts[k] ?? 0) + v;
