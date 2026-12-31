@@ -367,3 +367,46 @@ test('allow-source-fix accepts only actorHash and engine patch changes across co
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('league --plan-only accepts omitted --port, rejects bad ports, and real league runs require --port', () => {
+  // An intentionally insufficient disk quota stops accepted options at preflight
+  // without requiring git-ignored deck splits on disk.
+  const league = JSON.stringify({
+    generation: 1,
+    current: { name: 'start', pin: 'a'.repeat(64) },
+    past: [],
+    anchor: '7a2c326eb4b760a497863c4e7b7c9730ba790513',
+    alpha: 0.5,
+  });
+  const check = (...extra: string[]) => {
+    const result = Bun.spawnSync([
+      process.execPath,
+      '--no-env-file',
+      join(import.meta.dir, '../bot/training/generate.ts'),
+      '--run',
+      'league-plan-only',
+      '--cloud',
+      '--ast-only',
+      '--train',
+      '20',
+      '--workers',
+      '8',
+      '--chunk',
+      '50',
+      '--minutes',
+      '60',
+      '--disk-gb',
+      '1',
+      '--league',
+      league,
+      ...extra,
+    ]);
+    expect(result.exitCode).not.toBe(0);
+    return result.stderr.toString();
+  };
+  expect(check('--plan-only')).toContain('artifact quota');
+  expect(check('--plan-only', '--port', '18080')).toContain('artifact quota');
+  expect(check('--plan-only', '--port', 'not-a-port')).toContain('Invalid actor options');
+  expect(check('--plan-only', '--port', '')).toContain('Invalid actor options');
+  expect(check()).toContain('Invalid actor options');
+});

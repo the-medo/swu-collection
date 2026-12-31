@@ -336,7 +336,7 @@ async function run() {
     (league &&
       (!v['ast-only'] ||
         v['exclude-failed'] !== undefined ||
-        !ports.length ||
+        (v['plan-only'] ? v.port !== undefined && !ports.length : !ports.length) ||
         ports.length > workers ||
         new Set(ports).size !== ports.length ||
         ports.some(p => !Number.isSafeInteger(p) || p < 1 || p > 65535))) ||
