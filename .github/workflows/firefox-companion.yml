@@ -14,9 +14,9 @@ on:
   workflow_dispatch:
     inputs:
       release:
-        description: Build only, create the first public listing, or submit a public update
+        description: Build, create the public listing, submit a version update, or add screenshots
         type: choice
-        options: [build, create, update]
+        options: [build, create, update, screenshots]
         default: build
         required: true
 
@@ -25,6 +25,7 @@ permissions:
 
 jobs:
   firefox:
+    if: github.event_name != 'workflow_dispatch' || inputs.release != 'screenshots'
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
@@ -62,7 +63,7 @@ jobs:
       - name: Test release and extract the published privacy notice
         run: |
           unzip -p .swubase/firefox-store/*-firefox.zip guide.html | node .github/scripts/firefox-policy.mjs > .swubase/firefox-store/privacy.txt
-          node --test .github/scripts/firefox-store.test.mjs
+          node --test .github/scripts/firefox-*.test.mjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: firefox-companion
@@ -117,3 +118,29 @@ jobs:
           AMO_REVIEWER_EMAIL: ${{ secrets.AMO_REVIEWER_EMAIL }}
           AMO_REVIEWER_PASSWORD: ${{ secrets.AMO_REVIEWER_PASSWORD }}
         run: node firefox-store.mjs "$RELEASE" ./*-firefox.zip ./*-firefox-source.zip
+
+  screenshots:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.release == 'screenshots'
+    environment: firefox-addons
+    concurrency: firefox-companion-submission
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts
+            extension/store/screenshots
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: |
+          npm install --prefix "$RUNNER_TEMP/tools" --ignore-scripts --no-audit --no-fund jose@6.2.12
+          cp .github/scripts/firefox-{screenshots,store}.mjs "$RUNNER_TEMP/tools/"
+      - name: Add and verify screenshots on the existing Mozilla listing
+        env:
+          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: node "$RUNNER_TEMP/tools/firefox-screenshots.mjs"

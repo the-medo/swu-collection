@@ -42,7 +42,7 @@ both sites. Never use a production build to test against a development account.
 Run `bun run extension:firefox` with Bun 1.3.14 and Python 3.12 from a clean
 checkout with both lockfiles installed. The [Firefox Companion workflow](https://github.com/the-medo/swu-collection/actions/workflows/firefox-companion.yml)
 also builds, tests, lints and reproduces the package on pull requests and
-manual runs. Download the **firefox-companion** artifact or use the files in
+manual package runs. Download the **firefox-companion** artifact or use the files in
 `.swubase/firefox-store/`. Keep the two archives separate. The workflow also extracts the Firefox privacy and contact text from the packaged guide into `privacy.txt`.
 
 - `*-firefox.zip` contains the production add-on for Mozilla to sign.
@@ -86,3 +86,15 @@ policy on that version. Do not submit a duplicate.
 After approval, set the frontend build argument `VITE_COMPANION_FIREFOX_LISTING`
 to the public Mozilla listing URL and redeploy the site. Until then, Firefox
 visitors see a testing notice.
+
+### Add listing screenshots
+
+Run **Firefox Companion** on **main** with **screenshots** selected. This
+uses only the Mozilla publishing credentials. It adds the four sample PNGs
+from `extension/store/screenshots/` in order, captions each one, then checks
+the listing for the captions and generated thumbnails. It skips the package
+build and version submission.
+
+A rerun skips an existing sequence of matching captions. If any caption is
+missing or unexpected, inspect the gallery in Developer Hub first. The action
+will never remove or replace existing images.

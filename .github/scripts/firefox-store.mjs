@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { SignJWT } from 'jose';
 
-const guid = 'companion@swubase.com';
+export const guid = 'companion@swubase.com';
 const site = 'https://swubase.com';
 const english = text => ({ 'en-US': text });
 const text = path => readFileSync(path, 'utf8').trim();
@@ -72,20 +72,10 @@ async function verifyReviewer(request, email, password) {
 }
 
 // Do not log error bodies. Validation errors can echo the private notes.
-export async function publish({ env, manifest, addon, source, metadata, policy, request = fetch }) {
-  const {
-    AMO_JWT_ISSUER: issuer,
-    AMO_JWT_SECRET: secret,
-    AMO_REVIEWER_EMAIL: email,
-    AMO_REVIEWER_PASSWORD: password,
-  } = env;
-  if (!issuer || !secret || !email || !password)
-    throw Error('Missing Firefox publishing or reviewer secrets.');
-  if (manifest.browser_specific_settings?.gecko?.id !== guid || !manifest.version || !policy)
-    throw Error('Invalid Firefox package or privacy policy.');
-  await verifyReviewer(request, email, password);
-
-  async function amo(method, path, body) {
+export function mozillaApi(env, request = fetch) {
+  const { AMO_JWT_ISSUER: issuer, AMO_JWT_SECRET: secret } = env;
+  if (!issuer || !secret) throw Error('Missing Firefox publishing secrets.');
+  return async function amo(method, path, body) {
     const token = await new SignJWT({})
       .setProtectedHeader({ alg: 'HS256' })
       .setIssuer(issuer)
@@ -120,6 +110,9 @@ export async function publish({ env, manifest, addon, source, metadata, policy, 
         'non_field_errors',
         'privacy_policy',
         'approval_notes',
+        'image',
+        'position',
+        'caption',
       ].filter(key => Object.hasOwn(error || {}, key));
       throw Error(
         'Mozilla ' +
@@ -134,7 +127,16 @@ export async function publish({ env, manifest, addon, source, metadata, policy, 
       );
     }
     if (method !== 'PATCH') return result.json();
-  }
+  };
+}
+
+export async function publish({ env, manifest, addon, source, metadata, policy, request = fetch }) {
+  const amo = mozillaApi(env, request);
+  const { AMO_REVIEWER_EMAIL: email, AMO_REVIEWER_PASSWORD: password } = env;
+  if (!email || !password) throw Error('Missing Firefox publishing or reviewer secrets.');
+  if (manifest.browser_specific_settings?.gecko?.id !== guid || !manifest.version || !policy)
+    throw Error('Invalid Firefox package or privacy policy.');
+  await verifyReviewer(request, email, password);
 
   const base = 'addon/' + guid + '/';
   const check = new URLSearchParams({ full_check: 'true' });
