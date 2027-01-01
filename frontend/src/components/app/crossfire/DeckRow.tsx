@@ -15,7 +15,7 @@ export function DeckRow({
   onSelect,
   appearance = 'crossfire',
 }: {
-  deck: CrossfireDeckSummary;
+  deck: Pick<CrossfireDeckSummary, 'id' | 'name' | 'leaderId' | 'baseId' | 'author'>;
   selected: boolean;
   disabled: boolean;
   catalog?: CardList;

@@ -141,7 +141,13 @@ test('both accepted decks and initial game persist atomically; metadata and seat
   expect(joined.playerNames).toEqual({ p1: displayName(a), p2: displayName(b) });
   const spectator = await service.get(c, lobby.id);
   expect(spectator?.playerNames).toEqual(joined.playerNames);
-  for (const privateValue of [a.userId, b.userId, a.sessionId, b.sessionId, 'Synthetic lobby fixture'])
+  for (const privateValue of [
+    a.userId,
+    b.userId,
+    a.sessionId,
+    b.sessionId,
+    'Synthetic lobby fixture',
+  ])
     expect(JSON.stringify(spectator)).not.toContain(privateValue);
   const lease = (await store.claim(joined.gameId!, 'lobby-test-worker', 60_000))!;
   const host = await DurableGame.restore(store, lease, { checkpointEvery: 10, leaseMs: 60_000 });
@@ -321,6 +327,7 @@ test('deck browser searches and paginates without disclosing private or unlisted
     'author',
     'baseId',
     'id',
+    'isFavorite',
     'leaderId',
     'name',
   ]);
@@ -337,6 +344,29 @@ test('deck browser searches and paginates without disclosing private or unlisted
   await expect(browser.list(a, { source: 'mine', search: '', cursor: 'e30' })).rejects.toThrow(
     'Invalid deck cursor',
   );
+});
+
+test('favorites are personal, searchable and subject to current deck access', async () => {
+  const browser = new CrossfireDecks(sql, catalog);
+  const own = decks[0]!;
+  const shared = decks[1]!;
+  await sql`UPDATE deck SET public = 2, name = 'Shared tactic' WHERE id = ${shared}`;
+  try {
+    await sql`INSERT INTO user_deck_favorite (user_id, deck_id) VALUES (${a.userId},${own}), (${a.userId},${shared})`;
+    const list = (principal: Principal, search = '') =>
+      browser.list(principal, { source: 'favorites', search });
+    expect((await list(a)).data.map(d => d.id).sort()).toEqual([own, shared].sort());
+    expect((await list(a, 'TACTIC')).data.map(d => d.id)).toEqual([shared]);
+    expect((await list(b)).data).toEqual([]);
+    expect((await browser.get(a, shared)).isFavorite).toBe(true);
+    expect((await browser.get(b, shared)).isFavorite).toBe(false);
+    await sql`UPDATE deck SET public = 0 WHERE id = ${shared}`;
+    expect((await list(a)).data.map(d => d.id)).toEqual([own]);
+    await expect(list({ ...a, sessionId: b.sessionId })).rejects.toThrow('unauthenticated');
+  } finally {
+    await sql`DELETE FROM user_deck_favorite WHERE user_id = ${a.userId}`;
+    await sql`UPDATE deck SET public = 0, name = DEFAULT WHERE id = ${shared}`;
+  }
 });
 
 test('recent decks deduplicate the viewer’s seats and respect current access', async () => {

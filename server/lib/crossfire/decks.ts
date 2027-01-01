@@ -60,6 +60,7 @@ export class CrossfireDecks {
     return this.sql.begin('read only', async tx => {
       await requireSession(tx, principal);
       const recent = !deckId && query.source === 'recent';
+      const favorites = !deckId && query.source === 'favorites';
       const publicOnly = !deckId && query.source === 'public';
       const sort = recent
         ? tx`r.played_at AT TIME ZONE 'UTC'`
@@ -78,18 +79,21 @@ export class CrossfireDecks {
             : tx``
         }
         SELECT d.id, d.name, d.leader_card_id_1, d.base_card_id,
+          (fav.deck_id IS NOT NULL) AS is_favorite,
           coalesce(u.display_name, u.name, 'Player') AS author,
           to_char(${sort}, 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS sort_date
         FROM public.deck d
         JOIN public."user" u ON u.id = d.user_id
+        LEFT JOIN public.user_deck_favorite fav ON fav.deck_id = d.id AND fav.user_id = ${principal.userId}
         ${recent ? tx`JOIN recent r ON r.deck_id = d.id::text` : tx``}
         WHERE ${
           publicOnly
             ? tx`d.public = 1`
-            : deckId || recent
+            : deckId || recent || favorites
               ? tx`(d.user_id = ${principal.userId} OR d.public IN (1, 2))`
               : tx`d.user_id = ${principal.userId}`
         }
+        ${favorites ? tx`AND fav.deck_id IS NOT NULL` : tx``}
         AND (d.card_pool_id IS NULL OR EXISTS (
           SELECT 1 FROM public.card_pool_decks cp WHERE cp.deck_id = d.id
           AND cp.card_pool_id = d.card_pool_id AND cp.user_id = d.user_id
@@ -133,6 +137,7 @@ export class CrossfireDecks {
           leaderId: row.leader_card_id_1,
           baseId: row.base_card_id,
           author: row.author,
+          isFavorite: row.is_favorite,
         })),
         nextCursor:
           rows.length > 20 && last

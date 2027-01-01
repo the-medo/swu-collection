@@ -1,15 +1,19 @@
+import type { ReactNode } from 'react';
+import type { CrossfireDeckSource } from '../../../../../../shared/types/crossfire-decks.ts';
 import { useCardList } from '@/api/lists/useCardList.ts';
 import { useEditorDecks } from '@/api/rich-text-editor/useEditorDecks.ts';
 import { useCrossfireDecks } from '@/api/crossfire/useCrossfireDecks.ts';
 import { Button } from '@/components/ui/button.tsx';
 import { DeckPickerRow, type DeckPickerChoice } from './DeckPickerRow.tsx';
 
-export type DeckPickerSource = 'mine' | 'public' | 'recent';
+export type DeckPickerSource = CrossfireDeckSource;
 export type DeckPickerSelectionProps = {
   selected?: string;
   disabled?: boolean;
   onSelect: (id: string) => void;
   crossfireSessionId?: string;
+  galleryArtwork?: (deck: DeckPickerChoice) => ReactNode;
+  showFavorites?: boolean;
 };
 
 export function DeckPickerResults({
@@ -80,15 +84,21 @@ export function DeckPickerResults({
               : 'No decks here yet.'}
         </p>
       )}
-      {rows.map(deck => (
-        <DeckPickerRow
-          key={deck.id}
-          deck={deck}
-          selected={props.selected === deck.id}
-          disabled={props.disabled}
-          onSelect={props.onSelect}
-        />
-      ))}
+      <div
+        className={props.galleryArtwork ? 'grid grid-cols-2 gap-2 sm:grid-cols-3' : 'space-y-1.5'}
+      >
+        {rows.map(deck => (
+          <DeckPickerRow
+            key={deck.id}
+            deck={deck}
+            artwork={props.galleryArtwork?.(deck)}
+            showFavorite={props.showFavorites}
+            selected={props.selected === deck.id}
+            disabled={props.disabled}
+            onSelect={props.onSelect}
+          />
+        ))}
+      </div>
       {search && !props.crossfireSessionId && query.hasNextPage && (
         <p className="px-2 text-[11px] text-muted-foreground">
           Filtering loaded decks. Load more to search further.

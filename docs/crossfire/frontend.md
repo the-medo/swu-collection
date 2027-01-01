@@ -29,50 +29,60 @@ clears all game data; late work from an older connection cannot repopulate it.
 
 The URL helper resolves the configured worktree path against the app's origin,
 including WSS under HTTPS. Tickets remain in the authentication message.
-The authenticated `/crossfire` page uses an inline deck accordion: Last played,
-Your decks and Public decks. All three headers stay visible while the open list
-scrolls. A selected-deck preview and inline game settings lead to Create invitation;
-running games, incoming/outgoing invitations and teammates occupy the left column,
-with the larger deck picker on the right. Below, recent games take two thirds of
-the width; bookmarks and bug reports share the remaining column. Existing saved-position
-practice invitations remain accessible alongside the teammate invitations. The page keeps the
-normal SWUBASE navigation without an additional page header and fills the
-available content width. Its search field accepts a SWUBASE deck link or UUID
-as well as ordinary search text. The deck detail's Play button beside Image
-opens `/crossfire?cfDeck=<deck-id>` with the Crossfire logo. `cfDeck` takes
-precedence over automatic selection; when creating an invitation, the page otherwise
-selects the last played accessible deck, falling back to the most recently created
-owned deck. Responding to an invitation starts without a selected deck unless
-`cfDeck` is supplied, so the invitee deliberately chooses their matchup.
-Linked selections also appear as a selected deck row directly below search,
-with all accordion sources initially closed. Each row has a separate
-decklist-preview button to the left of the selection check that opens the existing
-full deck contents (including large leader/base images) without
-changing the selected deck. The leader illustration uses a bounded
-crop flush to the upper-right corner beside the deck details to avoid enlarging the catalog image across the
-whole preview panel. Match length uses a Best of 1 / Best of 3 segmented radio
+
+## Matchup and invitations
+
+The authenticated `/crossfire` page pairs the selected deck with an opponent
+over the Dagobah artwork from [Legends of the Force](https://www.starwarsunlimited.com/set/legends-of-the-force).
+**Play SWUBOT** opens a preview with a local deck selection and a disabled
+start button. It cannot create a lobby. Its Chopper portrait uses a clipped
+copy of Luke Harrington’s *Chopper, War Hero* (SEC 147).
+
+The **Invitations** dialog lists incoming and outgoing invitations and
+saved-position practice requests. **Bookmarks** also gives access to bug
+reports. Below the matchup, the first three teammates and recent games are
+visible with controls to open the full roster or expand the history.
+The running-games panel sits above the roster when there are games to resume
+or leave. It stays out of the invitation review step.
+
+Select **Your deck** to open the shared picker. Switch between gallery and
+list views to browse Last played, Your decks, Favorites and Public decks.
+The sidebar shows nested folders, their direct deck counts and Unfiled decks.
+Search within the selected folder or switch back to Your decks to search them
+all. A folder menu provides the same filtering on small screens. The SWUBOT
+preview uses this picker with its own selection.
+Star a deck in either view to update your SWUBASE favorites. Search by deck,
+leader or base, preview a decklist, or paste a SWUBASE deck link or UUID.
+The host confirms the draft with **Select deck**. Closing
+the picker discards unconfirmed changes. The deck detail's Play button opens
+`/crossfire?cfDeck=<deck-id>`. This takes precedence over the last played
+accessible deck and the fallback to the most recently created owned deck.
+Invitees can select a recently played deck directly or open the shared picker.
+They choose explicitly unless `cfDeck` is supplied.
+
+Match length uses a Best of 1 / Best of 3 segmented radio
 group with keyboard navigation, defaulting to Best of 3. Spectators may see both
-hands by default; disabling spectators also disables that option. The former
+hands by default. **Game settings** controls spectator access, hand visibility
+and whether the invitation shows your leader. Disabling spectators also
+disables spectator hand visibility. The former
 Play with open hands creation option is removed. Each player instead controls
 Reveal my hand below their hand count on the right during the game, independently of the
 opponent and spectator policy. New cards remain revealed until the player turns
 it off. The control waits for server confirmation and survives reconnects;
 it is unavailable in replay or games pinned before runtime 1.3.0.
-An orange Deck needs attention button sits beside Create invitation. Its Deck
-check dialog groups issues by reason and counts distinct affected cards, with
-deck-level issues counted separately; it describes practice support and
-structure rather than claiming tournament legality.
+An orange Deck needs attention button appears below the selected deck. Its Deck
+check dialog groups issues by reason and counts distinct affected cards and
+deck-level issues separately. It suggests corrections and links to the deck.
+This check covers Crossfire practice support and deck structure.
 The readiness endpoint names unsupported cards before create/join; admission
 still rechecks the actual deck. Waiting `/crossfire/:lobbyId` links redirect to
 `/crossfire?cfInvite=<lobby-id>`, keeping normal navigation and the same deck
-accordion. Joining hides the running-games and invitations sidebar and shows the
-host's immutable settings. The invitation header pairs the host's public name
-with the shared leader portrait and base badge used in the deck picker, plus their
-names when disclosed. Step 1 highlights
-Choose your deck until a selected deck passes readiness checks; step 2 then
-highlights Review and play and the Accept invitation and play button. That explicit
-button submits the selected deck and consent. The host sees
-a waiting panel with the locked deck, share link and expiry countdown. Invalid,
+picker. The invitation pairs the host and guest across the Dagobah background.
+Both see the expiry countdown, match length, spectator policy and hand visibility.
+The guest sees only the identities the host disclosed. **Accept invitation and
+play** submits the selected deck and consent after the readiness check.
+The host sees their locked deck, a waiting slot or named recipient, a copyable
+link and a cancellation action. Invalid,
 cancelled and expired links explain their status instead of permitting submission.
 Lobby queries have a fifteen-second fallback refresh while waiting; real-time
 invalidation normally supplies updates immediately.
@@ -82,8 +92,8 @@ The sidebar and deck menu provide entry points.
 Crossfire uses the Grogu logo with longer crossed blades, stored in
 `frontend/src/assets/crossfire/logo-light.svg` and `logo-dark.svg`.
 `CrossfireLogo` replaces the main sidebar logo on Crossfire pages and follows the
-application theme in navigation, deck menus and invitations; the dark game, replay and report tables explicitly use the light
-artwork intended for dark backgrounds.
+application theme in navigation, deck menus and invitations. The Dagobah header
+and the dark game, replay and report tables use the light artwork for dark backgrounds.
 
 `CardBack` is the shared renderer for decks, hidden hands, resources and captured
 cards. Its single public image URL is
@@ -315,16 +325,16 @@ fixtures remap their serialized rollback state alongside the current game.
 
 ## Home deck search
 
-`GET /api/crossfire/decks` accepts `source=recent|mine|public`, a literal
+`GET /api/crossfire/decks` accepts `source=recent|mine|favorites|public`, a literal
 case-insensitive `search` (up to 120 characters), and an opaque cursor. It
 returns at most 20 metadata rows, ordered by last-played time for recent decks,
-creation time for owned decks, or update time for public decks, with deck ID
-breaking ties. Search
+creation time for owned decks, or update time for favorites and public decks,
+with deck ID breaking ties. Each row includes the viewer's `isFavorite` flag.
+The favorites tab only includes decks that viewer can still access. Search
 matches the deck name or the leader/base names in the official catalog. The
 browser waits 250 ms after typing, cancels obsolete requests, and keeps the
-same search when switching sources. Only the open accordion source is fetched
-for browsing; initial automatic selection also queries recent decks and, when
-there are none, owned decks. Changing search or source preserves the selected
+same search when switching sources. The active tab loads its results. Automatic selection also queries recent
+decks and, when there are none, owned decks. Changing search or source preserves the selected
 deck, and a late default lookup cannot replace a user's selection.
 
 Pasting an official SWUBASE or current-origin `/decks/<uuid>` link selects its
@@ -346,9 +356,14 @@ The resume panel uses `/api/crossfire/history?status=running`, so an older
 running game is not hidden behind a page of completed games. These queries use
 existing tables; no migration, new database or additional service is needed.
 Running games, recent games, bookmarks, practice invitations and reports share
-leader/base artwork. Recent games use compact rows with the outcome and opponent
-on one line, left-aligned details and right-aligned replay controls between the
-two players' artwork. Ten games appear initially, with an explicit load-more button.
+leader/base artwork. Recent games show the outcome, both players' artwork,
+opponent and replay controls. The history endpoint and statistics publisher
+share a scoring function. Both count actual game wins from the viewer’s seat
+and determine the match outcome separately, including forfeits. Completed BO3
+matches share one row with a numbered replay for each available game.
+If a series spans history pages, **Earlier games** loads the next page from that row.
+The first three rows appear initially. **View all** expands the list to ten
+rows and **Show less** returns to the compact view.
 Deck choices reserve space for their artwork, scaling it down on narrow screens.
 Activity endpoints extract only the public leader and base IDs from the admitted
 participant snapshots, placing the viewer’s
@@ -462,18 +477,15 @@ page/session changes; UI countdowns also remove expired notices without waiting
 for the network. Other tabs receive the same server events.
 
 Pending incoming invitations appear in a nonmodal bottom-right dialog and in
-the Crossfire sidebar count. Dismissing a notice only hides that notice in the
+the invitation count in the Crossfire header. Dismissing a notice only hides that notice in the
 current tab. The dialog uses the workspace theme with the same leader portrait and base badge,
 an expiry countdown and an Open invitation action. Opening an invitation hides its
-dialog and the page's sidebar while the recipient chooses a deck and accepts.
-Incoming invitations remain in the normal lobby's list until accepted, declined or
-expired. Teammates are selectable rows with the same
-highlighted border and circular check as decks. Selecting a row only chooses the
-recipient; selecting it again clears the choice. It never sends immediately,
-even when a deck is automatically suggested. The player can change the deck and
-settings, then explicitly **Send invitation to {display name}** to freeze that
-selection and start the three-minute acceptance window. An info tooltip explains
-these steps; no separate draft banner is displayed.
+notice while the recipient chooses a deck and accepts.
+Incoming invitations remain in the Invitations dialog until accepted, declined or
+expired. Selecting a teammate in the roster or through **Choose teammate**
+sets the recipient. Selecting the same player again clears the choice.
+The player can still change their deck and settings. Choosing **Invite {display name}**
+locks the selection and starts the three-minute acceptance window.
 Teammates, invitation notices and pregame host labels use public display names,
 falling back to “Player” for an empty display name, never the account's real name.
 Show my leader before game defaults
@@ -501,8 +513,8 @@ connection screen keeps that action beside **Back to Crossfire**, using the
 account-authenticated HTTP endpoint independently of the game socket. A
 confirmation explains whether the operation concedes a game, forfeits a BO3
 match, or closes an incompatible version without a winner. While connected,
-the BO3 confirmation also offers **Concede current game**; sideboarding has a
-whole-match exit. Closing a browser tab or using Back to Crossfire alone never
+the BO3 dialog separates **Concede current game** from **Forfeit entire match**.
+During sideboarding, only the whole match can be forfeited. Closing a browser tab or using Back to Crossfire alone never
 concedes anything.
 
 An accepted pending exit is visible as Leaving until committed by the worker.
@@ -521,8 +533,8 @@ without a game socket. Its gallery includes desktop and mobile confirmations.
 ## Player battlefields
 
 The play desk loads the signed-in user's saved Battlefields. With multiple
-layouts it offers a named selector and preview before creating or accepting an
-invitation. The active layout is the initial choice; one saved layout is used
+layouts, hosts choose and preview a layout in **Game settings**. Invitees
+make the same choice during review. The active layout is the initial choice; one saved layout is used
 automatically. When neither player has a saved layout, the game keeps the
 standard board background.
 This selection does not change the user's profile Battlefield.

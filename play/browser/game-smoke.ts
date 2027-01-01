@@ -200,7 +200,7 @@ try {
   );
   for (const dark of [false, true]) {
     await host!.evaluate(dark => document.documentElement.classList.toggle('dark', dark), dark);
-    const logos = host!.locator('[data-crossfire-logo] img:visible');
+    const logos = host!.locator('[data-crossfire-logo] img:visible').first();
     assert((await logos.count()) >= 1, 'Navigation omitted the Crossfire logo');
     assert(
       await logos.evaluateAll(async (images, dark) => {
@@ -222,15 +222,17 @@ try {
   );
   async function acceptInvitation(showHands: boolean) {
     await host!.getByText('Best of 1', { exact: true }).click();
+    await host!.getByRole('button', { name: 'Game settings', exact: true }).click();
     const disclosure = host!.getByRole('checkbox', {
       name: 'Let spectators see both hands',
       exact: true,
     });
     if ((await disclosure.isChecked()) !== showHands) await disclosure.click();
+    await host!.getByRole('button', { name: 'Done', exact: true }).click();
     const created = host!.waitForResponse(
       r => r.url().endsWith('/api/crossfire/lobbies') && r.request().method() === 'POST',
     );
-    await host!.getByRole('button', { name: 'Create invitation', exact: true }).click();
+    await host!.getByRole('button', { name: 'Create invite link', exact: true }).click();
     const response = await created;
     assert(response.ok(), 'Could not create an invitation');
     const lobby = (await response.json()).data;
@@ -244,18 +246,24 @@ try {
     if (showHands) await host!.screenshot({ path: '.swubase/crossfire-lobby.png', fullPage: true });
     await guest!.goto(origin + '/crossfire/' + lobby.id);
     const settings = guest!.getByRole('region', { name: 'Invitation settings' });
-    await settings.getByText(showHands ? /They can see both hands/ : /Hands stay hidden/).waitFor();
+    await settings.getByText('Best of 1', { exact: true }).waitFor();
+    await settings
+      .getByText(showHands ? 'Spectators can see both hands.' : 'Hands hidden from spectators.')
+      .waitFor();
     const accept = guest!.getByRole('button', { name: 'Accept invitation and play', exact: true });
     assert(await accept.isDisabled(), 'Join enabled before the guest chose a deck');
     if (showHands)
       await guest!
         .getByRole('button', { name: 'Select deck: Crossfire browser fixture', exact: true })
         .click();
-    else
+    else {
+      await guest!.getByRole('button', { name: 'Choose your deck', exact: true }).click();
       await guest!
-        .getByLabel('Search decks or paste a deck link')
+        .getByRole('searchbox', { name: 'Search decks or paste a deck link' })
         .fill(origin + '/decks/' + users[1]!.deck);
-    await guest!.getByText('Your deck is ready. Let’s play.', { exact: true }).waitFor();
+      await guest!.getByRole('button', { name: 'Select deck', exact: true }).click();
+    }
+    await guest!.getByText('Ready to play', { exact: true }).waitFor();
     // Choosing a deck must never imply acceptance of the invitation.
     const [waiting] = await sql`SELECT game_id FROM play.lobbies WHERE id = ${lobby.id}`;
     assert(waiting?.game_id === null, 'Game started before explicit consent');
@@ -769,7 +777,7 @@ try {
     (await spectator!.locator('[data-zone="hand"]').count()) === 0,
     'Forbidden spectator hands rendered',
   );
-  await spectator!.getByRole('link', { name: 'Back to Crossfire' }).click();
+  await spectator!.getByRole('link', { name: 'Back to Crossfire', exact: true }).click();
   await spectator!.getByRole('region', { name: 'Start a game', exact: true }).waitFor();
   await spectator!.goBack();
   await spectator!.locator('[data-card-handle]').first().waitFor();
@@ -782,7 +790,8 @@ try {
   const anonymous = await browser.newPage();
   await anonymous.goto(origin + '/crossfire');
   assert(
-    (await anonymous.getByRole('button', { name: 'Create invitation', exact: true }).count()) === 0,
+    (await anonymous.getByRole('button', { name: 'Create invite link', exact: true }).count()) ===
+      0,
     'Anonymous create control rendered',
   );
   assert(pageErrors.length === 0, 'Browser errors: ' + pageErrors.join('; '));

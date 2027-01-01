@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import postgres from 'postgres';
 import { CrossfireLobbies } from '../../server/lib/crossfire/lobbies.ts';
 import { CrossfireMatches } from '../../server/lib/crossfire/matches.ts';
+import { CrossfireHistory } from '../../server/lib/crossfire/history.ts';
 import { CrossfireExits } from '../../server/lib/crossfire/exits.ts';
 import { PostgresGameStore } from '../storage/postgres.ts';
 import { DurableGame } from '../host/durable-game.ts';
@@ -161,6 +162,18 @@ test('BO3 sideboarding shares a match; finishing updates earlier games and remat
   const rows = await results(root);
   expect(rows).toHaveLength(6);
   const own = rows.filter(r => r.user_id === a.userId);
+  const history = new CrossfireHistory(sql);
+  for (const [player, wins, losses] of [
+    [a, 2, 1],
+    [b, 1, 2],
+  ] as const) {
+    const games = (await history.list(principal(player))).data.filter(g =>
+      [root, next, last].includes(g.lobbyId),
+    );
+    expect(games.map(g => g.match?.gameNumber)).toEqual([3, 2, 1]);
+    for (const game of games)
+      expect(game.match).toMatchObject({ status: 'complete', wins, losses });
+  }
   expect(own.map(r => r.game_number)).toEqual([1, 2, 3]);
   expect(new Set(own.map(r => r.deck_id))).toEqual(new Set([a.deckId]));
   for (const row of own)
@@ -268,6 +281,13 @@ test('sideboarding forfeit records the actual match winner without adding fictio
   const root = await start();
   await finish(root, 'p2');
   await exits.leave(principal(a), root);
+  const history = await new CrossfireHistory(sql).list(principal(a));
+  expect(history.data.find(g => g.lobbyId === root)?.match).toMatchObject({
+    outcome: 'loss',
+    reason: 'forfeit',
+    wins: 1,
+    losses: 0,
+  });
   const rows = await results(root);
   expect(rows).toHaveLength(2);
   expect(rows.find(r => r.user_id === a.userId)!.other_data.crossfire.match).toMatchObject({

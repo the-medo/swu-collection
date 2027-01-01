@@ -241,7 +241,7 @@ try {
       .waitFor();
     await page.goto(`${origin}/crossfire`);
   }
-  await page.getByRole('heading', { name: 'Your games' }).waitFor();
+  await page.getByRole('heading', { name: 'Recent games' }).waitFor();
   await page.getByRole('link', { name: 'Replay', exact: true }).first().click();
   await page.getByTestId('crossfire-replay').waitFor();
   await page.getByRole('button', { name: 'Next step', exact: true }).waitFor({ state: 'visible' });
@@ -304,6 +304,8 @@ try {
   );
   await page.setViewportSize({ width: 1600, height: 1000 });
   await page.goto(`${origin}/crossfire`);
+  const bookmarks = page.getByRole('button', { name: 'Bookmarks', exact: true });
+  await bookmarks.click();
   await page.getByRole('heading', { name: 'Your bookmarks', exact: true }).waitFor();
   await page.getByText('Review this action', { exact: true }).waitFor();
   await page.screenshot({ path: `${folder}/history-bookmarks.png` });
@@ -321,6 +323,7 @@ try {
   );
   if (!live) {
     await page.goto(`${origin}/crossfire`);
+    await bookmarks.click();
     await page.getByRole('button', { name: 'Play from here', exact: true }).click();
     await page.getByText('Invitation sent', { exact: true }).waitFor();
     const otherContext = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
@@ -339,6 +342,7 @@ try {
     ]);
     const other = await otherContext.newPage();
     await other.goto(`${origin}/crossfire`);
+    await other.getByRole('button', { name: /^Invitations/ }).click();
     await other.getByRole('link', { name: 'Review invitation', exact: true }).click();
     await other
       .getByRole('button', { name: 'Accept and create practice game', exact: true })
@@ -386,8 +390,12 @@ try {
     'A later bookmark reopened the submitted report',
   );
   await page.goto(`${origin}/crossfire`);
+  const showReports = async () => {
+    await bookmarks.click();
+    await page.getByRole('tab', { name: 'Bug reports', exact: true }).click();
+  };
+  await showReports();
   const reports = page.getByRole('region', { name: 'Your problem reports' });
-  await page.getByRole('tab', { name: 'Bug reports', exact: true }).click();
   await reports.getByText('Review target interaction', { exact: true }).waitFor();
   const reportPath = await reports
     .getByRole('link', { name: 'Open report', exact: true })
@@ -461,7 +469,7 @@ try {
   await checkMobileReview('Report details');
   await page.setViewportSize({ width: 1600, height: 1000 });
   await page.goto(`${origin}/crossfire`);
-  await page.getByRole('tab', { name: 'Bug reports', exact: true }).click();
+  await showReports();
   await reports.getByText('Review target interaction', { exact: true }).waitFor();
   await reports.getByRole('link', { name: 'Open reported position' }).click();
   await page.getByTestId('crossfire-replay').waitFor();

@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Flag, LogOut } from 'lucide-react';
+import { Flag, LogOut, ChevronRight, ArrowLeft } from 'lucide-react';
 import { Button } from '@/components/ui/button.tsx';
 import {
   Dialog,
@@ -44,6 +44,8 @@ export function LeaveGameButton({
     connection?.store.state.status === 'connected' &&
     !connection.store.state.pending &&
     connection.store.state.view?.phase !== 'ended';
+  const leave = () => mutation.mutate(undefined, { onSuccess: () => setOpen(false) });
+  const match = compatible && bestOf === 3;
   return (
     <>
       {compact ? (
@@ -73,7 +75,7 @@ export function LeaveGameButton({
         }}
       >
         <DialogContent
-          className="max-w-md"
+          className={match ? 'cf-leave-match max-w-[500px] sm:p-7' : 'max-w-md'}
           onCloseAutoFocus={event => {
             event.preventDefault();
             trigger.current?.focus();
@@ -83,7 +85,7 @@ export function LeaveGameButton({
             <DialogTitle>
               {compatible
                 ? bestOf === 3
-                  ? 'Leave this match?'
+                  ? 'Leave the match?'
                   : 'Leave this game?'
                 : 'Close this unavailable game?'}
             </DialogTitle>
@@ -91,24 +93,58 @@ export function LeaveGameButton({
               {!compatible
                 ? 'This game uses an older Crossfire version and cannot be resumed. It will be marked abandoned, with no winner, and removed from both players’ games in progress. Its saved data will be kept.'
                 : bestOf === 3
-                  ? 'Leaving forfeits the entire best-of-three match to your opponent. Your games and replays will be kept.'
+                  ? concede
+                    ? 'Choose what to concede. Your games and replays will be saved.'
+                    : 'Forfeiting ends the entire best-of-three match. Your games and replays will be saved.'
                   : 'Your opponent will win by concession. The game and its replay will be kept.'}
             </DialogDescription>
           </DialogHeader>
-          {concede && (
-            <div className="space-y-2 rounded-md border p-3 text-sm">
-              <p>To continue the match after losing only this game:</p>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => {
-                  connection.concede();
-                  setOpen(false);
-                }}
+          {match && (
+            <div className="grid gap-3">
+              {concede && (
+                <button
+                  type="button"
+                  className="cf-exit-choice"
+                  aria-label="Concede current game"
+                  aria-describedby="cf-concede-help"
+                  disabled={pending}
+                  onClick={() => {
+                    connection.concede();
+                    setOpen(false);
+                  }}
+                >
+                  <span>
+                    <Flag size={19} />
+                  </span>
+                  <span>
+                    <strong>Concede current game</strong>
+                    <small id="cf-concede-help">
+                      Your opponent wins this game. If neither player has two wins, you can
+                      sideboard and play on.
+                    </small>
+                  </span>
+                  <ChevronRight size={17} />
+                </button>
+              )}
+              <button
+                type="button"
+                className="cf-exit-choice cf-forfeit"
+                aria-label={mutation.isPending ? 'Leaving…' : 'Forfeit entire match'}
+                aria-describedby="cf-forfeit-help"
+                disabled={pending}
+                onClick={leave}
               >
-                <Flag size={15} className="mr-2" />
-                Concede current game
-              </Button>
+                <span>
+                  <LogOut size={19} />
+                </span>
+                <span>
+                  <strong>{mutation.isPending ? 'Leaving…' : 'Forfeit entire match'}</strong>
+                  <small id="cf-forfeit-help">
+                    Your opponent wins the match immediately, regardless of the current score.
+                  </small>
+                </span>
+                <ChevronRight size={17} />
+              </button>
             </div>
           )}
           {mutation.error && (
@@ -116,30 +152,27 @@ export function LeaveGameButton({
               {crossfireError(mutation.error)}
             </p>
           )}
-          <DialogFooter>
-            <Button variant="ghost" disabled={mutation.isPending} onClick={() => setOpen(false)}>
-              Cancel
-            </Button>
+          {match ? (
             <Button
-              variant="destructive"
+              variant="outline"
+              type="button"
+              className="w-full bg-white/5"
               disabled={mutation.isPending}
-              onClick={() =>
-                mutation.mutate(undefined, {
-                  onSuccess: () => {
-                    setOpen(false);
-                  },
-                })
-              }
+              onClick={() => setOpen(false)}
             >
-              {mutation.isPending
-                ? 'Leaving…'
-                : compatible
-                  ? bestOf === 3
-                    ? 'Leave match'
-                    : 'Leave game'
-                  : 'Close game'}
+              <ArrowLeft />
+              Stay in match
             </Button>
-          </DialogFooter>
+          ) : (
+            <DialogFooter>
+              <Button variant="ghost" disabled={mutation.isPending} onClick={() => setOpen(false)}>
+                Cancel
+              </Button>
+              <Button variant="destructive" disabled={mutation.isPending} onClick={leave}>
+                {mutation.isPending ? 'Leaving…' : compatible ? 'Leave game' : 'Close game'}
+              </Button>
+            </DialogFooter>
+          )}
         </DialogContent>
       </Dialog>
     </>

@@ -114,6 +114,7 @@ export default function GameBoard({
               key={lobby.id}
               sessionId={sessionId}
               lobbyId={lobby.id}
+              opponent={lobby.playerNames?.[lobby.mySeat === 'p1' ? 'p2' : 'p1']}
               ended={state.view ? state.view.phase === 'ended' : undefined}
             />
           )}
