@@ -196,6 +196,21 @@ export function sameActionUsage(
 export function abilityCostSource(card: CardInstance, ability: ActionDefinition, actor: string) {
   return ability.anyPlayer && card.controller !== actor ? { ...card, controller: actor } : card;
 }
+export function hasAbilityCostOrLimit(ability: ActionDefinition): boolean {
+  const cost = totalCosts(ability);
+  return Boolean(
+    ability.limit ||
+      cost.exhaustion ||
+      cost.resources ||
+      cost.force ||
+      cost.defeats ||
+      cost.selfDefeats ||
+      cost.chosen ||
+      cost.discardDeck ||
+      cost.baseDamage,
+  );
+}
+
 export function canUseAbility(
   state: GameState,
   card: CardInstance,
@@ -241,19 +256,7 @@ export function canUseAbility(
     return false;
   // Costs or consuming a usage limit can change state even if a conditional
   // effect does nothing (v8 §§6.4.0f, 7.2.4). Usage is recorded on activation.
-  const cost = totalCosts(ability);
-  if (
-    ability.limit ||
-    cost.exhaustion ||
-    cost.resources ||
-    cost.force ||
-    cost.defeats ||
-    cost.selfDefeats ||
-    cost.chosen ||
-    cost.discardDeck ||
-    cost.baseDamage
-  )
-    return true;
+  if (hasAbilityCostOrLimit(ability)) return true;
   return ability.effects.some(effect =>
     effect.kind === 'deploy'
       ? instanceDefinition(state, card).kind === 'leader' &&

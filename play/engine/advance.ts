@@ -6,6 +6,7 @@ import { instanceDefinition } from './instance-definition.ts';
 import {
   queueCopyEntry,
   copyEntryChoices,
+  hasCopyEntry,
   prioritizeCopyEntry,
   completeCopyEntries,
 } from './unit-entry.ts';
@@ -68,7 +69,7 @@ import {
 import { searchAfterFrames } from './search.ts';
 import { attackEffectOrigins } from './attack-grants.ts';
 import { reconcilePrintedStats } from './printed-stats.ts';
-import { abilityCostSource, actionUsage } from './abilities.ts';
+import { abilityCostSource, actionUsage, hasAbilityCostOrLimit } from './abilities.ts';
 import { repeatDefeatedAbility } from './triggers.ts';
 import { resourceCard, changeResourceController } from './state.ts';
 import { invokeDefeatedAbility, repeatAttackAbility } from './triggers.ts';
@@ -346,6 +347,8 @@ function maintenance(
   if (hasUpgradeWork(state)) return;
   const conflict = uniqueConflict(state);
   if (conflict) {
+    if (supportsEngine('1.6.1', state.versions.engine))
+      state.execution.frames = state.execution.frames.filter(f => f.kind !== 'unique');
     state.execution.frames.unshift({ kind: 'unique', ...conflict });
     return;
   }
@@ -4307,6 +4310,15 @@ export function settle(state: GameState): void {
     if (!state.playPayment) collectDepartureEffects(state);
     prioritizeUpgradeDefeat(state);
     prioritizeCopyEntry(state);
+    if (
+      supportsEngine('1.6.1', state.versions.engine) &&
+      !hasUpgradeWork(state) &&
+      !hasCopyEntry(state)
+    ) {
+      const uniqueIndex = state.execution.frames.findIndex(f => f.kind === 'unique');
+      if (uniqueIndex > 0)
+        state.execution.frames.unshift(state.execution.frames.splice(uniqueIndex, 1)[0]!);
+    }
     const frame = state.execution.frames[0];
     if (!frame) throw new Error('Crossfire execution has no continuation');
     if (
@@ -6483,13 +6495,26 @@ function applyIntent(
         o => o.id !== 'self' && ability.id.startsWith(`${o.id}-`),
       );
       fact(state, 'ability-used', actor, [card, ...(origin ? [origin.card] : [])]);
+      // A costless, unlimited play-card action from a hidden zone must change
+      // game state rather than allowing repeated no-op declines (v8 §6.4.0f).
+      const effects =
+        supportsEngine('1.6.1', state.versions.engine) &&
+        !hasAbilityCostOrLimit(ability) &&
+        ability.effects.length === 1 &&
+        ability.effects[0]?.kind === 'play-card' &&
+        !ability.effects[0].optional &&
+        !ability.effects[0].repeat &&
+        !ability.effects[0].requirePlay &&
+        (ability.effects[0].from === 'hand' || ability.effects[0].from === 'resources')
+          ? [{ ...ability.effects[0], requirePlay: true }]
+          : ability.effects;
       state.execution.frames.unshift(
         // An opponent-only action belongs to the activating player. Preserve
         // physical identity and control on the board, including across choices.
         ...effectFrames(
           actor,
           ability.anyPlayer === 'opponents' ? paymentSource : card,
-          ability.effects,
+          effects,
           origin ? { origin } : {},
         ),
       );
@@ -6517,7 +6542,7 @@ function applyIntent(
   }
 }
 
-function acceptDecision(state: GameState, input: Extract<EngineInput, { type: 'decision' }>) {
+function offeredOption(state: GameState, input: Extract<EngineInput, { type: 'decision' }>) {
   const plan = resourcePlan(state, input.playerId);
   const decision = decisionForPlayer(state, input.playerId),
     frame = plan ?? state.execution.frames[0];
@@ -6530,6 +6555,12 @@ function acceptDecision(state: GameState, input: Extract<EngineInput, { type: 'd
     throw new IllegalInput();
   const option = decision.options.find(option => option.id === input.optionId);
   if (!option) throw new IllegalInput();
+  return { plan, decision, frame, option };
+}
+
+function acceptDecision(state: GameState, input: Extract<EngineInput, { type: 'decision' }>) {
+  const offered = offeredOption(state, input);
+  const { plan, decision, frame, option } = offered;
   const legal = plan
     ? decision.options.map(o => o.intent)
     : frame.kind === 'action'
@@ -6537,6 +6568,14 @@ function acceptDecision(state: GameState, input: Extract<EngineInput, { type: 'd
       : frameIntents(state, frame);
   if (!legal.some(intent => JSON.stringify(intent) === JSON.stringify(option.intent)))
     throw new IllegalInput();
+  applyOfferedOption(state, input, offered);
+}
+
+function applyOfferedOption(
+  state: GameState,
+  input: Extract<EngineInput, { type: 'decision' }>,
+  { plan, decision, frame, option }: ReturnType<typeof offeredOption>,
+) {
   const numbering = frame.kind === 'effect' && frame.effect.kind === 'choose-number';
   if (numbering ? input.chosenNumber === undefined : input.chosenNumber !== undefined)
     throw new IllegalInput();
@@ -6618,6 +6657,16 @@ export function createGame(config: GameConfig): GameState {
 }
 
 export type Transition = { state: GameState; facts: Fact[] };
+// Internal, typed simulation only. Use the already generated option list on an
+// isolated copy. This is deliberately absent from the public engine entry point.
+export function resolveSimulationInput(
+  state: GameState,
+  input: Extract<EngineInput, { type: 'decision' | 'random' }>,
+) {
+  if (input.type === 'random') acceptRandom(state, input);
+  else applyOfferedOption(state, input, offeredOption(state, input));
+}
+
 export function advance(previous: GameState, rawInput: unknown): Transition {
   assertCompatibleVersions(previous.versions);
   const parsed = inputSchema.safeParse(rawInput);

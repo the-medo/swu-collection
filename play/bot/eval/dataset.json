@@ -1,0 +1,26 @@
+{
+  "recipe": {
+    "version": 1,
+    "seed": 371486,
+    "leaders": 15,
+    "validationCards": 50,
+    "qualificationCards": 100
+  },
+  "versions": {
+    "state": 109,
+    "engine": "1.6.0",
+    "cards": "1.6.0@2677b44a3fad951f28dd787cc878b38421c6e2412450dff460e11213b29d7257",
+    "rules": "swu-8.0",
+    "format": "core-practice"
+  },
+  "dump": "a3d445ace78c59ac24324b5e8a099dcfcb65beb398a6ea5aa78e8d3447ad0207",
+  "sourceDigest": "0599d715ff9aa39b964aaf6afc1cf19b87f7e08171aafdb03578fade3f6feec4",
+  "files": {
+    "train": "10e0cf9ef3b4bf6b19f92f0306cf4e623a34955ebd5e9e37d3fd7293dcd459f1",
+    "val-seen-leaders": "de1d36eb8baa335fee955498f0fb4384b531b595c9b99952c9784264b7270dc2",
+    "val-unseen-cards": "e87d08e8bd2a935cf32892985d4ee339683678c422016945e4b8745b6f3fc87e",
+    "test-unseen-decks": "4993dbbe129e79ec48181ac0a7a9fa0b547462cffbd0807d26fa1045bb574c45",
+    "test-unseen-leaders": "0007aba78d5760bc38311828d645bc461465a63381a91fd9479672325fa2128f",
+    "test-unseen-cards": "bd9c71b3794c7c2f96dc28ab4f69c72b02fa5f10c3f23bc171249c3951d5367a"
+  }
+}

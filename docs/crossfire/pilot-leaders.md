@@ -45,7 +45,9 @@ role and pending deployment/damage choices.
 Boba's leader face observes actual non-combat damage by his controller. One
 simultaneous damage event creates one trigger for that observer. Zero or wholly
 prevented damage, combat damage and game-rule fatigue do not qualify. Indirect
-and On Attack ability damage do qualify. The trigger optionally pays exhaustion,
+and On Attack ability damage do qualify. (By contrast, from runtime `1.6.1`,
+Cham Syndulla's `retaliate` trigger observes non-combat damage dealt *to* each
+friendly unit or base, including empty-deck fatigue damage.) The trigger optionally pays exhaustion,
 then chooses either player for one indirect damage. Exhaustion prevents repeated
 payment from Boba's own subsequent indirect damage. Observers are captured in
 their active role at the damage event; flipping to the leader face later cannot

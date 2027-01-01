@@ -27,6 +27,7 @@
     "patreon:sync": "bun scripts/patreon/sync.ts",
     "play:browser:editors": "RICH_TEXT_EDITOR_TEST=1 bun --env-file=.env --env-file=.env.worktree frontend/tests/rich-text-editor.browser.ts",
     "play:check": "bun run --cwd play check",
+    "play:bot:eval": "bun --no-env-file play/bot/eval/cli.ts",
     "play:demo": "bun run --cwd play demo",
     "play:archive": "bun run --cwd play archive",
     "play:archive:verify": "bun run --cwd play archive:verify",
@@ -64,6 +65,7 @@
     "@types/chrome": "^0.3.10",
     "auth": "1.7.7",
     "drizzle-kit": "^0.31.6",
+    "onnxruntime-node": "1.23.2",
     "prettier": "^3.4.2",
     "@typescript/native-preview": "^7.0.0-dev.20260216.1"
   },

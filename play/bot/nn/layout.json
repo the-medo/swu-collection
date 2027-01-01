@@ -1,0 +1,10 @@
+{
+  "version": "seat-v3",
+  "cardSchema": "crossfire-ast-v1",
+  "live": 64,
+  "ast": 208,
+  "text": 64,
+  "action": 64,
+  "contexts": 4,
+  "relations": 256
+}

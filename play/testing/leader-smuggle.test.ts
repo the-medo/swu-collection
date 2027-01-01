@@ -417,3 +417,54 @@ test('The browser receives distinct paid costs and a public grant source for Tec
   expect(choices.map(o => o.smuggle!.cost)).toEqual([3, 4]);
   expect(choices[1]!.smuggle!.grantedBy!.cardId).toBe('tech--source-of-insight');
 });
+
+for (const deployed of [false, true])
+  test(`Lando Smuggling a duplicate unique resolves uniqueness before defeating a resource (${deployed})`, () => {
+    const cassian = 'cassian-andor--rebellions-are-built-on-hope';
+    const p = setup(cassian, lando, deployed);
+    p.players[0].ground = [{ card: cassian, ref: 'existing' }];
+    const g = scenario(p);
+    let s = activate(g.state, deployed ? 'smuggle' : 'leader-action');
+    const playInput = choose(
+      s,
+      i => i.kind === 'play' && i.card === g.refs.smuggled && !!i.smuggle,
+    );
+    resume(s, playInput);
+    s = advance(s, playInput).state;
+    expect(s.execution.decision?.kind).toBe('unique');
+    const keepInput = choose(s, i => i.kind === 'keep-unique' && i.card === g.refs.smuggled);
+    resume(s, keepInput);
+    s = advance(s, keepInput).state;
+    expect(s.cards[g.refs.existing!]!.zone).toBe('discard');
+    expect(s.cards[g.refs.smuggled!]!.zone).toBe('ground');
+    expect(s.execution.decision?.kind).toBe('effect');
+    const defeatResource = s.players.alice!.resources[0]!;
+    s = step(s, 'accept-effect', [defeatResource]);
+    expect(s.cards[defeatResource]!.zone).toBe('discard');
+    expect(s.execution.decision?.kind).toBe('action');
+    expect(s.execution.decision?.playerId).toBe('bob');
+  });
+
+test('Admiral Ozzel playing a duplicate unique Imperial resolves uniqueness before opponent ready', () => {
+  const p = board(ids.leader);
+  p.players[0].ground = [
+    { card: 'admiral-ozzel--overconfident', ref: 'ozzel' },
+    { card: 'general-veers--blizzard-force-commander', ref: 'existing' },
+  ];
+  p.players[0].hand = [{ card: 'general-veers--blizzard-force-commander', ref: 'played' }];
+  p.players[1].ground = [{ card: ids.marine, exhausted: true, ref: 'enemy' }];
+  const g = scenario(p);
+  let s = step(g.state, i => i.kind === 'use-ability' && i.card === g.refs.ozzel);
+  s = step(s, i => i.kind === 'play' && i.card === g.refs.played);
+  expect(s.execution.decision?.kind).toBe('unique');
+  expect(s.execution.decision?.playerId).toBe('alice');
+  s = step(s, i => i.kind === 'keep-unique' && i.card === g.refs.played);
+  expect(s.cards[g.refs.existing!]!.zone).toBe('discard');
+  expect(s.cards[g.refs.played!]!.zone).toBe('ground');
+  expect(s.cards[g.refs.played!]!.exhausted).toBe(false);
+  expect(s.execution.decision?.kind).toBe('effect');
+  expect(s.execution.decision?.playerId).toBe('bob');
+  s = target(s, g.refs.enemy!);
+  expect(s.cards[g.refs.enemy!]!.exhausted).toBe(false);
+  expect(s.execution.decision?.kind).toBe('action');
+});

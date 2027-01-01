@@ -164,6 +164,7 @@ export function captureTriggers(
   context?: Pick<EffectContext, 'bindings' | 'groups' | 'values' | 'names'> & {
     origins?: readonly AbilityOrigin[];
     silent?: boolean;
+    filter?: (ability: TriggerDefinition) => boolean;
   },
 ) {
   const collected: Trigger[] = [];
@@ -171,6 +172,7 @@ export function captureTriggers(
     const origins = context?.origins ?? readAbilityOrigins(state, source);
     for (const ability of triggerDefinitions(state, source, origins)) {
       if (ability.timing !== timing) continue;
+      if (context?.filter && !context.filter(ability)) continue;
       if (
         ability.condition &&
         !conditionMatches(state, source.controller, ability.condition, {
