@@ -19,7 +19,7 @@ if (
 )
   throw new Error('Development origin required');
 const sql = postgres(url, { max: 2, onnotice: () => {} }),
-  browser = await chromium.launch();
+  browser = await chromium.launch({ args: ['--disable-http2'] });
 const id = `crossfire-access-browser-${randomUUID()}`,
   token = randomUUID(),
   sessionId = randomUUID();
@@ -29,6 +29,8 @@ try {
   const context = await browser.newContext({ viewport: { width: 1450, height: 1000 } });
   const anonymous = await browser.newContext();
   for (const target of [context, anonymous]) {
+    // Keep repeated Vite module loads within Chromium's request limit, as in home-smoke.
+    await target.route('**/src/**', route => route.continue());
     await target.route('https://cdn.amplitude.com/**', route =>
       route.fulfill({ contentType: 'text/javascript', body: 'window.amplitude = { init() {} };' }),
     );
@@ -88,6 +90,9 @@ try {
       await expect(page.getByRole('heading', { name: 'Crossfire access required' })).toBeVisible({
         timeout: 20000,
       });
+      const home = page.getByRole('link', { name: 'Return home', exact: true });
+      await expect(home).toBeVisible();
+      await expect(home).toHaveAttribute('href', '/');
       await expect(page.locator('a[href="/crossfire"]')).toHaveCount(0);
     }
     expect((await context.request.get(`${origin}/api/crossfire/history`)).status()).toBe(403);
@@ -103,11 +108,11 @@ try {
   for (const role of ['user,crossfire', 'admin,crossfire', 'moderator,crossfire']) {
     await sql`UPDATE "user" SET role=${role} WHERE id=${id}`;
     await page.goto(`${origin}/crossfire`);
-    await expect(page.getByRole('heading', { name: 'Choose your deck' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Choose your deck' })).toBeVisible();
     await expect(page.locator('a[href="/crossfire"]')).toBeVisible();
     expect((await context.request.get(`${origin}/api/crossfire/invitations`)).status()).toBe(200);
     await page.reload();
-    await expect(page.getByRole('heading', { name: 'Choose your deck' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Choose your deck' })).toBeVisible();
   }
   await sql`UPDATE "user" SET role='moderator' WHERE id=${id}`;
   // The invitation heartbeat refetches the session and unmounts the protected subtree.

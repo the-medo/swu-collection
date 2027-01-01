@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 export const crossfireDeckBrowserQuery = z
   .strictObject({
-    source: z.enum(['recent', 'mine', 'public']),
+    source: z.enum(['recent', 'mine', 'favorites', 'public']),
     search: z.string().trim().max(120).default(''),
     folderId: z.union([z.guid(), z.literal('unfiled')]).optional(),
     cursor: z
@@ -25,6 +25,7 @@ export type CrossfireDeckSummary = {
   leaderId: string | null;
   baseId: string | null;
   author: string;
+  isFavorite: boolean;
 };
 export type CrossfireDeckPage = {
   data: CrossfireDeckSummary[];

@@ -21,15 +21,24 @@ if (
 )
   throw new Error('Refusing non-development origin');
 const sql = postgres(url, { max: 3 });
-const browser = await chromium.launch();
+const browser = await chromium.launch({ args: ['--disable-http2'] });
+// A warm Chromium cache can exhaust the network request limit when reloading
+// the Vite module graph. Pass the original source requests through Playwright.
+async function newContext(options?: Parameters<typeof browser.newContext>[0]) {
+  const context = await browser.newContext(options);
+  await context.route('**/src/**', route => route.continue());
+  return context;
+}
 const prefix = `crossfire-home-${randomUUID()}`;
 const users = ['Alex', 'Nova', 'Kai', 'Tess'].map(name => ({
   name,
+  displayName: `${name}-${prefix.slice(-6)}`,
   userId: `${prefix}-${name}`,
   sessionId: `${prefix}-${name}-session`,
   token: randomUUID(),
 }));
 const [host, guest] = users;
+const kai = users[2]!.displayName;
 const decks: string[] = [];
 const teamId = randomUUID();
 const catalog = await Bun.file(
@@ -40,7 +49,7 @@ const screenshots = '.swubase/crossfire-home';
 const captured: string[] = [];
 const { mkdir, copyFile, writeFile } = await import('node:fs/promises');
 await mkdir(screenshots, { recursive: true });
-const context = await browser.newContext({ viewport: { width: 1600, height: 1050 } });
+const context = await newContext({ viewport: { width: 1600, height: 1050 } });
 const page = await context.newPage();
 const hostBoard = new BoardDriver(page);
 page.setDefaultTimeout(15_000);
@@ -88,9 +97,9 @@ async function shot(name: string, target = page) {
   await target.evaluate(async () => {
     await document.fonts.ready;
     await Promise.all(
-      Array.from(document.querySelectorAll<HTMLImageElement>('.cf-home img')).map(img =>
-        img.decode().catch(() => {}),
-      ),
+      Array.from(
+        document.querySelectorAll<HTMLImageElement>('.cf-home img, .cf-deck-picker img'),
+      ).map(img => img.decode().catch(() => {})),
     );
   });
   await target.screenshot({
@@ -102,7 +111,7 @@ async function shot(name: string, target = page) {
 }
 try {
   for (const user of users) {
-    await sql`INSERT INTO "user" (id,name,email,email_verified,created_at,updated_at,display_name,currency, role) VALUES (${user.userId},${user.name + ' private account name'},${user.userId + '@invalid.local'},false,now(),now(),${user.name},'USD', 'crossfire')`;
+    await sql`INSERT INTO "user" (id,name,email,email_verified,created_at,updated_at,display_name,currency, role) VALUES (${user.userId},${user.name + ' private account name'},${user.userId + '@invalid.local'},false,now(),now(),${user.displayName},'USD', 'crossfire')`;
     await sql`INSERT INTO session (id,token,expires_at,user_id,created_at,updated_at) VALUES (${user.sessionId},${user.token},now()+interval '1 hour',${user.userId},now(),now())`;
   }
   await sql`INSERT INTO team (id, name) VALUES (${teamId}, 'Crossfire test team')`;
@@ -124,8 +133,27 @@ try {
   );
   await addDeck('Public explorer ' + prefix, guest!.userId, 1);
   const unlisted = await addDeck('Shared tactics ' + prefix, guest!.userId, 2);
-  for (let i = 0; i < 22; i++)
+  const folder = randomUUID(),
+    league = randomUUID(),
+    testing = randomUUID();
+  await sql`INSERT INTO deck_folder (id,user_id,name,parent_id,position) VALUES
+    (${folder},${host!.userId},'Competitive',null,0),
+    (${league},${host!.userId},'Weekly league',${folder},0),
+    (${testing},${host!.userId},'Playtesting',null,1)`;
+  const featured = [main, sabine];
+  for (const [name, leader, base] of [
+    ['Vader Control', 'darth-vader--dark-lord-of-the-sith', 'dagobah-swamp'],
+    ['Han • Never tell me the odds', 'han-solo--audacious-smuggler', 'echo-base'],
+    ['Droid Swarm', 'general-grievous--general-of-the-droid-armies', 'droid-manufactory'],
+    ['Boba Fett • Bounty hunters', 'boba-fett--collecting-the-bounty', 'energy-conversion-lab'],
+  ] as const)
+    featured.push(await addDeck(name, host!.userId, 0, leader, base));
+  for (const id of featured)
+    await sql`INSERT INTO deck_folder_deck (deck_id, folder_id) VALUES (${id},${folder})`;
+  await sql`INSERT INTO user_deck_favorite (user_id,deck_id) VALUES (${host!.userId},${sabine}),(${host!.userId},${featured[3]!})`;
+  for (let i = 0; i < 18; i++)
     await addDeck(`Training ${String(i + 1).padStart(2, '0')}`, host!.userId);
+  await sql`INSERT INTO deck_folder_deck (deck_id,folder_id) VALUES (${decks.at(-1)!},${league}),(${decks.at(-2)!},${testing})`;
   const unsupported = await addDeck('Missing leader', host!.userId, 0, 'not-a-real-leader');
   await sql`INSERT INTO deck_card(deck_id,card_id,board,quantity) VALUES (${unsupported},'another-unknown-card',1,2),(${unsupported},'command-center',1,1)`;
   const oldDeck = await addDeck('Older deck, recently edited', users[2]!.userId);
@@ -152,7 +180,7 @@ try {
   await sql`INSERT INTO play.practice_requests(id,source_game_id,requester_id,opponent_id,position,branch,label,game_id,lobby_id,expires_at)
     VALUES (${randomUUID()},${gameId},${host!.userId},${guest!.userId},${position},${branch},'Try another opening',${'practice-' + randomUUID()},${randomUUID()},now()+interval '1 hour')`;
   await sql`INSERT INTO play.problem_reports(id,user_id,game_id,position,branch,label,description,status)
-    VALUES (${randomUUID()},${host!.userId},${gameId},${position},${branch},'Attack target highlight','Synthetic screenshot fixture for an earlier targeting issue.','open')`;
+    VALUES (${randomUUID()},${host!.userId},${gameId},${position},${branch},'Attack target highlight','The attack preview highlighted a different target from the one I selected.','open')`;
   const signed = (
     await serializeSignedCookie(cookieName, host!.token, process.env.BETTER_AUTH_SECRET!)
   ).split(';')[0]!;
@@ -172,7 +200,9 @@ try {
     'Ahsoka • A little unconventional',
   );
   await expect(
-    page.getByRole('link', { name: 'Return to game against Nova', exact: true }).first(),
+    page
+      .getByRole('link', { name: `Return to game against ${guest!.displayName}`, exact: true })
+      .first(),
   ).toHaveAttribute('href', '/crossfire/' + lobby.id);
   const expectArtwork = async (row: ReturnType<typeof page.locator>) => {
     await expect(
@@ -191,11 +221,57 @@ try {
   await expectArtwork(page.locator('.cf-running-list'));
   await expectArtwork(page.locator('.cf-recent-game-card').first());
   const selectDeck = (name: string) =>
-    page.getByRole('button', { name: `Select deck: ${name}`, exact: true });
-  const launch = page.getByRole('button', { name: 'Create invitation', exact: true });
+    page
+      .locator('[data-deck-picker]')
+      .getByRole('button', { name: `Select deck: ${name}`, exact: true });
+  const launch = page.getByRole('button', { name: 'Create invite link', exact: true });
   const search = page.getByRole('searchbox', { name: 'Search decks or paste a deck link' });
   await expect(page.getByRole('heading', { name: 'Crossfire', exact: true })).toBeVisible();
   await expect(launch).toBeEnabled();
+  const pickerButton = page.getByRole('button', { name: 'Choose your deck', exact: true });
+  const confirmDeck = page.getByRole('button', { name: 'Select deck', exact: true });
+  const settings = page.getByRole('button', { name: 'Game settings', exact: true });
+  const done = page.getByRole('button', { name: 'Done', exact: true });
+  const bookmarks = page.getByRole('button', { name: 'Bookmarks', exact: true });
+  await expect(pickerButton).toHaveAccessibleDescription(/Ahsoka.*Command Center/);
+  await expect(page.locator('.cf-card-stack img')).toHaveCount(2);
+  await expect(page.locator('.cf-swubot image')).toHaveAttribute('href', /chopper-sec147/);
+  const artwork = page.locator('.cf-recent-game-card').first().locator('.leader-base-artwork');
+  const left = (await artwork.first().boundingBox())!,
+    right = (await artwork.last().boundingBox())!;
+  expect(right.x - left.x - left.width).toBeGreaterThan(8);
+  await shot('matchup');
+  await page.getByRole('button', { name: /Play SWUBOT/ }).click();
+  await expect(page.getByRole('button', { name: 'Start practice' })).toBeDisabled();
+  await expect(page.getByRole('dialog')).toContainText('Solo practice is coming soon');
+  const folderButton = page.getByRole('button', { name: 'Competitive', exact: true });
+  await folderButton.click();
+  await selectDeck('Vader Control').click();
+  await expect(page.locator('.cf-linked-deck')).toContainText('Vader Control');
+  await shot('swubot-preview');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: /Invitations/ }).click();
+  await expect(page.getByRole('dialog')).toContainText('Try another opening');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Choose teammate' }).click();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: `Select teammate ${guest!.displayName}` })
+    .click();
+  await expect(page.getByRole('button', { name: `Invite ${guest!.displayName}` })).toBeEnabled();
+  await page.getByRole('button', { name: 'Clear selected teammate' }).click();
+  await pickerButton.click();
+  const myDeck = 'Ahsoka • A little unconventional';
+  await page.getByRole('button', { name: `Favorite ${myDeck}`, exact: true }).click();
+  const unfavorite = page.getByRole('button', { name: `Unfavorite ${myDeck}`, exact: true });
+  await expect(unfavorite).toBeVisible();
+  await page.getByRole('tab', { name: 'Favorites', exact: true }).click();
+  await expect(selectDeck(myDeck)).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Show list' }).click();
+  await expect(page.locator('[data-deck-picker] .cf-card-stack')).toHaveCount(0);
+  await unfavorite.click();
+  await expect(selectDeck(myDeck)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Show gallery' }).click();
   // The shared picker supports folders, search and preview without changing the selected deck.
   await page.getByRole('tab', { name: 'Your decks', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Unfiled decks', exact: true })).toBeVisible();
@@ -207,6 +283,7 @@ try {
     await page.setViewportSize({ width, height: 1050 });
     const picker = page.locator('.cf-deck-picker');
     const list = picker.getByRole('tabpanel');
+    expect(await picker.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     expect((await picker.boundingBox())!.height).toBeLessThanOrEqual(600);
     expect(await list.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true);
     await list.evaluate(element => {
@@ -216,6 +293,15 @@ try {
     await expect(choices.last()).toBeInViewport();
   }
   await page.setViewportSize({ width: 1600, height: 1050 });
+  await page.getByRole('button', { name: 'Weekly league' }).click();
+  await expect(choices).toHaveCount(1);
+  await page.getByRole('button', { name: 'Collapse Competitive' }).click();
+  await expect(page.getByRole('button', { name: 'Weekly league' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Expand Competitive' }).click();
+  await folderButton.click();
+  await expect(choices).toHaveCount(6);
+  await expect(page.getByText('Deck unfavorited', { exact: true })).toBeHidden({ timeout: 15000 });
+  await shot('deck-picker');
   await search.fill('Sabine');
   await page
     .getByRole('button', { name: 'View decklist: Sabine • Fast company', exact: true })
@@ -226,12 +312,21 @@ try {
   await expect(page.locator('.cf-selected-deck strong')).toHaveText(
     'Ahsoka • A little unconventional',
   );
-  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await page
+    .getByRole('dialog', { name: 'Decklist' })
+    .getByRole('button', { name: 'Close', exact: true })
+    .click();
   await expect(
     page.getByRole('button', { name: 'View decklist: Sabine • Fast company', exact: true }),
   ).toBeFocused();
   await selectDeck('Sabine • Fast company').click();
+  await expect(page.locator('.cf-selected-deck strong')).toHaveText(
+    'Ahsoka • A little unconventional',
+  );
+  await confirmDeck.click();
+  await expect(pickerButton).toBeFocused();
   await expect(page.locator('.cf-selected-deck strong')).toHaveText('Sabine • Fast company');
+  await pickerButton.click();
   await page.getByRole('tab', { name: 'Public decks', exact: true }).click();
   await search.fill(prefix);
   await expect(selectDeck('Public explorer ' + prefix)).toBeVisible();
@@ -249,6 +344,8 @@ try {
     'https://swubase.com/decks/' + unlisted + '?source=' + 'x'.repeat(200),
   );
   await expect(search).toHaveValue('');
+  await expect(page.locator('.cf-linked-deck')).toContainText('Shared tactics ' + prefix);
+  await confirmDeck.click();
   await expect(page.locator('.cf-selected-deck strong')).toHaveText('Shared tactics ' + prefix);
   await expect(launch).toBeEnabled();
 
@@ -258,10 +355,16 @@ try {
   await shot('deck-detail-play');
   await play.click();
   await expect(page.locator('.cf-selected-deck strong')).toHaveText('Sabine • Fast company');
-  await expect(page.locator('.cf-linked-deck')).toContainText('Sabine • Fast company');
+
   await page.reload();
   await expect(page.locator('.cf-selected-deck strong')).toHaveText('Sabine • Fast company');
   await shot('linked-deck');
+  await pickerButton.click();
+  await expect(page.locator('.cf-linked-deck')).toContainText('Sabine • Fast company');
+  await selectDeck('Ahsoka • A little unconventional').click();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.cf-selected-deck strong')).toHaveText('Sabine • Fast company');
+  await pickerButton.click();
   await page.getByRole('tab', { name: 'Your decks', exact: true }).click();
   await expect(choices).toHaveCount(20);
   for (const width of [390, 320]) {
@@ -295,7 +398,7 @@ try {
   await expect(launch).toBeEnabled();
 
   for (const user of users.slice(2)) {
-    const other = await browser.newContext();
+    const other = await newContext();
     const signed = (
       await serializeSignedCookie(cookieName, user.token, process.env.BETTER_AUTH_SECRET!)
     ).split(';')[0]!;
@@ -322,7 +425,7 @@ try {
       expect((await requested.json()).data[0].id).toBe(newDeck);
     } else
       await expect(
-        otherPage.getByRole('button', { name: 'Create invitation', exact: true }),
+        otherPage.getByRole('button', { name: 'Create invite link', exact: true }),
       ).toBeDisabled();
     await other.close();
   }
@@ -331,16 +434,19 @@ try {
   const one = page.getByRole('radio', { name: 'Best of 1', exact: true });
   const three = page.getByRole('radio', { name: 'Best of 3', exact: true });
   await expect(three).toBeChecked();
+  await settings.click();
   await expect(
     page.getByRole('checkbox', { name: 'Play with open hands', exact: true }),
   ).toHaveCount(0);
   await expect(
     page.getByRole('checkbox', { name: 'Let spectators see both hands', exact: true }),
   ).toBeChecked();
+  await done.click();
   await one.focus();
   await page.keyboard.down('ArrowRight');
   await expect(three).toBeChecked();
   await page.keyboard.up('ArrowRight');
+  await settings.click();
   await page.getByRole('checkbox', { name: 'Let spectators see both hands', exact: true }).check();
   await page
     .getByRole('checkbox', { name: 'Allow spectators (only with invitation link)', exact: true })
@@ -349,6 +455,7 @@ try {
     page.getByRole('checkbox', { name: 'Let spectators see both hands', exact: true }),
   ).toBeDisabled();
   await expect(page.locator('.cf-format-description')).toContainText('Sideboarding');
+  await done.click();
   for (const dark of [false, true]) {
     await theme(dark);
     for (const width of [1600, 1024, 740, 390, 320]) {
@@ -356,11 +463,10 @@ try {
       await expect(launch).toBeEnabled();
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
       expect(overflow).toBe(false);
-      for (const control of [
-        page.locator('.cf-deck-picker'),
-        launch,
-        page.getByRole('tab', { name: 'Bookmarks', exact: true }),
-      ]) {
+      expect(
+        await page.locator('.cf-running-list').evaluate(el => el.scrollWidth <= el.clientWidth),
+      ).toBe(true);
+      for (const control of [pickerButton, launch, bookmarks, settings]) {
         await control.scrollIntoViewIfNeeded();
         await expect(control).toBeInViewport();
       }
@@ -369,12 +475,14 @@ try {
           .getByRole('heading', { name: 'Crossfire', exact: true })
           .scrollIntoViewIfNeeded();
         await shot(`${width === 1600 ? 'desktop' : 'mobile'}-${dark ? 'dark' : 'light'}`);
-        await launch.scrollIntoViewIfNeeded();
+        await settings.click();
         await shot(`${width === 1600 ? 'desktop' : 'mobile'}-settings-${dark ? 'dark' : 'light'}`);
+        await done.click();
       }
     }
   }
   await page.setViewportSize({ width: 1600, height: 1050 });
+  await bookmarks.click();
   for (const tab of ['Bookmarks', 'Bug reports']) {
     await page.getByRole('tab', { name: tab, exact: true }).click();
     await expect(page.locator('.cf-saved-activity article')).toBeVisible();
@@ -386,7 +494,9 @@ try {
     expect(await report.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
     const title = await report.getByText('Attack target highlight', { exact: true }).boundingBox();
     const description = await report
-      .getByText('Synthetic screenshot fixture for an earlier targeting issue.', { exact: true })
+      .getByText('The attack preview highlighted a different target from the one I selected.', {
+        exact: true,
+      })
       .boundingBox();
     const link = await report.getByRole('link', { name: 'Open report', exact: true }).boundingBox();
     expect(description!.y).toBeGreaterThanOrEqual(title!.y + title!.height);
@@ -395,8 +505,10 @@ try {
   await page.setViewportSize({ width: 1600, height: 1050 });
   await shot('activity');
   await page.getByRole('tab', { name: 'Bookmarks', exact: true }).click();
-
-  const touch = await browser.newContext({
+  await expect(page.locator('.cf-saved-activity article')).toBeVisible();
+  await shot('activity-bookmarks', page);
+  await page.keyboard.press('Escape');
+  const touch = await newContext({
     viewport: { width: 390, height: 844 },
     isMobile: true,
     hasTouch: true,
@@ -411,6 +523,7 @@ try {
   await expect(touchPage.getByRole('radio', { name: 'Best of 3', exact: true })).toBeChecked();
   await touchPage.getByText('Best of 1', { exact: true }).tap();
   await expect(touchPage.getByRole('radio', { name: 'Best of 1', exact: true })).toBeChecked();
+  await touchPage.getByRole('button', { name: 'Choose your deck' }).tap();
   await touchPage.getByRole('tab', { name: 'Your decks', exact: true }).tap();
   await expect(
     touchPage.locator('[data-deck-picker]').getByRole('button', { name: /^Select deck:/ }),
@@ -420,13 +533,23 @@ try {
     'aria-selected',
     'true',
   );
+  const folderSelect = touchPage.getByRole('combobox', { name: 'Deck folder' });
+  await expect(folderSelect).toHaveValue('');
+  await folderSelect.selectOption('mine');
+  const mine = touchPage.getByRole('tab', { name: 'Your decks', exact: true });
+  await expect(mine).toHaveAttribute('aria-selected', 'true');
+  await mine.press('ArrowRight');
+  await expect(touchPage.getByRole('tab', { name: 'Favorites', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
   await touch.close();
   await page.setViewportSize({ width: 1600, height: 1050 });
   // Browser submission still goes through ordinary lobby admission with the selected policy.
   const sent = page.waitForRequest(
     r => r.method() === 'POST' && new URL(r.url()).pathname === '/api/crossfire/lobbies',
   );
-  await page.getByRole('button', { name: 'Create invitation', exact: true }).click();
+  await page.getByRole('button', { name: 'Create invite link', exact: true }).click();
   const body = (await sent).postDataJSON();
   expect(body).toEqual({
     deckId: main,
@@ -439,7 +562,7 @@ try {
   ).toBeVisible();
 
   // Real site-wide sockets, two accounts and a second recipient tab. No Discord calls.
-  const guestContext = await browser.newContext({ viewport: { width: 1600, height: 1050 } });
+  const guestContext = await newContext({ viewport: { width: 1600, height: 1050 } });
   const guestCookie = (
     await serializeSignedCookie(cookieName, guest!.token, process.env.BETTER_AUTH_SECRET!)
   ).split(';')[0]!;
@@ -505,17 +628,21 @@ try {
     .getByRole('button', { name: 'Cancel invitation', exact: true })
     .click();
   await page.goto(origin + '/crossfire?cfDeck=' + main);
+  await settings.click();
   await expect(
     page.getByRole('checkbox', { name: 'Show my leader before game', exact: true }),
   ).toBeChecked();
+  await done.click();
   await page.getByText('Best of 3', { exact: true }).click();
   await expect(page.getByRole('radio', { name: 'Best of 3', exact: true })).toBeChecked();
-  const teammateSection = page.getByRole('region', { name: 'Invitations and teammates' });
+  const teammateSection = page.getByRole('region', { name: 'Teammates', exact: true });
   await expect(teammateSection).toContainText('Nova');
   await expect(teammateSection).not.toContainText('private account name');
-  const teammateButton = page.getByRole('button', { name: 'Select teammate Nova', exact: true });
-  const otherTeammate = page.getByRole('button', { name: 'Select teammate Kai', exact: true });
-  await expect(teammateButton).toHaveText('Nova');
+  const teammateButton = page.getByRole('button', {
+    name: `Select teammate ${guest!.displayName} ·`,
+  });
+  const otherTeammate = page.getByRole('button', { name: `Select teammate ${kai} ·` });
+  await expect(teammateButton).toContainText('Nova');
   await expect(teammateButton).toHaveAttribute('aria-pressed', 'false');
   await teammateSection.getByRole('button', { name: 'Info', exact: true }).click();
   await expect(page.getByText(/Nothing is sent until you confirm/)).toBeVisible();
@@ -524,27 +651,37 @@ try {
     await sql`SELECT id FROM play.lobbies WHERE creator_user_id = ${host!.userId}`;
   // Drafting works before deck readiness too: an invalid linked deck cannot accidentally be sent.
   const deckSearch = page.getByRole('searchbox', { name: 'Search decks or paste a deck link' });
+  await pickerButton.click();
   await deckSearch.fill(randomUUID());
+  await expect(page.locator('.cf-linked-deck')).toContainText('Deck unavailable');
+  await expect(confirmDeck).toBeDisabled();
+  await deckSearch.fill(unsupported);
+  await expect(page.locator('.cf-linked-deck')).toContainText('Missing leader');
+  await confirmDeck.click();
   await teammateButton.click();
   await expect(teammateButton).toBeFocused();
   await expect(teammateButton).toHaveAttribute('aria-pressed', 'true');
   await expect(teammateButton.locator('.cf-deck-row-check svg')).toHaveCount(1);
-  await expect(page.getByRole('heading', { name: 'Invite Nova', exact: true })).toHaveCount(0);
-  const sendInvitation = page.getByRole('button', { name: 'Send invitation to Nova', exact: true });
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const sendInvitation = page.getByRole('button', {
+    name: `Invite ${guest!.displayName}`,
+    exact: true,
+  });
   await expect(sendInvitation).toBeDisabled();
   await otherTeammate.click();
   await expect(otherTeammate).toHaveAttribute('aria-pressed', 'true');
   await expect(teammateButton).toHaveAttribute('aria-pressed', 'false');
-  await expect(
-    page.getByRole('button', { name: 'Send invitation to Kai', exact: true }),
-  ).toBeDisabled();
+  await expect(page.getByRole('button', { name: `Invite ${kai}`, exact: true })).toBeDisabled();
   await otherTeammate.click();
   await expect(otherTeammate).toHaveAttribute('aria-pressed', 'false');
-  await expect(page.getByRole('button', { name: 'Create invitation', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Create invite link', exact: true })).toBeVisible();
   await teammateButton.focus();
   await page.keyboard.press('Enter');
   // Change the deck AFTER choosing the teammate, then explicitly send the reviewed selection.
+  await pickerButton.click();
   await deckSearch.fill(main);
+  await expect(page.locator('.cf-linked-deck')).toContainText('Ahsoka');
+  await confirmDeck.click();
   await expect(sendInvitation).toBeEnabled();
   await page.getByRole('button', { name: 'Clear selected teammate', exact: true }).click();
   await expect(teammateButton).toHaveAttribute('aria-pressed', 'false');
@@ -585,7 +722,7 @@ try {
   await shot('host-waiting');
   await popup.getByRole('link', { name: 'Open invitation', exact: true }).click();
   await expect(
-    guestPage.getByRole('heading', { name: 'Choose your deck', exact: true }),
+    guestPage.getByRole('button', { name: 'Choose your deck', exact: true }),
   ).toBeVisible();
   await expect(
     guestPage.getByRole('checkbox', { name: 'Play with open hands', exact: true }),
@@ -595,37 +732,36 @@ try {
     exact: true,
   });
   await expect(invitationSettings).toContainText('Best of 3');
-  await expect(invitationSettings).toContainText(
-    'Spectators can join with the invitation link. They can see both hands.',
-  );
+  await expect(invitationSettings).toContainText('Spectators can see both hands.');
   await expect(guestPage.getByRole('radio')).toHaveCount(0);
   await expect(guestPage.getByRole('checkbox')).toHaveCount(0);
   await expect(guestPage.locator('.cf-lobby-banner')).toContainText(
-    'Alex invited you to Crossfire',
+    `${host!.displayName} invited you to Crossfire`,
   );
-  await expect(guestPage.locator('.cf-lobby-banner .leader-base-artwork')).toHaveAttribute(
-    'aria-label',
-    'Ahsoka Tano, Trust in the Force / Command Center',
-  );
+  await expect(guestPage.locator('.cf-lobby-banner .cf-card-stack img')).toHaveCount(2);
+  await expect(guestPage.locator('.cf-lobby-banner')).toContainText('Ahsoka Tano');
+  await expect(guestPage.locator('.cf-lobby-banner')).toContainText('Command Center');
   await expect(popup).toHaveCount(0);
-  await expect(guestPage.locator('.cf-home-aside')).toHaveCount(0);
-  const chooseStep = guestPage.locator('.cf-deck-picker-heading');
+  await expect(guestPage.locator('.cf-running-games')).toHaveCount(0);
+  await expect(guestPage.locator('.cf-teammates')).toHaveCount(0);
+  const chooseStep = guestPage.locator('.cf-lobby-banner .cf-seat').first();
   await expect(chooseStep).toHaveAttribute('aria-current', 'step');
   await expect(
     guestPage.getByRole('button', { name: 'Accept invitation and play', exact: true }),
   ).toBeDisabled();
-  await shot('invitation-choose-deck', guestPage);
   const guestDeckChoice = guestPage.getByRole('button', {
     name: 'Select deck: Vader • Imperial command',
     exact: true,
   });
+  await expect(guestDeckChoice).toBeVisible();
+  await shot('invitation-choose-deck', guestPage);
   await guestDeckChoice.focus();
   await guestPage.keyboard.press('Enter');
   await expect(
     guestPage.getByRole('button', { name: 'Accept invitation and play', exact: true }),
   ).toBeEnabled();
   await expect(chooseStep).not.toHaveAttribute('aria-current', 'step');
-  await expect(guestPage.locator('[aria-current="step"]')).toContainText('Review and play');
+  await expect(guestPage.locator('[aria-current="step"]')).toHaveAccessibleName('Review and play');
   await shot('accept-invitation', guestPage);
   const beforeAccept = otherFrames.length;
   await guestPage.getByRole('button', { name: 'Accept invitation and play', exact: true }).click();
@@ -688,7 +824,7 @@ try {
   expect(landscapeControl.y + landscapeControl.height).toBeLessThanOrEqual(390);
   await shot('hand-reveal-landscape');
   await page.setViewportSize({ width: 1600, height: 1050 });
-  const observerContext = await browser.newContext();
+  const observerContext = await newContext();
   const observerCookie = (
     await serializeSignedCookie(cookieName, users[2]!.token, process.env.BETTER_AUTH_SECRET!)
   ).split(';')[0]!;
@@ -712,16 +848,16 @@ try {
     observerPage.getByRole('checkbox', { name: 'Reveal my hand', exact: true }),
   ).toHaveCount(0);
   await expect(page.getByLabel('Spectator joined', { exact: true })).toContainText(
-    'Kai joined as a spectator.',
+    `${kai} joined as a spectator.`,
   );
   await expect(guestPage.getByLabel('Spectator joined', { exact: true })).toContainText(
-    'Kai joined as a spectator.',
+    `${kai} joined as a spectator.`,
   );
   await shot('spectator-joined');
   await observerPage.reload();
   await expect(page.getByLabel('Spectator joined', { exact: true })).toHaveCount(1);
   await observerContext.close();
-  const anonymous = await browser.newContext();
+  const anonymous = await newContext();
   const anonPage = await anonymous.newPage();
   const lobbyId = new URL(page.url()).pathname.split('/').at(-1)!;
   const anonymousTicket = await anonPage.request.post(
@@ -733,9 +869,11 @@ try {
 
   // Expire a hidden-leader invite in PostgreSQL while recipient tabs stay open.
   await page.goto(origin + '/crossfire?cfDeck=' + main);
+  await settings.click();
   await page.getByRole('checkbox', { name: 'Show my leader before game', exact: true }).uncheck();
-  await page.getByRole('button', { name: 'Select teammate Nova', exact: true }).click();
-  await page.getByRole('button', { name: 'Send invitation to Nova', exact: true }).click();
+  await done.click();
+  await page.getByRole('button', { name: `Select teammate ${guest!.displayName} ·` }).click();
+  await page.getByRole('button', { name: `Invite ${guest!.displayName}`, exact: true }).click();
   await expect(
     otherTab.getByRole('dialog', { name: 'Crossfire invitation', exact: true }),
   ).toBeVisible({ timeout: 5000 });
@@ -825,7 +963,7 @@ try {
     timeout: 45_000,
   });
   await page.getByRole('dialog').getByRole('button', { name: 'Leave game', exact: true }).click();
-  await page.getByRole('button', { name: 'Leave match', exact: true }).click();
+  await page.getByRole('button', { name: 'Forfeit entire match', exact: true }).click();
   await expect(
     page.getByRole('heading', { name: 'Your opponent won the match', exact: true }),
   ).toBeVisible();
@@ -867,6 +1005,15 @@ try {
   await expect(
     otherTab.locator(`.cf-running-games a[href="/crossfire/${homeLobby.id}"]`),
   ).toHaveCount(0);
+  const finishedRow = page
+    .locator('.cf-recent-game-card')
+    .filter({ has: page.getByLabel('Match score 0 to 1', { exact: true }) })
+    .first();
+  const score = finishedRow.getByLabel('Match score 0 to 1', { exact: true });
+  await expect(score).toBeVisible();
+  const scoreBox = (await score.boundingBox())!;
+  const firstLeader = (await finishedRow.locator('.leader-base-artwork').first().boundingBox())!;
+  expect(scoreBox.x + scoreBox.width).toBeLessThan(firstLeader.x);
   await shot('finished-games');
   await sql`UPDATE session SET expires_at = now() - interval '1 second' WHERE id = ${guest!.sessionId}`;
   const rejectedCode = await otherTab.evaluate(

@@ -3,7 +3,8 @@ import type { DeckData } from '../../../../types/Deck.ts';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api.ts';
 import { toast } from '@/hooks/use-toast.ts';
-import { useUser } from '@/hooks/useUser.ts';
+import { useSession } from '@/lib/auth-client.ts';
+import { crossfireKeys } from '@/api/crossfire/queryKeys.ts';
 import { ZDeckFavoriteRequest } from '../../../../types/ZDeck.ts';
 import { formatISO } from 'date-fns';
 import { deckKeys } from './queryKeys.ts';
@@ -13,7 +14,8 @@ import { deckKeys } from './queryKeys.ts';
  * @param deckId - The ID of the deck to favorite/unfavorite
  */
 export const usePostDeckFavorite = (deckId: string | undefined) => {
-  const user = useUser();
+  const { data: session } = useSession();
+  const user = session?.user;
   const queryClient = useQueryClient();
 
   return useMutation({
@@ -25,10 +27,13 @@ export const usePostDeckFavorite = (deckId: string | undefined) => {
         throw new Error('User must be logged in');
       }
 
-      const response = await api.deck[':id'].favorite.$post({
-        param: { id: deckId },
-        json: payload,
-      });
+      const response = await api.deck[':id'].favorite.$post(
+        {
+          param: { id: deckId },
+          json: payload,
+        },
+        { headers: { 'X-Swubase-Account': user.id } },
+      );
 
       if (!response.ok) {
         throw new Error(response.statusText);
@@ -59,6 +64,15 @@ export const usePostDeckFavorite = (deckId: string | undefined) => {
         title: `Deck ${action}`,
         description: `The deck has been ${action} successfully.`,
       });
+      // Keep the star disabled until the visible decks reflect the new state.
+      if (session && deckId) {
+        return Promise.all([
+          queryClient.invalidateQueries({ queryKey: crossfireKeys.decks(session.session.id) }),
+          queryClient.invalidateQueries({
+            queryKey: crossfireKeys.deck(session.session.id, deckId),
+          }),
+        ]);
+      }
     },
     onError: error => {
       toast({

@@ -394,6 +394,8 @@ try {
 
   await first.page.goto(`${origin}/crossfire`);
   const recent = first.page.getByRole('region', { name: 'Recent games', exact: true });
+  await expect(recent.locator('article')).toHaveCount(3);
+  await recent.getByRole('button', { name: 'View all', exact: true }).click();
   await expect(recent.locator('article')).toHaveCount(10);
   await recent.getByRole('button', { name: 'Load 10 more games', exact: true }).click();
   await expect(recent.locator('article')).toHaveCount(20);
@@ -411,15 +413,20 @@ try {
   await expect(recent.locator('article')).toHaveCount(20);
   await first.page.unroute('**/api/crossfire/history?cursor=*');
   await recent.getByRole('button', { name: 'Load 10 more games', exact: true }).click();
-  await expect(recent.locator('article')).toHaveCount(29);
+  // The completed two-game series shares one row while retaining both replays.
+  await expect(recent.locator('article')).toHaveCount(28);
   await expect(recent.getByRole('button', { name: 'Load 10 more games', exact: true })).toHaveCount(
     0,
   );
+  await expect(recent.locator('[aria-label="Match score 2 to 0"]')).toHaveCount(1);
+  await expect(recent.getByRole('link', { name: /^Replay game/ })).toHaveCount(2);
   const replayLinks = await recent
-    .getByRole('link', { name: 'Replay', exact: true })
+    .getByRole('link', { name: /^Replay( game \d+ · (Won|Lost|Draw))?$/ })
     .evaluateAll(links => links.map(link => link.getAttribute('href')));
   expect(new Set(replayLinks).size).toBe(29);
   await first.page.reload();
+  await expect(recent.locator('article')).toHaveCount(3);
+  await recent.getByRole('button', { name: 'View all', exact: true }).click();
   await expect(recent.locator('article')).toHaveCount(10);
   await first.page.evaluate(() => document.documentElement.classList.remove('dark'));
   await recent.screenshot({ path: '.swubase/crossfire-home/statistics-recent-games.png' });

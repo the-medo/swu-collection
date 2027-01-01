@@ -26,7 +26,7 @@ if (
 )
   throw new Error('Local browser origin required');
 const sql = postgres(url, { max: 3 }),
-  browser = await chromium.launch();
+  browser = await chromium.launch({ args: ['--disable-http2'] });
 const people = [0, 1, 2].map(n => ({
   userId: `battlefield-browser-${randomUUID()}-${n}`,
   sessionId: randomUUID(),
@@ -287,6 +287,7 @@ try {
   }).sessionToken.name;
   for (const p of people) {
     const context = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
+    await context.route('**/src/**', route => route.continue());
     const signed = (
       await serializeSignedCookie(cookieName, p.token, process.env.BETTER_AUTH_SECRET!)
     ).split(';')[0]!;
@@ -314,6 +315,8 @@ try {
     await page.getByText('Ready for Crossfire practice.', { exact: true }).waitFor();
   }
   const [a, b, c] = pages as [Page, Page, Page];
+  for (const page of [a, b, c])
+    await page.getByRole('button', { name: 'Game settings', exact: true }).click();
   assert(
     (await a.getByRole('combobox', { name: 'Your battlefield' }).inputValue()) === other,
     'Active battlefield was not the default',
@@ -328,11 +331,13 @@ try {
     'No battlefields should not show a chooser',
   );
   await shot(a, 'battlefield-selection');
+  for (const page of [a, b, c])
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
   const created = a.waitForResponse(
     response =>
       response.url().endsWith('/api/crossfire/lobbies') && response.request().method() === 'POST',
   );
-  await a.getByRole('button', { name: 'Create invitation', exact: true }).click();
+  await a.getByRole('button', { name: 'Create invite link', exact: true }).click();
   const response = await created;
   assert(response.ok(), 'Invitation failed');
   const lobbyId = (await response.json()).data.id;

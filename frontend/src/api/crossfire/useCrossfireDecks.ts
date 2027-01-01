@@ -12,7 +12,7 @@ export function useCrossfireDecks(
   folderId?: string,
 ) {
   return useInfiniteQuery({
-    queryKey: [...crossfireKeys.session(sessionId), 'decks', source, search, folderId],
+    queryKey: [...crossfireKeys.decks(sessionId), source, search, folderId],
     enabled,
     initialPageParam: undefined as string | undefined,
     queryFn: async ({ pageParam, signal }) => {
@@ -31,7 +31,7 @@ export function useCrossfireDecks(
 
 export function useCrossfireDeck(sessionId: string, deckId: string | undefined) {
   return useQuery({
-    queryKey: [...crossfireKeys.session(sessionId), 'deck', deckId],
+    queryKey: crossfireKeys.deck(sessionId, deckId),
     queryFn: deckId
       ? async ({ signal }) => {
           const response = await api.crossfire.decks[':deckId'].$get(

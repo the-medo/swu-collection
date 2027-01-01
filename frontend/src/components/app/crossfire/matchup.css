@@ -1,0 +1,434 @@
+/* Dagobah · Legends of the Force. The lobby art stays separate from player battlefields. */
+.cf-home {
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  min-width: 0;
+  min-height: 100%;
+  container-type: inline-size;
+  background: hsl(var(--background));
+}
+.dark .cf-home {
+  --background: 199 31% 6%;
+  --card: 196 23% 10%;
+  --border: 196 19% 18%;
+  --muted-foreground: 197 13% 70%;
+}
+.dark .cf-home .cf-home-content {
+  --primary: 150 70% 75%;
+  --workspace-border: #2a393e;
+}
+.cf-home::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: -1;
+  height: 545px;
+  background:
+    linear-gradient(transparent 62%, hsl(var(--background))),
+    linear-gradient(90deg, #020b166b, transparent 47%, #020b162f),
+    url('../../../assets/crossfire/dagobah.webp') center 26% / cover;
+}
+.cf-home .cf-home-content {
+  max-width: 1224px;
+  padding-top: 0;
+}
+.cf-mast,
+.cf-mast h1,
+.cf-match-bar,
+.cf-open-seat,
+.cf-swubot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.cf-mast {
+  min-height: 92px;
+  padding-top: 12px;
+  justify-content: space-between;
+  color: white;
+}
+.cf-mast h1 {
+  margin: 0;
+  font-size: clamp(30px, 4cqw, 44px);
+  font-weight: 700;
+  letter-spacing: -0.055em;
+  text-shadow: 0 2px 6px #0006;
+}
+.cf-mast .cf-mast-action {
+  border-color: #ffffff3b;
+  background: #0a161cc9;
+  color: white;
+}
+.cf-mast .cf-mast-action:hover {
+  background: #1b323c;
+}
+.cf-duel {
+  border: 1px solid #ffffff3b;
+  border-radius: 18px;
+  overflow: hidden;
+  box-shadow: 0 10px 24px #02090f1a;
+  background: linear-gradient(105deg, #06141ee0 1%, #06141e6b 44%, #05121b47 51%, #09121fbf 96%);
+}
+.cf-matchup {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  place-items: center;
+  gap: clamp(20px, 5cqw, 76px);
+  position: relative;
+  max-width: 1110px;
+  margin: auto;
+  padding: 26px;
+  color: white;
+  text-shadow: 0 1px 5px #000b;
+  --primary: 150 70% 75%;
+  --muted-foreground: 194 24% 83%;
+}
+.cf-matchup::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 50%;
+  width: 1px;
+  transform: skew(-12deg);
+  background: linear-gradient(transparent, #fff8, transparent);
+}
+.cf-versus {
+  font:
+    900 46px/1 Satoshi,
+    sans-serif;
+  letter-spacing: -0.07em;
+  transform: skew(-10deg);
+  color: #eafff6;
+  text-shadow:
+    0 0 25px #0e3738,
+    0 1px 5px #0007;
+}
+.cf-seat {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  width: min(100%, 356px);
+  min-width: 0;
+  gap: 11px;
+  text-align: center;
+}
+.cf-cap {
+  font:
+    700 11px/1.3 Satoshi,
+    sans-serif;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #c0dcd9;
+}
+.cf-seat.cf-selected-deck {
+  justify-items: center;
+}
+.cf-card-stack {
+  position: relative;
+  width: min(92%, 246px);
+  aspect-ratio: 1.7;
+  margin-top: 6px;
+}
+.cf-card-stack img {
+  position: absolute;
+  width: 70%;
+  top: 7%;
+  border-radius: 6%;
+  box-shadow:
+    0 2px 5px #0009,
+    0 0 0 1px #ffffff18;
+}
+.cf-card-stack [data-role='leader'] {
+  left: 1%;
+  transform: rotate(-6deg);
+  z-index: 1;
+}
+.cf-card-stack [data-role='base'] {
+  right: 1%;
+  transform: rotate(8deg);
+}
+.cf-card-stack img:only-child {
+  left: 15%;
+}
+.cf-open-seat {
+  flex-direction: column;
+  justify-content: center;
+  min-height: 143px;
+  width: 100%;
+  padding: 8px;
+  border: 1px dashed #cdecf380;
+  border-radius: 14px;
+  color: #f5fbfb;
+  background: #0b171c94;
+  font-size: 15px;
+  font-weight: 600;
+  backdrop-filter: blur(3px);
+}
+.cf-swubot {
+  min-width: 0;
+  min-height: 69px;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  overflow: hidden;
+  background:
+    repeating-linear-gradient(115deg, transparent 0 10px, #ffffff08 10px 11px),
+    linear-gradient(110deg, #16363ee6, #222b34f5);
+  border: 1px solid #ffffff24;
+  font-size: 14px;
+}
+.cf-chopper {
+  flex: none;
+  width: 82px;
+  align-self: flex-end;
+  margin: 0 0 -9px -5px;
+  filter: drop-shadow(0 3px 4px #0004);
+}
+.cf-open-seat:hover,
+.cf-swubot:hover {
+  border-color: #94ecc1;
+}
+.cf-matchup button:focus-visible {
+  outline: 2px solid #94ecc1;
+  outline-offset: 3px;
+}
+.cf-matchup button:disabled {
+  opacity: 0.7;
+  cursor: wait;
+}
+.cf-matchup .cf-deck-attention {
+  background: #422817;
+  color: #ffe2b1;
+}
+.cf-match-bar {
+  justify-content: center;
+  padding: 18px;
+}
+.cf-match-bar :is(.cf-match-length, .cf-create-invitation) {
+  width: min(42%, 282px);
+}
+.cf-duel form > [role='alert'] {
+  padding: 0 16px 16px;
+  text-align: center;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cf-card-stack,
+  .cf-chopper {
+    transition: transform 180ms;
+  }
+  .cf-selected-deck:hover .cf-card-stack,
+  .cf-swubot:hover .cf-chopper {
+    transform: translateY(-3px);
+  }
+}
+@container (max-width: 900px) {
+  .cf-matchup {
+    padding-inline: 16px;
+    gap: 16px;
+  }
+  .cf-swubot {
+    gap: 6px;
+    padding-inline: 7px;
+  }
+  .cf-chopper {
+    width: 62px;
+  }
+  .cf-swubot > svg:last-child {
+    display: none;
+  }
+}
+@container (max-width: 720px) {
+  .cf-mast {
+    min-height: 68px;
+    gap: 6px;
+  }
+  .cf-mast h1 {
+    gap: 8px;
+  }
+  .cf-mast .cf-mast-action {
+    padding-inline: 9px;
+  }
+  .cf-matchup {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    padding: 18px 12px;
+  }
+  .cf-matchup::before,
+  .cf-rival .cf-cap {
+    display: none;
+  }
+  .cf-versus {
+    font-size: 22px;
+  }
+  .cf-seat {
+    gap: 7px;
+  }
+  .cf-card-stack {
+    width: 158px;
+  }
+  .cf-rival {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .cf-open-seat,
+  .cf-swubot {
+    flex-direction: column;
+    justify-content: center;
+    min-height: 106px;
+    gap: 5px;
+    padding: 4px 2px;
+    font-size: 12px;
+  }
+  .cf-swubot small {
+    display: none;
+  }
+  .cf-swubot span:last-of-type {
+    margin: 0;
+  }
+  .cf-chopper {
+    align-self: center;
+    width: 58px;
+    margin: 0;
+  }
+  .cf-match-bar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 44px;
+    padding: 12px;
+    gap: 10px;
+  }
+  .cf-match-bar :is(.cf-match-length, .cf-create-invitation) {
+    width: 100%;
+  }
+  .cf-match-bar .cf-create-invitation {
+    grid-column: 1/-1;
+  }
+}
+
+.cf-deck-picker .cf-card-stack {
+  width: min(94%, 134px);
+  margin: 0;
+}
+.cf-library-dialog .cf-chopper {
+  width: 100%;
+  margin: 0;
+}
+.cf-library-nav {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  align-items: stretch;
+  width: 210px;
+  height: auto;
+  overflow: auto;
+  overscroll-behavior: contain;
+  gap: 3px;
+  padding: 14px 10px;
+  border-radius: 0;
+  border-right: 1px solid hsl(var(--border));
+  background: hsl(var(--background) / 0.6);
+}
+.cf-library {
+  border-top: 1px solid hsl(var(--border));
+}
+.cf-library-nav .cf-folder {
+  display: inline-flex;
+  align-items: center;
+  font-weight: 500;
+}
+.cf-library-nav :is([role='tab'], .cf-folder) {
+  flex: 1 0 auto;
+  min-width: 0;
+  max-height: 36px;
+  height: 36px;
+  justify-content: start;
+  padding: 0 10px;
+  gap: 9px;
+  font-size: 13px;
+  border-radius: 7px;
+  color: hsl(var(--foreground) / 0.83);
+}
+.cf-library-nav :is([role='tab'], .cf-folder) svg {
+  flex-shrink: 0;
+}
+.cf-library-nav .flex .cf-folder {
+  flex: 1;
+}
+.cf-library-nav :is([role='tab'], .cf-folder):hover {
+  background: hsl(var(--muted));
+}
+.cf-library-nav .cf-folder[aria-pressed='true'],
+.cf-library-nav [role='tab'][data-state='active'] {
+  color: hsl(var(--primary));
+  background: hsl(var(--primary) / 0.12);
+  box-shadow: inset 3px 0 hsl(var(--primary));
+  font-weight: 600;
+}
+@media (max-width: 767px) {
+  .cf-library-nav {
+    flex-direction: row;
+    width: 100%;
+    border: 0;
+    padding: 4px;
+  }
+  .cf-library-nav [role='tablist'] {
+    width: 100%;
+  }
+  .cf-library-nav [role='tab'] {
+    height: 36px;
+    flex: 1;
+    justify-content: center;
+    text-align: center;
+    padding: 0 3px;
+    font-size: 11px;
+    white-space: normal;
+    line-height: 1.15;
+  }
+  .cf-library-nav [role='tab'] svg {
+    display: none;
+  }
+}
+
+.cf-lobby-banner .cf-matchup {
+  padding-block: 22px;
+}
+.cf-lobby-banner .cf-card-stack {
+  width: min(90%, 220px);
+}
+.cf-lobby-banner .cf-selected-deck:hover .cf-card-stack {
+  border-color: #94ecc1;
+}
+.cf-lobby-banner .cf-deck-ready {
+  color: #94ecc1;
+}
+@container (max-width:720px) {
+  .cf-lobby-banner .cf-card-stack {
+    width: 128px;
+  }
+  .cf-lobby-banner .cf-seat {
+    gap: 5px;
+  }
+  .cf-lobby-banner .cf-matchup {
+    padding-block: 14px;
+  }
+}
+
+.dark :is(.cf-home-dialog, .cf-library-dialog) {
+  --background: 199 31% 6%;
+  --card: 196 23% 10%;
+  --border: 196 19% 21%;
+  --muted: 196 19% 16%;
+  --muted-foreground: 197 13% 70%;
+  --primary: 150 70% 75%;
+  --primary-foreground: 175 43% 11%;
+  --accent: 196 19% 20%;
+  --workspace-border: #2a393e;
+  --workspace-soft: #0c1416;
+}
+.cf-home-dialog .cf-report-row {
+  position: relative;
+}
+@media (min-width: 540px) {
+  .cf-home-dialog .cf-report-row > div:last-child > div > span:first-child {
+    position: absolute;
+    right: 16px;
+    top: 31px;
+  }
+}

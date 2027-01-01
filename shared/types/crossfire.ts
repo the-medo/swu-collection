@@ -1,4 +1,5 @@
 import type { CrossfireGameArtwork } from './crossfire-activity.ts';
+import type { CrossfireMatchStatistics } from './crossfire-statistics.ts';
 import type { BattlefieldScene } from './battlefield.ts';
 import { z } from 'zod';
 
@@ -83,6 +84,7 @@ export const crossfireHistoryQuery = z.strictObject({
     .optional(),
 });
 export type CrossfireHistoryGame = CrossfireGameArtwork & {
+  match?: CrossfireMatchStatistics & { id: string; gameNumber: number };
   practice?: boolean;
   lobbyId: string;
   gameId: string;

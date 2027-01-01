@@ -8,17 +8,32 @@ export const statisticsGameId = (gameId: string) => `crossfire:${gameId}`;
 export async function matchStatistics(tx: TransactionSql, matchId: string) {
   const [root] = await tx`SELECT best_of FROM play.lobbies WHERE id = ${matchId}`;
   if (!root) throw new Error('Missing statistics match');
-  const games = await tx`SELECT g.status, g.summary FROM play.match_games mg
+  const games = await tx<
+    MatchGameResult[]
+  >`SELECT g.status, g.summary #>> '{result,winner}' AS winner FROM play.match_games mg
     JOIN play.lobbies l ON l.id = mg.lobby_id JOIN play.games g ON g.id = l.game_id
     WHERE mg.match_id = ${matchId} ORDER BY mg.number`;
-  const [exit] = await tx`SELECT status, seat FROM play.match_exits WHERE match_id = ${matchId}`;
+  const [exit] = await tx<
+    { status: string; seat: string }[]
+  >`SELECT status, seat FROM play.match_exits WHERE match_id = ${matchId}`;
+  return summarizeMatch(root.best_of, games, exit);
+}
+
+type MatchGameResult = { status: string; winner: string | null };
+
+/** The lobby history and published statistics use the same seat-relative result. */
+export function summarizeMatch(
+  bestOf: 1 | 3,
+  games: MatchGameResult[],
+  exit?: { status: string; seat: string },
+) {
   const score = { p1: 0, p2: 0 };
   for (const game of games) {
-    const winner = game.summary?.result?.winner as 'p1' | 'p2' | undefined;
+    const winner = game.winner;
     if (['ended', 'finalized'].includes(game.status) && (winner === 'p1' || winner === 'p2'))
       score[winner]++;
   }
-  const last = games.at(-1);
+  const last = games[games.length - 1];
   const abandoned = exit?.status === 'abandoned' || last?.status === 'abandoned';
   const forfeited = exit?.status === 'forfeit';
   const complete =
@@ -26,7 +41,7 @@ export async function matchStatistics(tx: TransactionSql, matchId: string) {
     (exit?.status !== 'pending' &&
       !!last &&
       ['ended', 'finalized'].includes(last.status) &&
-      (root.best_of === 1 || score.p1 >= 2 || score.p2 >= 2));
+      (bestOf === 1 || score.p1 >= 2 || score.p2 >= 2));
   const winner = forfeited
     ? exit.seat === 'p1'
       ? 'p2'
@@ -40,7 +55,7 @@ export async function matchStatistics(tx: TransactionSql, matchId: string) {
     (['p1', 'p2'] as const).map(seat => [
       seat,
       {
-        bestOf: root.best_of as 1 | 3,
+        bestOf,
         status: abandoned ? 'abandoned' : complete ? 'complete' : 'in-progress',
         outcome:
           abandoned || !complete

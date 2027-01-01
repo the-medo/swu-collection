@@ -1,6 +1,6 @@
 import { LeaveGameButton } from './LeaveGameButton.tsx';
 import { useRef, useState } from 'react';
-import { ArrowRight, Layers, RotateCcw, Trophy } from 'lucide-react';
+import { ArrowRight, Flag, Play, Layers, RotateCcw, Trophy } from 'lucide-react';
 import { Link } from '@tanstack/react-router';
 import { useMatch, useMatchReady } from '@/api/crossfire/useMatch.ts';
 import { Button } from '@/components/ui/button.tsx';
@@ -19,10 +19,12 @@ export function MatchControls({
   sessionId,
   lobbyId,
   ended: viewEnded,
+  opponent = 'Opponent',
 }: {
   sessionId: string;
   lobbyId: string;
   ended?: boolean;
+  opponent?: string;
 }) {
   const query = useMatch(sessionId, lobbyId),
     mutation = useMatchReady(sessionId, lobbyId);
@@ -46,6 +48,8 @@ export function MatchControls({
   const sideboarding = match?.status === 'sideboarding' && !nextId;
   const showSideboard = sideboarding && screen === 'sideboard';
   const matchComplete = match?.bestOf === 3 && match.status === 'complete';
+  const forfeit = match?.exit?.status === 'forfeit';
+  const rivalSeat = match?.mySeat === 'p1' ? 'p2' : 'p1';
   const winner =
     match?.exit?.status === 'forfeit'
       ? match.exit.seat === 'p1'
@@ -94,13 +98,19 @@ export function MatchControls({
       )}
       <Dialog open={open && !showSideboard} onOpenChange={setOpen}>
         <DialogContent
-          className="cf-match-dialog max-w-xl max-h-[90dvh] overflow-y-auto"
+          className={`cf-match-dialog max-w-xl max-h-[90dvh] overflow-y-auto ${forfeit ? 'cf-forfeit-result' : ''}`}
           onCloseAutoFocus={event => {
             event.preventDefault();
             if (!showSideboard) trigger.current?.focus();
           }}
         >
           <DialogHeader>
+            {forfeit && (
+              <span className="mb-1 inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-[#7cdde0]">
+                <Flag size={15} />
+                {match.bestOf === 3 ? 'Best of 3' : 'Best of 1'} · Match over
+              </span>
+            )}
             <DialogTitle>{ended ? resultTitle : 'Best of three'}</DialogTitle>
             <DialogDescription>
               {match?.exit?.status === 'forfeit'
@@ -135,34 +145,82 @@ export function MatchControls({
             )
           ) : (
             <>
-              {match.bestOf === 3 && (
-                <div
-                  className="cf-match-score"
-                  aria-label={`Best of three score: Player 1 ${match.score.p1}, Player 2 ${match.score.p2}`}
-                >
-                  <span>Player 1{match.mySeat === 'p1' ? ' · You' : ''}</span>
-                  <strong>
-                    {match.score.p1} <span>–</span> {match.score.p2}
-                  </strong>
-                  <span>Player 2{match.mySeat === 'p2' ? ' · You' : ''}</span>
+              {forfeit ? (
+                <div className="overflow-hidden rounded-xl border border-white/15 bg-white/5">
+                  <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 px-4 py-5 text-sm font-semibold">
+                    <span className="truncate">You</span>
+                    <div className="text-center">
+                      <div className="flex items-center justify-center gap-4 text-3xl font-bold tabular-nums">
+                        {match.score[match.mySeat]}
+                        <span className="text-slate-500">–</span>
+                        {match.score[rivalSeat]}
+                      </div>
+                      <span className="text-[11px] font-medium text-slate-300">Games won</span>
+                    </div>
+                    <span className="truncate text-right" title={opponent}>
+                      {opponent}
+                    </span>
+                  </div>
+                  {match.games.map(g => (
+                    <Link
+                      key={g.lobbyId}
+                      to="/crossfire/replay/$lobbyId"
+                      params={{ lobbyId: g.lobbyId }}
+                      className="flex flex-wrap items-center gap-3 border-t border-white/10 px-4 py-3 text-xs hover:bg-white/5"
+                    >
+                      Game {g.number}
+                      <span
+                        className={
+                          g.winner === match.mySeat ? 'text-emerald-300' : 'text-slate-300'
+                        }
+                      >
+                        {!g.finished
+                          ? 'Finishing'
+                          : !g.winner
+                            ? 'Draw'
+                            : g.winner === match.mySeat
+                              ? 'Won'
+                              : 'Lost'}
+                      </span>
+                      <span className="ml-auto flex items-center gap-2 text-[#91e4f0]">
+                        <Play size={13} />
+                        Replay
+                      </span>
+                    </Link>
+                  ))}
                 </div>
+              ) : (
+                <>
+                  {match.bestOf === 3 && (
+                    <div
+                      className="cf-match-score"
+                      aria-label={`Best of three score: Player 1 ${match.score.p1}, Player 2 ${match.score.p2}`}
+                    >
+                      <span>Player 1{match.mySeat === 'p1' ? ' · You' : ''}</span>
+                      <strong>
+                        {match.score.p1} <span>–</span> {match.score.p2}
+                      </strong>
+                      <span>Player 2{match.mySeat === 'p2' ? ' · You' : ''}</span>
+                    </div>
+                  )}
+                  <div className="flex gap-3 flex-wrap">
+                    {match.games.map(game => (
+                      <Link
+                        key={game.lobbyId}
+                        to="/crossfire/replay/$lobbyId"
+                        params={{ lobbyId: game.lobbyId }}
+                      >
+                        Game {game.number}
+                        {game.finished
+                          ? game.winner
+                            ? ` · Player ${game.winner === 'p1' ? '1' : '2'} won`
+                            : ' · Draw'
+                          : ''}
+                      </Link>
+                    ))}
+                  </div>
+                </>
               )}
-              <div className="flex gap-3 flex-wrap">
-                {match.games.map(game => (
-                  <Link
-                    key={game.lobbyId}
-                    to="/crossfire/replay/$lobbyId"
-                    params={{ lobbyId: game.lobbyId }}
-                  >
-                    Game {game.number}
-                    {game.finished
-                      ? game.winner
-                        ? ` · Player ${game.winner === 'p1' ? '1' : '2'} won`
-                        : ' · Draw'
-                      : ''}
-                  </Link>
-                ))}
-              </div>
               {nextId ? (
                 <Link
                   className="rounded bg-primary text-primary-foreground px-4 py-2 text-center"
@@ -198,24 +256,42 @@ export function MatchControls({
                 </div>
               ) : match.status === 'complete' ? (
                 <>
-                  <p>
-                    {match.bestOf === 3
-                      ? 'A new best-of-three match starts at 0–0 with your original decks and the same visibility settings.'
-                      : 'A rematch starts with the original submitted decks and the same visibility settings.'}{' '}
-                    Fresh setup and shuffling make this a standard game that counts toward your
-                    statistics. Both players must agree.
-                  </p>
-                  <p>
-                    {match.rematchReady[match.mySeat === 'p1' ? 'p2' : 'p1']
-                      ? 'Your opponent wants a rematch.'
-                      : 'Your opponent has not agreed yet.'}
-                  </p>
+                  {forfeit ? (
+                    <div>
+                      <h3 className="m-0! text-base! font-semibold">Play again?</h3>
+                      <p className="mt-1 text-sm text-slate-300">
+                        Start a new match with the original decks and settings. Both players must
+                        agree. The rematch counts toward your statistics.
+                      </p>
+                    </div>
+                  ) : (
+                    <p>
+                      {match.bestOf === 3
+                        ? 'A new best-of-three match starts at 0–0 with your original decks and the same visibility settings.'
+                        : 'A rematch starts with the original submitted decks and the same visibility settings.'}{' '}
+                      Fresh setup and shuffling make this a standard game that counts toward your
+                      statistics. Both players must agree.
+                    </p>
+                  )}
+                  {(!forfeit ||
+                    match.rematchReady[rivalSeat] ||
+                    match.rematchReady[match.mySeat]) && (
+                    <p className="text-sm text-slate-300">
+                      {match.rematchReady[match.mySeat === 'p1' ? 'p2' : 'p1']
+                        ? 'Your opponent wants a rematch.'
+                        : 'Waiting for your opponent to accept.'}
+                    </p>
+                  )}
                   <Button
+                    className={
+                      forfeit ? 'h-11 bg-[#8ee5cf] text-[#082325] hover:bg-[#aaf6de]' : undefined
+                    }
                     disabled={mutation.isPending}
                     onClick={() =>
                       mutation.mutate({ kind: 'rematch', ready: !match.rematchReady[match.mySeat] })
                     }
                   >
+                    {forfeit && <RotateCcw size={16} />}
                     {match.rematchReady[match.mySeat]
                       ? 'Cancel rematch request'
                       : 'Rematch with these decks'}

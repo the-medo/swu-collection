@@ -1,82 +1,38 @@
-import { crossfireHomeStyles as styles } from './crossfireHomeStyles.ts';
-import { DeckPicker } from '@/components/app/global/DeckPicker/DeckPicker.tsx';
+import { History, Layers } from 'lucide-react';
+import { useCrossfireDecks } from '@/api/crossfire/useCrossfireDecks.ts';
 import { DeckPickerRow } from '@/components/app/global/DeckPicker/DeckPickerRow.tsx';
-import type { CrossfireDeckSummary } from '../../../../../shared/types/crossfire-decks.ts';
-import { Check } from 'lucide-react';
-import { cn } from '@/lib/utils.ts';
+import { crossfireHomeStyles as styles } from './crossfireHomeStyles.ts';
 
-export function DeckBrowser(props: {
+/** Quick picks never auto-select a deck for an invited player. */
+export function DeckBrowser({
+  sessionId,
+  onSelect,
+  disabled,
+}: {
   sessionId: string;
-  selected?: string;
-  disabled: boolean;
   onSelect: (id: string) => void;
-  linked: boolean;
-  selectedDeck?: CrossfireDeckSummary;
-  selectedStatus: string;
-  onSelectLink: (id: string) => void;
-  invitationStep?: 'choose' | 'checking' | 'error' | 'attention' | 'complete';
+  disabled: boolean;
 }) {
-  const active = props.invitationStep && props.invitationStep !== 'complete';
+  const recent = useCrossfireDecks(sessionId, 'recent', '');
+  const played = recent.data?.pages[0]?.data;
+  const own = useCrossfireDecks(sessionId, 'mine', '', recent.isSuccess && !played?.length);
+  const decks = played?.length ? played : own.data?.pages[0]?.data;
+  if (!decks?.length) return null;
   return (
-    <div className={cn(styles.picker, active && 'bg-primary/5 ring-2 ring-inset ring-primary/50')}>
-      <div
-        className="cf-deck-picker-heading flex items-center gap-3"
-        aria-current={active ? 'step' : undefined}
-      >
-        {props.invitationStep && (
-          <span
-            className={cn(
-              styles.stepBadge,
-              active
-                ? 'border-primary bg-primary text-primary-foreground'
-                : 'border-primary/30 bg-primary/10 text-primary',
-            )}
-            aria-hidden
-          >
-            {props.invitationStep === 'complete' ? <Check className="size-4" /> : '1'}
-          </span>
+    <section className={styles.panel}>
+      <h2 className={`${styles.heading} flex items-center gap-2`}>
+        {played?.length ? (
+          <History size={17} className="text-primary" />
+        ) : (
+          <Layers size={17} className="text-primary" />
         )}
-        <div>
-          <h2 className={styles.heading}>Choose your deck</h2>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {props.invitationStep === 'choose'
-              ? 'Start here. Pick a deck for this matchup.'
-              : props.invitationStep === 'checking'
-                ? 'Checking your selected deck…'
-                : props.invitationStep === 'error'
-                  ? 'Couldn’t check this deck. Try again or choose another.'
-                  : props.invitationStep === 'attention'
-                    ? 'Check the deck details or choose another deck.'
-                    : props.invitationStep === 'complete'
-                      ? 'Deck selected. You can still change your choice.'
-                      : 'Bring your own build or try a community deck.'}
-          </p>
-        </div>
+        {played?.length ? 'Recently played decks' : 'Your latest decks'}
+      </h2>
+      <div className="mt-3 grid gap-2 md:grid-cols-2 lg:grid-cols-3">
+        {decks.slice(0, 3).map(deck => (
+          <DeckPickerRow key={deck.id} deck={deck} onSelect={onSelect} disabled={disabled} />
+        ))}
       </div>
-      <DeckPicker
-        fillHeight
-        crossfireSessionId={props.sessionId}
-        selected={props.selected}
-        disabled={props.disabled}
-        onSelect={props.onSelect}
-        onSelectLink={props.onSelectLink}
-      />
-      {props.linked && (
-        <div className="cf-linked-deck shrink-0" aria-label="Selected linked deck">
-          {props.selectedDeck ? (
-            <DeckPickerRow
-              deck={props.selectedDeck}
-              selected
-              disabled={props.disabled}
-              onSelect={props.onSelectLink}
-            />
-          ) : (
-            <p role="status" className="p-3 text-xs text-muted-foreground">
-              {props.selectedStatus}
-            </p>
-          )}
-        </div>
-      )}
-    </div>
+    </section>
   );
 }

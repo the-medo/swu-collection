@@ -2,7 +2,7 @@ import { crossfireHomeStyles as styles } from './crossfireHomeStyles.ts';
 import { LeaveGameButton } from './LeaveGameButton.tsx';
 import { ActivityRow } from './ActivityRow.tsx';
 import { Link } from '@tanstack/react-router';
-import { ArrowRight, Swords } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import { useGameHistory } from '@/api/crossfire/useGameHistory.ts';
 import { Button } from '@/components/ui/button.tsx';
 import { ReplayButton } from './ReplayButton.tsx';
@@ -10,9 +10,13 @@ import { ReplayButton } from './ReplayButton.tsx';
 export function RunningGames({ sessionId }: { sessionId: string }) {
   const query = useGameHistory(sessionId, 'running');
   const games = query.data?.pages.flatMap(page => page.data) ?? [];
+  if (!games.length && query.isSuccess) return null;
   return (
-    <section className={`${styles.panel} cf-running-games`} aria-labelledby="cf-running-title">
-      <div className="mb-4 flex items-center gap-2">
+    <section
+      className={`${styles.panel} cf-running-games grid gap-2 lg:grid-cols-[auto_minmax(0,1fr)] lg:gap-6`}
+      aria-labelledby="cf-running-title"
+    >
+      <div className="flex items-center gap-2">
         <span className="size-1.5 rounded-full bg-primary" />
         <h2 className={styles.heading} id="cf-running-title">
           Games in progress
@@ -28,9 +32,14 @@ export function RunningGames({ sessionId }: { sessionId: string }) {
           </Button>
         </div>
       ) : games.length ? (
-        <div className="cf-running-list grid max-h-96 gap-3 overflow-y-auto">
+        <div className="cf-running-list grid min-w-0 max-h-64 gap-3 overflow-y-auto">
           {games.map(game => (
-            <ActivityRow key={game.gameId} leaders={game.leaders} bases={game.bases}>
+            <ActivityRow
+              key={game.gameId}
+              leaders={game.leaders}
+              bases={game.bases}
+              className="flex flex-wrap items-center gap-3 border-0 p-0.5 [&>div]:mb-0 [&>div:last-child]:grow [&>div:last-child]:basis-64 [&>div:last-child]:justify-between"
+            >
               <div>
                 <p className="text-xs font-semibold wrap-anywhere">vs. {game.opponent}</p>
                 <p className="mt-1 text-[10px] text-muted-foreground">
@@ -80,13 +89,7 @@ export function RunningGames({ sessionId }: { sessionId: string }) {
             </Button>
           )}
         </div>
-      ) : (
-        <div className={`${styles.empty} cf-no-running`}>
-          <Swords size={22} className="text-primary" />
-          <p className="font-medium text-foreground">Ready for your next matchup?</p>
-          <p>Games in progress appear here, so you can return whenever you’re ready.</p>
-        </div>
-      )}
+      ) : null}
     </section>
   );
 }

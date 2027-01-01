@@ -1,3 +1,84 @@
+/* The access screen also appears on full-screen game, replay and report links. */
+.cf-access {
+  container-type: inline-size;
+  isolation: isolate;
+  position: relative;
+  display: grid;
+  align-items: center;
+  min-height: calc(100svh - 8rem);
+  overflow: hidden;
+  border-radius: 1rem;
+  color: white;
+  background: #05131c;
+}
+main > .cf-access {
+  min-height: 100%;
+  border-radius: 0;
+}
+.cf-access::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 0 12%;
+  background:
+    linear-gradient(90deg, #05131c, #05131ce8 14%, #05131c88 35%, transparent 62%),
+    url('../../../assets/crossfire/dagobah.webp') 30% center / cover;
+}
+.cf-access-message {
+  padding: clamp(3rem, 9cqw, 9rem) 8cqw;
+}
+.cf-access h1 {
+  margin: 0 0 1rem;
+  font-size: clamp(min(2.5rem, 13cqw), 5.5cqw, 4.5rem);
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.055em;
+}
+.cf-access-status {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-top: 2rem;
+  color: #94ecc1;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.cf-access-status::after {
+  content: '';
+  width: min(7rem, 18cqw);
+  height: 1px;
+  background: linear-gradient(90deg, #94ecc17a, transparent);
+}
+@media (min-height: 34rem) {
+  @container (max-width: 48rem) {
+    .cf-access::before {
+      inset: 0;
+      background:
+        linear-gradient(transparent 25%, #05131c 96%) top / 100% 80cqw no-repeat,
+        url('../../../assets/crossfire/dagobah.webp') 40% top / auto 80cqw no-repeat;
+    }
+    .cf-access-message {
+      padding-block: 55cqw 3rem;
+    }
+  }
+}
+@media (height < 34rem) {
+  .cf-access::before {
+    left: 30%;
+  }
+  .cf-access-message {
+    padding-block: 1.25rem;
+  }
+  .cf-access-status {
+    margin-top: 1rem;
+  }
+  .cf-access-message a {
+    margin-top: 1rem;
+  }
+}
+
 /* The app's unlayered article typography otherwise overrides utility sizes.
    Keep the game controls compact without changing other SWUBASE pages. */
 .crossfire h1 {
@@ -113,4 +194,58 @@
     padding: 1.1rem;
     border-radius: 15px !important;
   }
+}
+
+.cf-modal:is(.cf-leave-match, .cf-forfeit-result) .cf-modal-title {
+  font-size: clamp(20px, 4vw, 25px) !important;
+  letter-spacing: -0.03em;
+}
+.cf-modal:is(.cf-leave-match, .cf-forfeit-result) .cf-modal-description {
+  font-size: 14px;
+  color: #bfccdb;
+}
+.cf-forfeit-result .cf-modal-kicker {
+  display: none;
+}
+.cf-exit-choice {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 14px;
+  padding: 17px;
+  border-radius: 12px;
+  border: 1px solid #45677a;
+  background: #132a3c;
+  color: #b1eef0;
+  text-align: left;
+}
+.cf-exit-choice > span:first-child {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: #a5e5ea12;
+}
+.cf-exit-choice strong {
+  font-size: 15px;
+}
+.cf-exit-choice small {
+  display: block;
+  margin-top: 3px;
+  color: #c3d1dc;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.cf-exit-choice.cf-forfeit {
+  background: #351e2a99;
+  border-color: #78404e;
+  color: #ffa6aa;
+}
+.cf-exit-choice:hover,
+.cf-exit-choice:focus-visible {
+  border-color: currentColor;
+}
+.cf-exit-choice:disabled {
+  opacity: 0.55;
 }

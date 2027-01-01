@@ -13,7 +13,11 @@ function BookmarkRow({ bookmark, sessionId }: { bookmark: CrossfireBookmark; ses
     [editing, setEditing] = useState(false),
     [label, setLabel] = useState(bookmark.label);
   return (
-    <ActivityRow leaders={bookmark.leaders} bases={bookmark.bases}>
+    <ActivityRow
+      className="bg-background/40 p-4 [&>div:last-child]:gap-4"
+      leaders={bookmark.leaders}
+      bases={bookmark.bases}
+    >
       <div className="min-w-0 flex-1">
         {editing ? (
           <form
@@ -38,15 +42,17 @@ function BookmarkRow({ bookmark, sessionId }: { bookmark: CrossfireBookmark; ses
             </Button>
           </form>
         ) : (
-          <p className="break-words font-medium">{bookmark.label || 'Saved position'}</p>
+          <p className="break-words text-[15px] font-semibold">
+            {bookmark.label || 'Saved position'}
+          </p>
         )}
-        <p className="text-sm text-muted-foreground">
+        <p className="mt-1 text-xs text-muted-foreground">
           {new Date(bookmark.createdAt).toLocaleString()}
           {!bookmark.available && ' · Access unavailable'}
         </p>
         {edit.isError && <p role="alert">Could not update this bookmark.</p>}
       </div>
-      <div className="flex items-center gap-2">
+      <div className="flex w-full items-center gap-2 border-t pt-3">
         {bookmark.canPractice && (
           <Button
             size="sm"
@@ -63,7 +69,7 @@ function BookmarkRow({ bookmark, sessionId }: { bookmark: CrossfireBookmark; ses
           </p>
         )}
         {bookmark.available && (
-          <Button asChild size="sm" variant="secondary">
+          <Button asChild size="sm" variant="default">
             <Link
               to="/crossfire/replay/$lobbyId"
               params={{ lobbyId: bookmark.lobbyId }}
@@ -76,6 +82,7 @@ function BookmarkRow({ bookmark, sessionId }: { bookmark: CrossfireBookmark; ses
         <Button
           size="icon"
           variant="ghost"
+          className="ml-auto"
           aria-label="Rename bookmark"
           onClick={() => setEditing(!editing)}
         >
@@ -116,8 +123,8 @@ export function Bookmarks({
         <BookmarkIcon size={20} /> Your bookmarks
       </h2>
       <p className="text-sm text-muted-foreground">
-        Play from here creates a practice game. You can replay it in Crossfire, but it does not
-        appear in your personal or team statistics.
+        Practice games started from a bookmark have replays and stay out of player and team
+        statistics.
       </p>
       {query.isPending ? (
         <p>Loading bookmarks…</p>
