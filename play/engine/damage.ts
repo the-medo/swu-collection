@@ -566,6 +566,7 @@ export function applyDamage(state: GameState, frame: DamageFrame) {
   }
 
   const nonCombatPlayers = new Set<string>();
+  const nonCombatTargetCounts = new Map<string, number>();
   // All five observer timings use the same pre-damage board. Resolve each
   // source once, preserving seat and registry order. Detach every snapshot
   // before the first assignment changes a card.
@@ -724,9 +725,16 @@ export function applyDamage(state: GameState, frame: DamageFrame) {
         target.controller !== dealer
       )
         recordPhasePlayer(state.phaseHistory.enemyBaseDamaged, dealer);
-      if (!frame.combatAttackId && assignment.source) {
-        nonCombatPlayers.add(assignment.source.controller);
-        if (frame.actor) nonCombatPlayers.add(frame.actor);
+      if (!frame.combatAttackId) {
+        if (assignment.source) {
+          nonCombatPlayers.add(assignment.source.controller);
+          if (frame.actor) nonCombatPlayers.add(frame.actor);
+        }
+        if (assignment.amount > 0)
+          nonCombatTargetCounts.set(
+            target.controller,
+            (nonCombatTargetCounts.get(target.controller) ?? 0) + 1,
+          );
       }
       if (instanceDefinition(state, target).kind === 'base') {
         recordBaseDamage(state, assignment.source);
@@ -766,6 +774,11 @@ export function applyDamage(state: GameState, frame: DamageFrame) {
       if (assignment.excess) {
         const base = instance(state, assignment.excess.target.instanceId);
         base.damage += assignment.excess.amount;
+        if (!frame.combatAttackId && assignment.excess.amount > 0)
+          nonCombatTargetCounts.set(
+            base.controller,
+            (nonCombatTargetCounts.get(base.controller) ?? 0) + 1,
+          );
         if (dealer && assignment.excess.amount > 0)
           dealtEvents.push({
             target: structuredClone(base),
@@ -887,11 +900,40 @@ export function applyDamage(state: GameState, frame: DamageFrame) {
           );
     }
   }
-  for (const observer of beforeDamage)
-    if (nonCombatPlayers.has(observer.source.controller))
+  const splitNonCombat = supportsEngine('1.6.1', state.versions.engine);
+  for (const observer of beforeDamage) {
+    const controller = observer.source.controller;
+    if (!splitNonCombat) {
+      if (nonCombatPlayers.has(controller))
+        collectTriggers(state, 'non-combat-damage', [observer.source], undefined, {
+          origins: observer.origins,
+        });
+      continue;
+    }
+    const targetCount = nonCombatTargetCounts.get(controller) ?? 0;
+    const dealt = nonCombatPlayers.has(controller);
+    if (!dealt && !targetCount) continue;
+    // Cham Syndulla observes non-combat damage dealt *to* each friendly unit or base
+    // (`retaliate`), while Boba Fett observes non-combat damage dealt *by* his
+    // controller once per simultaneous event. Keep the 1.6.0 card bundle checksum
+    // intact and split by ability.
+    const chamTarget =
+      observer.source.cardId === 'cham-syndulla--hammer-of-ryloth' ||
+      observer.origins.some(
+        o => (o.card.copiedCardId ?? o.card.cardId) === 'cham-syndulla--hammer-of-ryloth',
+      );
+    if (dealt)
       collectTriggers(state, 'non-combat-damage', [observer.source], undefined, {
         origins: observer.origins,
+        filter: ability => !(ability.id === 'retaliate' && chamTarget),
       });
+    if (chamTarget && targetCount)
+      for (let i = 0; i < targetCount; i++)
+        collectTriggers(state, 'non-combat-damage', [observer.source], undefined, {
+          origins: observer.origins,
+          filter: ability => ability.id === 'retaliate',
+        });
+  }
   if (attack) {
     const attacker = state.cards[attack.attacker.instanceId];
     if (attacker && isUnit(state, attacker) && attacker.incarnation === attack.attacker.incarnation)

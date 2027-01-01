@@ -862,3 +862,136 @@ test('Nute recovers between dealers without reusing a selected target', () => {
   expect(next.cards[refs.first!]!.damage).toBe(1);
   expect(next.cards[refs.second!]!.damage).toBe(1);
 });
+
+test('1.6.1 Cham Syndulla triggers on friendly non-combat damage taken, not enemy damage dealt, and never self-loops on Chirrut', () => {
+  const cham = 'cham-syndulla--hammer-of-ryloth';
+  const chirrut = 'chirrut--mwe--one-with-the-force';
+
+  // Deployed Cham dealing non-combat damage to an enemy (including Chirrut) must NOT trigger Cham.
+  const noSelf = position();
+  noSelf.players[0].leader = { card: cham, deployedAs: 'unit', ref: 'cham' };
+  noSelf.players[0].hand = [{ card: 'open-fire', ref: 'of' }];
+  noSelf.players[0].resources = resources(4);
+  noSelf.players[1].leader = { card: chirrut, deployedAs: 'unit', damage: 5, ref: 'chirrut' };
+  const g1 = scenario(noSelf);
+  let s1 = step(g1.state, i => i.kind === 'play' && i.card === g1.refs.of);
+  s1 = step(s1, i => i.kind === 'target' && i.card === g1.refs.chirrut);
+  expect(s1.cards[g1.refs.chirrut!]!.damage).toBe(9);
+  expect(s1.execution.decision!.kind).toBe('action');
+  expect(s1.execution.decision!.playerId).toBe('bob');
+
+  // Enemy non-combat damage to a friendly unit triggers deployed Cham ONCE; his ping to Chirrut does not re-trigger him.
+  const hit = position();
+  hit.activePlayer = 'bob';
+  hit.players[0].leader = { card: cham, deployedAs: 'unit', ref: 'cham' };
+  hit.players[0].ground = [{ card: ids.consular, ref: 'ally' }];
+  hit.players[1].leader = { card: chirrut, deployedAs: 'unit', damage: 5, ref: 'chirrut' };
+  hit.players[1].hand = [{ card: 'open-fire', ref: 'of' }];
+  hit.players[1].resources = resources(6);
+  const g2 = scenario(hit);
+  let s2 = step(g2.state, i => i.kind === 'play' && i.card === g2.refs.of);
+  s2 = step(s2, i => i.kind === 'target' && i.card === g2.refs.ally);
+  expect(s2.execution.decision!.playerId).toBe('alice');
+  expect(s2.execution.frames[0]!.kind).toBe('optional-trigger');
+  s2 = step(s2, 'accept-effect');
+  s2 = step(s2, i => i.kind === 'target' && i.card === g2.refs.chirrut);
+  expect(s2.cards[g2.refs.chirrut!]!.damage).toBe(6);
+  expect(s2.execution.decision!.kind).toBe('action');
+  expect(s2.execution.decision!.playerId).toBe('alice');
+
+  // Shield-prevented non-combat damage and combat damage do not trigger Cham.
+  const shielded = position();
+  shielded.activePlayer = 'bob';
+  shielded.players[0].leader = { card: cham, ref: 'cham' };
+  shielded.players[0].ground = [{ card: ids.consular, ref: 'ally' }];
+  shielded.attachments = [{ card: 'shield', unit: 'ally' }];
+  shielded.players[1].hand = [{ card: 'open-fire', ref: 'of' }];
+  shielded.players[1].resources = resources(6);
+  const g3 = scenario(shielded);
+  let s3 = step(g3.state, i => i.kind === 'play' && i.card === g3.refs.of);
+  s3 = step(s3, i => i.kind === 'target' && i.card === g3.refs.ally);
+  expect(s3.cards[g3.refs.ally!]!.damage).toBe(0);
+  expect(s3.execution.decision!.kind).toBe('action');
+  expect(s3.execution.decision!.playerId).toBe('alice');
+
+  const combat = position();
+  combat.activePlayer = 'bob';
+  combat.players[0].leader = { card: cham, deployedAs: 'unit', ref: 'cham' };
+  combat.players[1].ground = [{ card: ids.marine, ref: 'attacker' }];
+  const gCombat = scenario(combat);
+  const sCombat = step(
+    gCombat.state,
+    i =>
+      i.kind === 'attack' &&
+      i.attacker === gCombat.refs.attacker &&
+      i.defender === gCombat.state.players.alice!.base,
+  );
+  expect(sCombat.cards[gCombat.state.players.alice!.base]!.damage).toBeGreaterThan(0);
+  expect(sCombat.execution.decision!.kind).toBe('action');
+  expect(sCombat.execution.decision!.playerId).toBe('alice');
+
+  // Leader-face Cham triggers on enemy non-combat damage to friendly base, exhausting Cham to deal 1.
+  const baseHit = position();
+  baseHit.activePlayer = 'bob';
+  baseHit.players[0].leader = { card: cham, ref: 'cham' };
+  baseHit.players[1].ground = [{ card: ids.marine, ref: 'enemy' }];
+  baseHit.players[1].hand = [{ card: 'daring-raid', ref: 'dr' }];
+  baseHit.players[1].resources = resources(4);
+  const g4 = scenario(baseHit);
+  let s4 = step(g4.state, i => i.kind === 'play' && i.card === g4.refs.dr);
+  s4 = step(s4, i => i.kind === 'target' && i.card === g4.state.players.alice!.base);
+  expect(s4.execution.decision!.playerId).toBe('alice');
+  s4 = step(s4, 'accept-effect');
+  s4 = step(s4, i => i.kind === 'target' && i.card === g4.refs.cham);
+  s4 = step(s4, i => i.kind === 'target' && i.card === g4.state.players.bob!.base);
+  expect(s4.cards[g4.refs.cham!]!.exhausted).toBe(true);
+  expect(s4.cards[g4.state.players.bob!.base]!.damage).toBe(1);
+  expect(s4.execution.decision!.kind).toBe('action');
+
+  // Simultaneous non-combat damage to multiple friendly units triggers deployed Cham once per damage instance per recipient.
+  const sweep = position();
+  sweep.activePlayer = 'bob';
+  sweep.players[0].leader = { card: cham, deployedAs: 'unit', ref: 'cham' };
+  sweep.players[0].ground = [{ card: ids.consular, ref: 'ally' }];
+  sweep.players[1].ground = [{ card: ids.marine, ref: 'enemy' }];
+  const gSweep = scenario(sweep);
+  let sSweep = effects(gSweep.state, gSweep.state.players.bob!.leader, [
+    { kind: 'damage-units', filter: { controller: 'enemy' }, amount: 1 },
+  ]);
+  // Both Cham and ally took 1 non-combat damage -> two queued Cham retaliate triggers.
+  expect(sSweep.execution.decision!.playerId).toBe('alice');
+  for (let i = 0; i < 2; i++) {
+    if (sSweep.execution.decision!.kind === 'trigger') sSweep = step(sSweep, 'trigger');
+    sSweep = step(sSweep, 'accept-effect');
+    sSweep = step(sSweep, i => i.kind === 'target' && i.card === gSweep.state.players.bob!.base);
+  }
+  expect(sSweep.cards[gSweep.state.players.bob!.base]!.damage).toBe(2);
+  expect(sSweep.execution.decision!.kind).toBe('action');
+
+  // Empty-deck fatigue damage to friendly base is non-combat damage and triggers Cham.
+  const fatigue = position();
+  fatigue.players[0].leader = { card: cham, deployedAs: 'unit', ref: 'cham' };
+  fatigue.players[0].deck = [];
+  fatigue.players[1].ground = [{ card: ids.marine, ref: 'enemy' }];
+  const gFatigue = scenario(fatigue);
+  let sFatigue = effects(gFatigue.state, gFatigue.refs.cham!, [
+    { kind: 'draw-cards', player: 'self', amount: 1 },
+  ]);
+  expect(sFatigue.cards[gFatigue.state.players.alice!.base]!.damage).toBe(3);
+  expect(sFatigue.execution.decision!.playerId).toBe('alice');
+  expect(sFatigue.execution.frames[0]!.kind).toBe('optional-trigger');
+  sFatigue = step(sFatigue, 'accept-effect');
+  sFatigue = step(
+    sFatigue,
+    i => i.kind === 'target' && i.card === gFatigue.state.players.bob!.base,
+  );
+  expect(sFatigue.cards[gFatigue.state.players.bob!.base]!.damage).toBe(1);
+  expect(sFatigue.execution.decision!.kind).toBe('action');
+
+  // Historical 1.6.0 games keep the pre-fix dealer-side behavior for replay compatibility.
+  const legacy = scenario(noSelf);
+  legacy.state.versions = { ...legacy.state.versions, engine: '1.6.0' };
+  let sLegacy = step(legacy.state, i => i.kind === 'play' && i.card === legacy.refs.of);
+  sLegacy = step(sLegacy, i => i.kind === 'target' && i.card === legacy.refs.chirrut);
+  expect(sLegacy.execution.frames[0]!.kind).toBe('optional-trigger');
+});

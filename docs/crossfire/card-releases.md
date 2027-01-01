@@ -2,9 +2,11 @@
 
 Crossfire loads immutable JSON card catalogs independently of its executable.
 Runtime **1.6.1** and card release **1.6.0** cover 2,559 official identities and
-[33 SKY previews](sky-cards.md). Runtime **1.6.1** also makes costless,
-unlimited hand/resource `play-card` actions require an actual play while
-preserving decline behavior for games pinned to `1.6.0` and earlier. Individual
+[33 SKY previews](sky-cards.md). Runtime **1.6.1** also fixes costless,
+unlimited hand/resource `play-card` loops, uniqueness settlement priority ahead
+of `beforePlayed`, and Cham Syndulla's recipient-side `non-combat-damage`
+retaliation trigger while preserving `1.6.0` and earlier replay behavior (see
+[engine core](engine-core.md)). Individual
 implementations live under `play/cards/<set>/`. Publication exports the
 validated data. Site catalog ingestion remains responsible for identities,
 images and deck metadata.
