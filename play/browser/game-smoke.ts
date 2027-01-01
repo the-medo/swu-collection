@@ -790,7 +790,8 @@ try {
   const anonymous = await browser.newPage();
   await anonymous.goto(origin + '/crossfire');
   assert(
-    (await anonymous.getByRole('button', { name: 'Create invite link', exact: true }).count()) === 0,
+    (await anonymous.getByRole('button', { name: 'Create invite link', exact: true }).count()) ===
+      0,
     'Anonymous create control rendered',
   );
   assert(pageErrors.length === 0, 'Browser errors: ' + pageErrors.join('; '));
